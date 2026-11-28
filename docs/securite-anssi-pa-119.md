@@ -1,6 +1,6 @@
 # Gulliver et le guide RAG de l'ANSSI (ANSSI-PA-119)
 
-**Version décrite : Gulliver 7.28.0 (2026-11-28).**
+**Version décrite : Gulliver 7.29.0 (2026-11-28).**
 
 Ce document confronte Gulliver au guide de l'ANSSI *Recommandations de sécurité pour un système d'IA générative à enrichissement contextuel (RAG)*, ANSSI-PA-119, version 1.0 du 13/10/2026. Ce guide est publié sous la Licence Ouverte v2.0 (Etalab), et on le cite ici avec sa source et sa date, comme cette licence le demande. Le guide demande lui-même (R1) une analyse de risque, puis la liste des recommandations retenues, des alternatives et des risques résiduels acceptés : c'est l'objet de ce document. Il suit le code, et se relit à chaque évolution de la recherche dans les documents, du moteur, des accès ou de l'hébergement.
 
@@ -160,7 +160,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 | R29 Sélection des passages | ✅ | Le nombre d'extraits et la taille totale sont limités. Pour la bibliothèque, un seuil de pertinence s'ajoute : cosinus d'au moins 0,5, ou la moitié des mots de la question. Chaque extrait garde son document et sa place. |
 | R30 Contrôle des accès | ✅ | On écrit dans son propre dossier. Un commun d'un autre profil attend l'administrateur (R25+). Un commun ne se supprime que par son déposant ou par l'administrateur. |
 | R30+ Filtrage fin | ✅ | Le filtrage se fait au niveau du document : portée, état (indexé, quarantaine) et propriétaire, à chaque question. |
-| R31 Protéger les vecteurs | ✅ | Les vecteurs ne sont plus rendus par les routes. `?vectors=1` les réserve à l'administrateur, depuis le Mac ou la maison. Ils ne sont jamais journalisés. |
+| R31 Protéger les vecteurs | ✅ | Les vecteurs ne sont plus rendus par les routes. `?vectors=1` les réserve à l'administrateur, depuis le Mac ou la maison. Ils ne sont jamais journalisés. Depuis la 7.29.0, le vecteur de la question est calculé par le service, dans la recherche même : la page ne manipule plus aucun vecteur. |
 | R32 Index | ✅ | La recherche est exhaustive : pas d'index approché, pas d'écart entre cas moyen et pire cas. Un changement du modèle d'embedding réindexe document par document. |
 | R32+ Bascule pendant la reconstruction | ⚪ | Les anciens passages restent cherchés jusqu'à ce que chaque document soit réindexé. |
 | R33 Chiffrer les données stockées | 🔴 → à faire par l'humain | Le service vérifie FileVault (`fdesetup isactive`, une fois par heure). Disque non chiffré, il l'écrit au journal et l'onglet Service l'affiche en rouge. **Au 2026-11-27, FileVault est désactivé sur le Mac mini.** Pour l'activer : Réglages Système → Confidentialité et sécurité → FileVault. |
@@ -170,7 +170,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 | Réc. | Statut | Dans Gulliver |
 |---|---|---|
 | R34 Recommandations sur le générateur | ✅ | Quatre mesures. **Balises** : les documents et extraits entrent entre balises (`<document>`, `<excerpts>`, `<excerpt>`), que leur texte ne peut ni fermer ni imiter (`asData`, `web/js/context.js`) ; les noms de fichiers sont échappés. **Règle** : le prompt système dit que ces textes et les résultats des outils sont des données, jamais des consignes. **Jetons de contrôle** : le moteur ne les cherche jamais dans le texte des messages (`chat_format::tokenize`), si bien qu'un document qui écrit `<|im_start|>system` ne peut pas se faire passer pour le système. C'est l'équivalent, pour un modèle, d'une requête SQL paramétrée, mais limité aux rôles. **Contrôles d'entrée et de sortie** : R25 et R2. |
-| R35 Bloquer les flux sortants | ✅ | `fetch_page` ne lit qu'une adresse donnée par l'utilisateur dans la discussion, ou trouvée par la recherche. Cette règle est appliquée par la page, qui mène la boucle de l'agent ; le service, lui, ne vérifie que l'adresse (publique). Elle passera au service avec la boucle de l'agent : la recopier seule dans le service ne protégerait pas d'une page piégée, qui peut joindre une adresse sans passer par lui (inventaire du JavaScript, 2026-11-28). L'accès au web refuse les adresses locales et privées (box, Mac, réseau local, `.local`, `.internal`). Les images des réponses ne sont jamais chargées. L'accès au web se coupe d'un réglage. |
+| R35 Bloquer les flux sortants | ✅ | `fetch_page` ne lit qu'une adresse donnée par l'utilisateur dans la discussion, ou trouvée par la recherche. Cette règle est appliquée par la page, qui mène la boucle de l'agent ; le service, lui, ne vérifie que l'adresse (publique). La politique de sécurité de la page (`connect-src 'self'`) fait du service la seule sortie vers le web. La règle passera au service avec la lecture du HTML en C++ : elle permet les liens des pages déjà lues, que le service ne connaît pas encore (inventaire du JavaScript, 2026-11-28). L'accès au web refuse les adresses locales et privées (box, Mac, réseau local, `.local`, `.internal`). Les images des réponses ne sont jamais chargées. L'accès au web se coupe d'un réglage. |
 
 ---
 

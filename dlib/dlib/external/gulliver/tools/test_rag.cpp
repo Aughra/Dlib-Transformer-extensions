@@ -58,6 +58,8 @@ namespace
     const int port = 18495;
     const char* const embedder_file = "qwen3-embedding-0.6b.gguf";
     const char* const writer_file = "ministral-3-8b.gguf";
+    // --vecteur-service (7.29.0) : la question part sans son vecteur, que le service calcule lui-même.
+    bool vector_by_service = false;
     std::string root, work, home, service_program, questions_path;
     pid_t service_pid = -1;
     std::string token;
@@ -615,7 +617,8 @@ namespace
                     body["engine"] = engine;
                     body["rerank"] = rerank;
                     body["model"] = embedder;
-                    body["question_vector"] = std::string(engine) != "lexical" ? vectors[q["question"].str()] : json("");
+                    if (!vector_by_service)
+                        body["question_vector"] = std::string(engine) != "lexical" ? vectors[q["question"].str()] : json("");
                     body["limit"] = 20;
                     body["budget"] = 1500 * 20;
                     const json r = call("POST", "/gulliver/v1/profile/search", body);
@@ -675,6 +678,7 @@ int main(int argc, char** argv)
         if (a == "--models" && i + 1 < argc) models_dir = argv[++i];
         else if (a == "--json" && i + 1 < argc) json_path = argv[++i];
         else if (a == "--generate") generating = true;
+        else if (a == "--vecteur-service") vector_by_service = true;
         else if (a == "--tirage")
         {
             // Les passages que tirerait --generate, dans l'ordre, sans service (pour vérifier le tirage).
@@ -683,7 +687,7 @@ int main(int argc, char** argv)
         }
         else
         {
-            std::fprintf(stderr, "usage: test_rag [--json OUT] [--generate] [--models DIR] [--tirage]\n");
+            std::fprintf(stderr, "usage: test_rag [--json OUT] [--generate] [--models DIR] [--tirage] [--vecteur-service]\n");
             return 2;
         }
     }

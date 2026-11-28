@@ -2,6 +2,18 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-28 — Gulliver 7.29.0 : le vecteur de la question calculé par le service ; épisode 75
+
+- **Quoi** :
+  - `host/server.cpp` : `embedding_question` (consigne de Qwen3 Embedding, reprise de `questionText`) ; `/gulliver/v1/profile/search` calcule le vecteur de la question avec `resolve_embedding_model` et `embed_texts` quand la page ne le donne pas (un `question_vector` fourni reste lu), et filtre `skip` et `exclude` (même règle que la page, cas d'un extrait sans passage compris).
+  - `web/js/rag.js` : plus de calcul du vecteur (`embed`, `questionText`, `decodeVector`, `b64OfFloat32` retirés) ; `skip` et `exclude` envoyés au service.
+  - `tools/test_rag.cpp` : option `--vecteur-service`.
+  - Épisode 75 du blog, « Ce que la page gardait pour elle » (versions 7.26.0 à 7.29.0).
+  - **Correction d'une erreur de raisonnement de la 7.28.0** : la raison donnée au report de la règle anti-exfiltration (« une page piégée peut joindre une adresse sans le service ») est fausse, la CSP de la page (`connect-src 'self'`) fait du service la seule sortie. Raison juste : la règle permet les liens des pages lues, que seule la page connaît ; elle viendra avec la lecture du HTML en C++. Inventaire, guide de l'ANSSI (R35), reprise et journal de la nuit corrigés.
+- **Fichiers** : `host/server.cpp`, `web/js/rag.js`, `web/openapi.json`, `tools/test_rag.cpp`, `common/version.h`, `CMakeLists.txt`, `web/changelog.md`, `docs/securite-anssi-pa-119.md` (R31, R35, version), `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`, `docs/inventaire-javascript.md`, `blog/75-ce-que-la-page-gardait.md`, `blog/README.md`, `logs/`.
+- **Pourquoi** : morceau 5 de l'inventaire du JavaScript ; un aller-retour de moins, et la page ne manipule plus de vecteur.
+- **Étapes** : `bump_version minor` ; build ; `test_openapi` vert ; `test_rag` avec le vecteur de la page puis du service : sorties identiques (seul `index_s` diffère, 14,3 et 14,5 s), dense à 0,95 de rappel dans les deux ; banc de la page vert (160 contrôles, relancé seul : deux bancs lancés en même temps s'étaient bloqués sur les mêmes ports) ; test complet 87 PASS ; commit et push.
+
 ## 2026-11-28 — Gulliver 7.28.0 : contrôler le texte des pages web avant le modèle
 
 - **Quoi** : route `POST /gulliver/v1/web/guard` (`host/server.cpp`) : `guard_document` sur 16 textes au plus (4 Mo), signes rendus dans `warnings` ; `web/js/web.js` : `guardPage` après `pageOf` (titre et texte, avertissement en tête du texte quand un signe est trouvé, page non donnée sans réponse) ; passerelle en ligne : route permise (`cloudflare/lib/routes.js`) ; test complet : étape `service web guard`. Morceau 2 de l'inventaire (règle anti-exfiltration dans le service) reporté avec la boucle de l'agent.

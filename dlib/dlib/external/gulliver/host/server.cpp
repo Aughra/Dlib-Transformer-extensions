@@ -1655,6 +1655,19 @@ namespace gulliver
             renvoie false et remplit error en cas d'échec, true avec vectors vide si le client est
             parti (should_stop).  should_stop() est consulté entre les attentes pour arrêter tôt.
         */
+        /*
+            La question telle que la lit le modèle d'embedding (7.29.0, reprise de questionText de web/js/rag.js) :
+            Qwen3 Embedding attend une consigne avant la question ; les passages, eux, sont lus tels quels.
+        */
+        std::string embedding_question(const std::string& model, const std::string& question)
+        {
+            std::string low = model;
+            for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (low.find("qwen3-embedding") != std::string::npos)
+                return "Instruct: Given a question, retrieve the passages of the documents that answer it\nQuery:" + question;
+            return question;
+        }
+
         bool embed_texts(service& svc, const std::string& model, const std::vector<std::string>& texts,
             std::vector<std::vector<char>>& vectors, std::string& error,
             const std::function<bool()>& should_stop)
@@ -4259,6 +4272,33 @@ namespace gulliver
             json body;
             if (!parse_body(req, res, body)) return;
             const std::string question = body.contains("question") ? body["question"].as_string() : std::string();
+            /*
+                Le vecteur de la question (7.29.0) : calculé ici avec le modèle d'embedding du service (celui de
+                l'indexation), la question mise en forme comme le veut le modèle ; un vecteur fourni par une page
+                d'avant reste lu.  Sans modèle chargé ou en cas d'échec, la recherche se fait par les mots.
+            */
+            std::vector<float> question_vec;
+            std::string question_model = body["model"].str();
+            if (!body["question_vector"].str().empty())
+            {
+                const std::string bytes = base64_decode(body["question_vector"].as_string());
+                question_vec.resize(bytes.size() / sizeof(float));
+                std::memcpy(question_vec.data(), bytes.data(), question_vec.size() * sizeof(float));
+            }
+            else if (question.find_first_not_of(" \t\r\n") != std::string::npos)
+            {
+                question_model = s->resolve_embedding_model(question_model);
+                std::vector<std::vector<char>> vecs;
+                std::string error;
+                if (!question_model.empty()
+                    && embed_texts(*s, question_model, { embedding_question(question_model, question) }, vecs, error,
+                        [s, &req]() { return s->stopping() || req.is_connection_closed(); })
+                    && vecs.size() == 1 && vecs[0].size() % sizeof(float) == 0)
+                {
+                    question_vec.resize(vecs[0].size() / sizeof(float));
+                    std::memcpy(question_vec.data(), vecs[0].data(), vecs[0].size());
+                }
+            }
             std::vector<rag_passage> passages;
             // Les passages des pièces jointes (par propriétaire), puis ceux de la bibliothèque du profil et
             // de la bibliothèque commune avec {library: true}.
@@ -4279,14 +4319,8 @@ namespace gulliver
                                                                                          : std::string());
                 const std::set<std::string> qterms(qt.begin(), qt.end());
                 const size_t need = std::max<size_t>(1, (qterms.size() + 1) / 2);
-                std::vector<float> qv;
-                if (body.contains("question_vector") && !body["question_vector"].as_string().empty())
-                {
-                    const std::string bytes = base64_decode(body["question_vector"].as_string());
-                    qv.resize(bytes.size() / sizeof(float));
-                    std::memcpy(qv.data(), bytes.data(), qv.size() * sizeof(float));
-                }
-                const std::string qmodel = body.contains("model") ? body["model"].as_string() : std::string();
+                const std::vector<float>& qv = question_vec;
+                const std::string& qmodel = question_model;
                 const auto close_enough = [&](const chunk_record& c) {
                     if (!qv.empty() && c.model == qmodel && c.vector.size() == qv.size() * sizeof(float))
                     {
@@ -4342,22 +4376,31 @@ namespace gulliver
             */
             opt.limit = std::max(1, std::min(opt.limit, 40));
             opt.budget = std::max<long long>(1000, std::min<long long>(opt.budget, 200000));
-            if (body.contains("model")) opt.model = body["model"].as_string();
+            opt.model = question_model;
             if (body.contains("rerank")) opt.rerank = body["rerank"].as_bool(opt.rerank);
-            // Le vecteur de la question (pour les moteurs dense et hybrid), fourni en base64 par la page
-            // qui l'a calculé via /v1/embeddings.
-            if (body.contains("question_vector") && !body["question_vector"].as_string().empty())
-            {
-                const std::string bytes = base64_decode(body["question_vector"].as_string());
-                opt.question_vector.resize(bytes.size() / sizeof(float));
-                std::memcpy(opt.question_vector.data(), bytes.data(), opt.question_vector.size() * sizeof(float));
-            }
+            // Le vecteur de la question (pour les moteurs dense et hybrid), calculé plus haut.
+            opt.question_vector = question_vec;
             const std::string engine_name = body.contains("engine") ? body["engine"].as_string() : cfg.rag_engine;
             std::unique_ptr<rag_engine> engine = engine_for(engine_name);
             const std::vector<rag_excerpt> hits = engine->search(passages, question, opt);
+            /*
+                Les extraits que la page ne veut pas (7.29.0, filtrés jusqu'ici dans la page) : ceux d'un document de
+                skip, et ceux dont tous les passages sont dans exclude (déjà donnés au modèle) ; un extrait dont une
+                partie seulement des passages est exclue reste.  Comme dans la page, un extrait sans passage est
+                écarté dès que exclude est donné.
+            */
+            std::set<std::string> skip, exclude;
+            for (const auto& d : body["skip"].elements()) skip.insert(d.str());
+            const bool excluding = body["exclude"].is_array();
+            for (const auto& p : body["exclude"].elements()) exclude.insert(p.str());
             json list = json::array();
             for (const rag_excerpt& e : hits)
             {
+                if (skip.count(e.doc)) continue;
+                if (excluding
+                    && std::all_of(e.passages.begin(), e.passages.end(),
+                        [&](const std::string& id) { return exclude.count(id) > 0; }))
+                    continue;
                 json o = json::object();
                 o["doc"] = e.doc; o["name"] = e.name; o["where"] = e.where; o["text"] = e.text;
                 o["score"] = e.score;

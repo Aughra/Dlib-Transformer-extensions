@@ -32,55 +32,8 @@ export function embeddingModel() {
   return model;
 }
 
-/*
-    Le texte qu'un modèle reçoit pour une question.  Qwen3-Embedding lit ses questions avec une
-    consigne, et ses passages tels quels ; les autres modèles lisent les deux tels quels.
-*/
-function questionText(id, question) {
-  if (/qwen3-embedding/i.test(id)) {
-    return 'Instruct: Given a question, retrieve the passages of the documents that answer it\nQuery:' + question;
-  }
-  return question;
-}
-
-function decodeVector(base64) {
-  const bin = atob(base64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; ++i) bytes[i] = bin.charCodeAt(i);
-  return new Float32Array(bytes.buffer);
-}
-
-// L'inverse de decodeVector : un Float32Array en base64 (ses octets bruts), pour envoyer le vecteur
-// de la question au service.
-function b64OfFloat32(arr) {
-  const bytes = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
-  let bin = '';
-  for (let i = 0; i < bytes.length; ++i) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
-
-// Les vecteurs de textes, issus du modèle d'embedding du service.  Seul le vecteur de la question
-// est encore calculé ici ; les vecteurs des passages sont calculés par le service à l'indexation.
-async function embed(texts, signal) {
-  const r = await fetch('/v1/embeddings', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-    body: JSON.stringify({ model: model.id, input: texts, encoding_format: 'base64' })
-  });
-  if (!r.ok) {
-    let message = r.status + ' ' + r.statusText;
-    try {
-      const j = await r.json();
-      if (j && j.error) message = j.error.message || message;
-    } catch (e) {
-      // Le corps n'était pas du JSON.
-    }
-    throw new Error(message);
-  }
-  const j = await r.json();
-  const out = new Array(texts.length);
-  for (const d of j.data) out[d.index] = decodeVector(d.embedding);
-  return out;
-}
+// Le vecteur de la question et sa mise en forme pour Qwen3 Embedding sont calculés par le service depuis la 7.29.0
+// (embedding_question et /gulliver/v1/profile/search de host/server.cpp).
 
 // Les états des documents lus dans le service (status), gardés jusqu'à ce que les passages de leur
 // propriétaire changent.
@@ -241,32 +194,21 @@ export function removeAll() {
     La recherche d'un ou de plusieurs propriétaires, confiée au service : il garde leurs passages
     par profil et connaît les trois moteurs (hybrid, dense, lexical), le moteur et le nombre de
     passages par défaut (rag_engine, rag_top_k) étant des réglages du service, que la page ne
-    précise pas.  hybrid et dense ont besoin du vecteur de la question ; la page le calcule quand un
-    modèle d'embedding est chargé et l'envoie en base64, et lexical l'ignore.  En cas d'échec du
-    calcul (service sans modèle, ou arrêté), le vecteur est simplement omis ; un abort est relancé.
+    précise pas.  hybrid et dense ont besoin du vecteur de la question : le service le calcule avec son
+    modèle d'embedding (7.29.0), et lexical l'ignore ; sans modèle, la recherche se fait par les mots.  Un abort est
+    relancé.
 
-    skip (Set de documents) et exclude (Set d'identifiants de passages) sont filtrés ici, côté
-    client, car le service ne les connaît pas : on retire les extraits dont le document est dans
-    skip, et ceux dont TOUS les passages sont dans exclude (un extrait dont une partie seulement des
-    passages est exclue est gardé tel quel).  Si le service est indisponible, on renvoie [].
+    skip (Set de documents) et exclude (Set d'identifiants de passages) sont envoyés au service, qui retire
+    les extraits dont le document est dans skip, et ceux dont TOUS les passages sont dans exclude (un
+    extrait dont une partie seulement des passages est exclue est gardé tel quel).  Si le service est indisponible, on renvoie [].
 */
 async function searchInService(owners, question, options = {}) {
   const { limit = 12, budget = 12000, signal = null, skip = null, exclude = null, library = false } = options;
   // library : chercher aussi dans la bibliothèque du profil et dans la bibliothèque commune (le service les lit).
   if ((!owners.length && !library) || !String(question).trim()) return [];
 
-  // Le vecteur de la question, quand un modèle d'embedding est chargé (pour hybrid et dense).
-  let qv = null;
-  if (model) {
-    try {
-      qv = (await embed([questionText(model.id, question)], signal))[0];
-    } catch (e) {
-      if (e.name === 'AbortError') throw e;
-      // Le service a perdu son modèle, ou s'est arrêté : la question part sans vecteur (lexical).
-      qv = null;
-    }
-  }
-
+  // Le vecteur de la question est calculé par le service (7.29.0), avec son modèle d'embedding ; skip et exclude y
+  // sont filtrés aussi.
   let json;
   try {
     const r = await fetch('/gulliver/v1/profile/search', {
@@ -278,7 +220,8 @@ async function searchInService(owners, question, options = {}) {
         owners,
         library,
         model: model ? model.id : '',
-        question_vector: qv ? b64OfFloat32(qv) : '',
+        skip: skip ? Array.from(skip) : undefined,
+        exclude: exclude ? Array.from(exclude) : undefined,
         limit,
         budget
       })
@@ -290,12 +233,7 @@ async function searchInService(owners, question, options = {}) {
     // Service indisponible : aucun extrait.
     return [];
   }
-
-  let excerpts = (json && json.excerpts) || [];
-  // skip et exclude filtrés côté client (le service ne les connaît pas).
-  if (skip) excerpts = excerpts.filter((x) => !skip.has(x.doc));
-  if (exclude) excerpts = excerpts.filter((x) => !(x.passages || []).every((id) => exclude.has(id)));
-  return excerpts;
+  return (json && json.excerpts) || [];
 }
 
 /*

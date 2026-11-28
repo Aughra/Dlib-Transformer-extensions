@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.29.0 — 28 novembre 2026
+
+### Accès et documents
+
+- **Le vecteur de la question est calculé par le service.** Pour chercher dans les documents, la page calculait elle-même le vecteur de la question (par `/v1/embeddings`) et l’envoyait à la recherche. La recherche (`POST /gulliver/v1/profile/search`) le calcule désormais avec le modèle d’embedding du service, celui de l’indexation, avec la consigne qu’attend Qwen3 Embedding ; sans modèle chargé, elle cherche par les mots, comme avant. Elle retire aussi elle-même les extraits que la page ne veut pas (champs `skip` et `exclude`). Un vecteur fourni par une page plus ancienne reste accepté. Mêmes résultats qu’avant sur le banc de la recherche (`test_rag`, nouvelle option `--vecteur-service`).
+
+---
+
 ## 7.28.0 — 28 novembre 2026
 
 ### Sécurité
