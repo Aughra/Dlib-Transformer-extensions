@@ -2,6 +2,17 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-28 — Gulliver 7.27.0 : écarter du catalogue les modèles que le moteur ne lit pas ; inventaire du JavaScript
+
+- **Quoi** :
+  - `common/architectures.h` : les 18 architectures que le moteur calcule, une liste pour le moteur (`engine/model_config.cpp`, qui la vérifie en plus de ses familles) et le service.
+  - `host/models.cpp` : `entry_readable` ; `overview` écarte une entrée non installée d'une architecture non lue et la nomme dans `unreadable` ; `start_download` la refuse (`unsupported_arch`). Une entrée sans `arch` n'est pas écartée.
+  - Page : message `unsupported_arch`, ligne « Non proposés… » sous la liste des modèles.
+  - `docs/inventaire-javascript.md` (au sommaire du carnet) : ce que la page calcule encore, et l'ordre des morceaux à confier au service.
+- **Fichiers** : `common/architectures.h` (neuf), `engine/model_config.cpp`, `host/models.cpp`, `web/js/models.js`, `web/openapi.json`, `tests/test_host.cpp`, `common/version.h`, `CMakeLists.txt`, `web/changelog.md`, `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`, `docs/feuille-de-route.md`, `docs/inventaire-javascript.md`, `macos/site-docs/sommaire.json`, `logs/`.
+- **Pourquoi** : reste du chantier de la signature des modèles (« filtre des modèles illisibles du catalogue ») ; dans le catalogue de l'original, Olala 1.0 mini (`olala`, Mamba-3, 6,3 Go) se téléchargeait sans pouvoir se charger. L'original le lit (`model_config.cpp:152`, branche `original`), le fork pas encore.
+- **Étapes** : `bump_version minor` ; build ; `test_openapi` vert ; `test_host` : deux contrôles neufs (téléchargement refusé, entrée écartée et nommée), tous verts ; test complet 86 PASS ; banc de la page vert ; commit et push.
+
 ## 2026-11-28 — Gulliver 7.26.0 : afficher la note de cybersécurité dans le conseil
 
 - **Quoi** : la carte « Conseil de la mesure de la semaine » de l'onglet Modèles affiche le champ `cyber` de chaque modèle conseillé (`cyberFact` : « sécurité N/10 », avec le nombre de failles critiques). Rien sans ce champ.

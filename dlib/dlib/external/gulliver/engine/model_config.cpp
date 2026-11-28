@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "../common/architectures.h"
 #include "../common/gguf_reader.h"
 
 namespace gulliver
@@ -71,7 +72,9 @@ namespace gulliver
         const bool gemma3 = a == "gemma3";
         // LFM2 et LFM2-MoE (fork pour macOS) : convolutions courtes et attention, experts routés par sigmoïde.
         const bool lfm2 = a == "lfm2" || a == "lfm2moe";
-        if (!llama_like && !qwen_like && !moe_arch && !phi && !qwen35 && !gemma4 && !gemma3 && !lfm2)
+        // La liste commune au service (common/architectures.h) doit dire la même chose que ces familles.
+        if (!architecture_supported(a) || (!llama_like && !qwen_like && !moe_arch && !phi && !qwen35 && !gemma4
+                && !gemma3 && !lfm2))
             throw std::runtime_error("the architecture '" + a + "' is not supported by this engine");
 
         if (!g.has(a + ".block_count") || !g.has(a + ".attention.head_count") || !g.has(a + ".embedding_length"))

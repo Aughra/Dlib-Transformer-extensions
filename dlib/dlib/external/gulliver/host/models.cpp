@@ -26,6 +26,7 @@
 
 #include "../common/gguf_reader.h"
 
+#include "../common/architectures.h"
 #include "../common/builtin_models.h"
 #include "../common/log.h"
 #include "../common/platform.h"
@@ -97,6 +98,15 @@ namespace gulliver
             for (const auto& kv : text.items())
                 if (kv.second.is_string()) return kv.second.as_string();
             return std::string();
+        }
+
+        // Une entrée du catalogue que le moteur peut charger : son architecture est dans la liste commune
+        // (common/architectures.h).  Une entrée qui ne la donne pas (liste personnelle) n'est pas écartée : le
+        // contrôle du chargement dira ce qu'il en est.
+        bool entry_readable(const json& entry)
+        {
+            const std::string arch = entry["arch"].str();
+            return arch.empty() || architecture_supported(arch);
         }
 
         bool safe_id(const std::string& id)
@@ -995,6 +1005,7 @@ namespace gulliver
     {
         const std::vector<installed_model> installed = db_.models();
         json out = json::array();
+        json unreadable = json::array();
         std::map<std::string, bool> seen;
         json cat = catalog();
         std::set<std::string> reserved;
@@ -1059,6 +1070,17 @@ namespace gulliver
             bool own = false;
             for (const auto& im : installed) own = own || im.id == eid;
             if (!own && builtin_carrier(installed, e)) continue;
+            // Une entrée d'une architecture que le moteur ne calcule pas (7.27.0) : elle se téléchargerait sans
+            // jamais se charger.  Écartée de la liste, nommée à part ; installée, elle reste visible (à retirer).
+            if (!own && !entry_readable(e))
+            {
+                json u = json::object();
+                u["id"] = eid;
+                u["name"] = e["name"].str(eid);
+                u["arch"] = e["arch"];
+                unreadable.push_back(u);
+                continue;
+            }
             json m = e;
             m["description"] = localized(e["description"], language);
             m["installed"] = false;
@@ -1128,6 +1150,7 @@ namespace gulliver
         }
         json result = json::object();
         result["models"] = out;
+        result["unreadable"] = unreadable;
         result["embedding_models"] = embedders;
         result["pending_projectors"] = pending;
         result["downloads"] = downloads();
@@ -1173,6 +1196,14 @@ namespace gulliver
         if (!safe_id(id))
         {
             error.set("invalid model identifier", "catalog_entry").arg("m", name);
+            return false;
+        }
+        // Une architecture que le moteur ne calcule pas (7.27.0) : des gigaoctets pour un modèle qui ne se chargera pas.
+        if (!entry_readable(entry))
+        {
+            error.set("the architecture '" + entry["arch"].as_string() + "' of '" + id
+                    + "' is not supported by this engine", "unsupported_arch")
+                .arg("m", name).arg("a", entry["arch"].as_string());
             return false;
         }
         // Un modèle livré avec Gulliver garde son identifiant : un téléchargement de celui-ci remplacerait son entrée.

@@ -114,6 +114,7 @@ const modelErrors = {
   disk_space: 'L’espace libre est insuffisant pour préparer ce modèle.',
   catalog_entry: 'L’entrée du catalogue est invalide pour ce modèle.',
   not_in_catalog: 'Ce modèle ne figure plus dans le catalogue.',
+  unsupported_arch: 'Le moteur de Gulliver ne sait pas calculer l’architecture de ce modèle : il ne pourrait pas se charger.',
   builtin_installed: 'Ce modèle est déjà fourni avec Gulliver.',
   not_installed: 'Ce modèle n’est plus installé.',
   builtin_model: 'Ce modèle fourni avec Gulliver ne peut pas être supprimé.',
@@ -637,7 +638,12 @@ export function modelsTab(body, env) {
       sheetCard(h, specialtiesSheet),
       h('section', { class: 'svc-group' }, h('h4', null, 'Les modèles'),
         h('p', { class: 'help' }, 'Installés d’abord, puis du plus conseillé au moins conseillé pour ce Mac. Ceux ajoutés ' +
-          'depuis Hugging Face y figurent aussi.'), cards),
+          'depuis Hugging Face y figurent aussi.'),
+        // Les entrées du catalogue que le moteur ne sait pas calculer (7.27.0), écartées par le service.
+        (data.unreadable || []).length ? h('p', { class: 'help unreadable-models' }, 'Non proposés, car le moteur de ' +
+          'Gulliver ne sait pas calculer leur architecture : ' + data.unreadable.map((u) => u.name + ' (' + u.arch + ')')
+            .join(', ') + '.') : null,
+        cards),
       library,
       hub);
   }

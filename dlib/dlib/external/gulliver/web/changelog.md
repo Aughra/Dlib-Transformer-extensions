@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.27.0 — 28 novembre 2026
+
+### Réglages
+
+- **Le catalogue ne propose plus de modèle que le moteur ne sait pas calculer.** Une entrée dont l’architecture n’est pas lue par le moteur (dans le catalogue actuel de l’original : Olala 1.0 mini, architecture `olala`, à couches Mamba-3) n’apparaît plus dans la liste de l’onglet Modèles ; une ligne la nomme à part, avec son architecture. Son téléchargement est refusé (code `unsupported_arch`) : il aurait pris plusieurs gigaoctets pour un modèle qui ne se charge pas. Un modèle déjà installé reste visible, pour pouvoir le retirer. La liste des architectures lues est commune au moteur et au service (`common/architectures.h`). Nouveau champ `unreadable` de `GET /gulliver/v1/models`.
+
+---
+
 ## 7.26.0 — 28 novembre 2026
 
 ### Sécurité

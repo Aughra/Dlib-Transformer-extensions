@@ -1136,6 +1136,10 @@ int main(int argc, char** argv)
         projector_entry["files"] = projector_files;
         vision["projector"] = projector_entry;
         list.push_back(vision);
+        // Une architecture que le moteur ne calcule pas (7.27.0) : écartée de la liste, téléchargement refusé.
+        json mamba = catalog_entry("mamba", other, base_url + "/official/other.bin");
+        mamba["arch"] = "olala";
+        list.push_back(mamba);
         catalog["models"] = list;
         db.set_value("catalog", catalog.dump());
         const std::string reserve_dir = gulliver::join_path(work, "reserve");
@@ -1144,6 +1148,18 @@ int main(int argc, char** argv)
         const std::string partial = gulliver::join_path(dir, "tiny.gguf.partial");
         const std::string target = gulliver::join_path(dir, "tiny.gguf");
         gulliver::user_error error;
+
+        {
+            gulliver::user_error refused;
+            check(!m.start_download("mamba", refused) && refused.code == "unsupported_arch",
+                "a model of an architecture the engine does not compute is not downloaded (" + refused.code + ")");
+            const json o = m.overview("fr");
+            bool listed = false;
+            for (const auto& e : o["models"].elements()) listed = listed || e["id"].as_string() == "mamba";
+            check(!listed && o["unreadable"].size() == 1
+                && o["unreadable"].elements().front()["arch"].as_string() == "olala",
+                "it leaves the list of the models and is named among the unreadable ones");
+        }
 
         // Le fichier partiel, un lien vers un fichier extérieur : refusé, le fichier extérieur inchangé.
         const std::string victim = gulliver::join_path(outside, "victim.txt");

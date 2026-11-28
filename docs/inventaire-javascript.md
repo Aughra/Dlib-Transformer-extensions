@@ -1,0 +1,48 @@
+# Inventaire du JavaScript de la page de Gulliver
+
+Première étape du chantier « Vider le JavaScript du navigateur » de la [feuille de route](feuille-de-route.md) : faire faire au service, en C++, ce que la page calcule ou décide encore, pour ne lui laisser que l'affichage et les clics. Le rendu du Markdown (7.9.0, `host/markdown.cpp`) est l'exemple de ce qu'on cherche.
+
+État relevé le 28 novembre 2026, sur Gulliver 7.27.0, par lecture du code (`web/js/`, 16 298 lignes). Chaque morceau est revérifié dans le code au moment où on le déplace. Les numéros de ligne sont ceux de ce jour.
+
+## Ce que la page fait encore elle-même
+
+| Module | Ce qu'il calcule ou décide |
+|---|---|
+| `context.js` | Tout ce que voit le modèle : échappement des balises des documents (`asData`, `asAttr`, R34 du guide de l'ANSSI), prompt système (`systemPrompt`), messages (`userContent`, `apiMessages`), budgets estimés à 3,6 caractères par token (`estimateTokens`), résumé des longues discussions (`compact`, `summarize`) |
+| `generation.js` | Quels échanges sortent du contexte (`fitContext`, `shortenOldest`) ; la boucle des outils de l'agent (`runTurn`) |
+| `composer.js` | Préparation de la question (`prepareQuestion`), bloc `<excerpts>`, fusion de la recherche du service avec un BM25 de la page (`searchDocumentsOf`) |
+| `documents.js` | Un BM25 complet (`terms`, `bm25Scores`, `passages`, `searchPassages`), en double de `host/rag_engine.cpp` |
+| `rag.js` | Le vecteur de la question (`embed`, par `/v1/embeddings`) et les filtres des passages déjà donnés |
+| `indexing.js` | Documents du projet lus en entier ou cherchés (`knowledgeMode`), descriptions d'images par le modèle d'arrière-plan |
+| `memory.js` | La mémoire de l'utilisateur : règle des données sensibles (`sensitiveRule`), prompts, dédoublonnage, bail entre onglets |
+| `web.js` | Règle anti-exfiltration de `fetch_page` (`allowedAddresses`, `addressesIn`), lecture du HTML (`htmlPage`, `DOMParser`), pages liées (`crawl`), cache des pages |
+| `tools.js` | Garde des appels (`callGuard`), calculatrice, interpréteur JavaScript dans un cadre isolé, outils de documents |
+| `files.js` | Envoi des fichiers à `/extract` ; les signes d'injection ne donnent qu'un message |
+| `images.js` | Redimensionnement et réencodage des images dans un canvas |
+| `store.js` | Garde `noWrite` (discussion privée), bail en `localStorage`, export et import d'une sauvegarde assemblés et validés dans la page |
+| `profile.js` | Jeton de session en `localStorage`, ajouté à chaque requête |
+| `drafts.js` | Texte des brouillons en `localStorage` (`gulliver-draft-<id>`) |
+| `lists.js` | Recherche dans les discussions et les projets |
+| `background.js` | Titres des discussions, résumé en arrière-plan, préchauffage |
+| `status.js` | Choix du modèle et du relais, capacités, outils proposés |
+| `models.js` | `assess` : « conseillé, possible, déconseillé » selon la mémoire du Mac |
+
+Les autres modules n'affichent que. Aucune bibliothèque tierce n'est chargée par la page ; `web/vendor` ne garde que les thèmes de highlight, et marked et DOMPurify pour le carnet seul (`web/carnet/carnet.js`).
+
+## L'ordre retenu
+
+D'abord la sécurité et les données, du plus petit au plus gros :
+
+| N° | Morceau | Pourquoi | Taille |
+|---|---|---|---|
+| 1 | Brouillons dans le profil (`drafts.js`) | Le texte tapé reste dans le navigateur, hors du profil ; la déconnexion ne l'efface pas, et le brouillon « Nouvelle discussion » d'un profil serait relu par un autre profil sur le même navigateur (déduit du code, à confirmer en essai). La route `/profile/page-settings` existe déjà | Petit |
+| 2 | Règle anti-exfiltration dans `/web/fetch` | Elle n'existe que dans la page : `POST /gulliver/v1/web/fetch` accepte toute adresse publique | Moyen |
+| 3 | Contrôle d'entrée du texte des pages web | Seuls les PDF du web passent par le contrôle d'entrée (`content_guard`) ; le HTML et le texte brut arrivent au modèle sans lui | Moyen |
+| 4 | Import d'une sauvegarde par le service | La validation n'est que dans la page ; le texte des documents d'un projet importé ne passe pas par le contrôle d'entrée | Moyen |
+| 5 | Le vecteur de la question calculé par le service (`rag.js`) | Le service a déjà `embed_texts` | Petit |
+| 6 | Le BM25 de la page retiré (`documents.js`) | En double du service | Petit à moyen |
+| 7 | Le bloc `<excerpts>` rendu par le service | Premier pas vers l'assemblage du contexte côté service | Petit à moyen |
+| 8 | Mémoire de l'utilisateur, résumés et titres comme tâches du service | Orchestration de modèles aujourd'hui dans la page | Gros |
+| 9 | Le prompt entier assemblé par le service | Le cœur du chantier | Gros |
+
+Restent dans la page : l'interpréteur JavaScript (le cadre isolé du navigateur est sa protection ; le service n'a pas d'interpréteur), et ce qui n'est que de l'affichage.
