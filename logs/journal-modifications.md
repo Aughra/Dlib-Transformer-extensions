@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-28 — Gulliver 7.28.0 : contrôler le texte des pages web avant le modèle
+
+- **Quoi** : route `POST /gulliver/v1/web/guard` (`host/server.cpp`) : `guard_document` sur 16 textes au plus (4 Mo), signes rendus dans `warnings` ; `web/js/web.js` : `guardPage` après `pageOf` (titre et texte, avertissement en tête du texte quand un signe est trouvé, page non donnée sans réponse) ; passerelle en ligne : route permise (`cloudflare/lib/routes.js`) ; test complet : étape `service web guard`. Morceau 2 de l'inventaire (règle anti-exfiltration dans le service) reporté avec la boucle de l'agent.
+- **Fichiers** : `host/server.cpp`, `web/js/web.js`, `web/openapi.json`, `tools/test_macos.sh`, `cloudflare/lib/routes.js`, `common/version.h`, `CMakeLists.txt`, `web/changelog.md`, `docs/securite-anssi-pa-119.md` (R25, R35, version), `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`, `docs/inventaire-javascript.md`, `logs/`.
+- **Pourquoi** : seuls les PDF du web passaient par le contrôle d'entrée (et leurs signes étaient perdus) ; le HTML et le texte brut allaient au modèle tels quels (guide ANSSI-PA-119, R25).
+- **Étapes** : `bump_version minor` ; build ; `test_openapi` vert ; `node --test cloudflare/test/` 6/6 ; banc de la page vert ; test complet 87 PASS ; non vérifié : le chemin de la page sur une vraie page web ; commit et push.
+
 ## 2026-11-28 — Gulliver 7.27.1 : garder les brouillons dans le profil
 
 - **Quoi** : `web/js/drafts.js` garde le texte des brouillons dans les réglages de la page du profil (clé `draft:<id>`, `loadDrafts` au démarrage, cache en mémoire, `keepalive` quand la page se ferme ou se cache) au lieu du `localStorage` ; les anciennes clés `gulliver-draft-*` sont effacées au démarrage ; `store.js` : `keepalive` dans `req` et `setSetting`, brouillons exclus de `exportAll` ; `app.js` : `loadDrafts`, `saveDraft(true, true)` sur `pagehide` et `visibilitychange`.

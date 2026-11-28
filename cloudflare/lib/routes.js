@@ -10,7 +10,7 @@ const ALLOWED = [
   [['POST'], /^\/v1\/(chat\/completions|completions|embeddings)$/, 'calcul'],
   [['GET'], /^\/v1\/models$/, 'lecture'],
   [['POST'], /^\/gulliver\/v1\/(count|extract|extract\/pages|highlight|markdown)$/, 'calcul'],
-  [['POST'], /^\/gulliver\/v1\/web\/(fetch|search)$/, 'calcul'],
+  [['POST'], /^\/gulliver\/v1\/web\/(fetch|search|guard)$/, 'calcul'],
 
   // Les données de la discussion, rangées par le Mac.
   // La connexion (comptes, Gulliver 6.31.0) : la liste des profils, se connecter (adresse et mot de passe, puis le code

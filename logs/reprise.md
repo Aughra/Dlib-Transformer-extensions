@@ -4,6 +4,7 @@
 
 ## État actuel
 
+- **2026-11-28 (nuit) : Gulliver 7.28.0, le texte des pages web passe par le contrôle d'entrée** (`/web/guard`, avertissement au modèle) ; test complet 87 PASS. Règle anti-exfiltration reportée avec la boucle de l'agent (morceau 9). Suite de l'inventaire : l'import d'une sauvegarde par le service (morceau 4).
 - **2026-11-28 (nuit) : Gulliver 7.27.1, les brouillons dans le profil** (plus dans le `localStorage` ; anciens effacés au démarrage) ; banc de la page vert. Morceau suivant de l'inventaire : la règle anti-exfiltration de `fetch_page` dans `/web/fetch`.
 - **2026-11-28 (nuit) : Gulliver 7.27.0, le catalogue ne propose plus les modèles que le moteur ne lit pas** (Olala 1.0 mini, `olala`, écarté et nommé à part, téléchargement refusé ; liste commune `common/architectures.h`) ; inventaire du JavaScript de la page (`docs/inventaire-javascript.md`), premier morceau : les brouillons dans le profil. Test complet 86 PASS, banc de la page vert.
 - **2026-11-28 (nuit) : Gulliver 7.26.0, la note de cybersécurité sur la carte du conseil** de l'onglet Modèles (« sécurité N/10 », failles critiques) ; banc de la page vert. Journal de la nuit : `logs/nuit-2026-11-28.md`.

@@ -2725,6 +2725,41 @@ namespace gulliver
             send_web_reply(res, web_fetch(body, s->settings().get()));
         });
         /*
+            Le contrôle d'entrée du texte d'une page web (7.28.0, guide ANSSI-PA-119, R25) : la page lit le HTML
+            (titre, texte, liens) et envoie ici ce qu'elle va donner au modèle, avant de le lui donner.  Corps
+            {"texts": [chaîne…]} (16 au plus, 4 Mo en tout) ; réponse {"texts": [les mêmes, sans leurs caractères
+            invisibles], "warnings": [signes trouvés dans l'un d'eux, sans doublon]}.  Les PDF du web passent par
+            /extract, qui fait le même contrôle.
+        */
+        srv.Post("/gulliver/v1/web/guard", [](const httplib::Request& req, httplib::Response& res) {
+            json body;
+            if (!parse_body(req, res, body)) return;
+            const json& texts = body["texts"];
+            size_t total = 0;
+            bool valid = texts.is_array() && texts.size() <= 16;
+            if (valid)
+                for (const auto& t : texts.elements())
+                {
+                    valid = valid && t.is_string();
+                    if (valid) total += t.as_string().size();
+                }
+            if (!valid || total > (4u << 20))
+            {
+                send_error(res, 400, "invalid_request_error", "texts must be a list of 16 strings at most, 4 MB in all",
+                    "invalid_texts", "texts");
+                return;
+            }
+            guard_report report;
+            json cleaned = json::array();
+            for (const auto& t : texts.elements()) cleaned.push_back(guard_document(t.as_string(), report));
+            json signs = json::array();
+            for (const std::string& x : report.signs) signs.push_back(x);
+            json out = json::object();
+            out["texts"] = cleaned;
+            out["warnings"] = signs;
+            send_json(res, 200, out);
+        });
+        /*
             Le relais (relay.h) : les fournisseurs et les modèles qu'il connaît, et son état, sans son
             adresse ni son secret, pour l'application web ; l'essai d'un fournisseur avec les réglages
             que l'application web s'apprête à enregistrer.

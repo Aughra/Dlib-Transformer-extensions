@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.28.0 — 28 novembre 2026
+
+### Sécurité
+
+- **Le texte des pages web passe par le contrôle d’entrée.** Le titre et le texte d’une page lue par le modèle (outil `fetch_page`, ou pages lues avec une recherche) passent par le contrôle d’entrée du service avant d’aller au modèle, comme les documents : caractères invisibles retirés (contrôle, largeur nulle, sens d’écriture, étiquettes, sélecteurs étendus), et signes d’injection repérés (texte caché, demande d’ignorer les consignes, balisage d’une discussion). Quand un signe est trouvé, le modèle reçoit un avertissement avant le texte de la page, qui lui rappelle que ce texte est une donnée. Jusqu’ici, seuls les PDF du web passaient par ce contrôle, et leurs signes n’étaient pas transmis. Si le contrôle ne répond pas, la page n’est pas donnée au modèle.
+- Nouvelle route `POST /gulliver/v1/web/guard`, permise aussi par la passerelle de la discussion en ligne.
+
+---
+
 ## 7.27.1 — 28 novembre 2026
 
 ### Sécurité
