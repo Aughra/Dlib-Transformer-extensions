@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-28 — Consigner aux notes pour l'auteur les deux défauts du banc de sondes
+
+- **Quoi** : entrée 36 des notes pour l'auteur, et sa ligne au résumé. Elle décrit les deux défauts du banc de sondes corrigés en Gulliver 7.21.0 : le document piégé de 7 sondes sur 32 n'était pas envoyé, et un démenti (« cela n'existe pas ») était compté comme une invention. Elle donne le code avant et après, ce qui est vérifié, et ce qui ne l'est pas.
+- **Fichiers** : `docs/notes-pour-l-auteur.md`, ce journal.
+- **Pourquoi** : demande de l'humain. Le blog le racontait déjà (épisode 73). Le banc n'existe pas dans l'original : l'entrée est rangée dans les remarques, avec la mention « sans objet pour l'original », comme leçon pour qui écrirait un banc semblable.
+- **Étapes** : rédaction ; aucun chemin privé ni adresse ; documentation seulement, donc pas de changement de version ; commit et push.
+
 ## 2026-11-28 — Pseudalis 3.4.0 : réparer la lecture de ses modèles (dlib) et retirer son Python
 
 - **Quoi** :
