@@ -2,6 +2,14 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 3.4.1 — 28 novembre 2026
+
+### Plateforme
+
+- **C++23.** Pseudalis se compile en C++23, comme Gulliver, au lieu de C++14 : tous ses programmes, ses tests et les sources de dlib qu'il compile avec son moteur. Le programme d'essai, qui demandait C++17 à part, suit la règle commune. Compilation sans erreur ni avertissement ; `test_engine`, `test_host` et le test complet (37 étapes) passent.
+
+---
+
 ## 3.4.0 — 28 novembre 2026
 
 ### Corrections

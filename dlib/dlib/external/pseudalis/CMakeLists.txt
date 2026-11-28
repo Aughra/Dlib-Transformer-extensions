@@ -11,7 +11,7 @@
 # l'application web.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 3.4.0 LANGUAGES C CXX)
+project(pseudalis VERSION 3.4.1 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -19,7 +19,7 @@ if (NOT APPLE OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|ARM64)$")
    message(FATAL_ERROR "Pseudalis builds for macOS on Apple Silicon only (arm64).")
 endif()
 
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -136,7 +136,6 @@ if (PSEUDALIS_TESTS)
    # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.
    add_executable(essai tools/essai.cpp)
    target_link_libraries(essai PRIVATE z)
-   set_target_properties(essai PROPERTIES CXX_STANDARD 17)
    target_compile_options(essai PRIVATE ${PSEUDALIS_WARNINGS})
    set_target_properties(essai PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
 endif()

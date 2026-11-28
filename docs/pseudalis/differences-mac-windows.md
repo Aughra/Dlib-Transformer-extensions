@@ -2,7 +2,7 @@
 
 Un tableau par thème. Chaque ligne dit ce que fait l'original (Pseudalis pour Windows, de Cydral), ce que fait le fork sur Mac, pourquoi, et le gain mesuré quand il y en a un. Le détail se trouve dans les [notes de version de Pseudalis](../../dlib/dlib/external/pseudalis/web/changelog.md) (« v. x.y.z »), les [notes pour l'auteur de Pseudalis](notes-pour-l-auteur.md) et le [journal](../../logs/journal-modifications.md). Ce qui touche dlib et Gulliver est dans le [tableau général](../differences-mac-windows.md).
 
-Base de comparaison : l'original au commit `184ea00` (Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Pseudalis 3.3.0, 16 novembre 2026.
+Base de comparaison : l'original au commit `184ea00` (Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Pseudalis 3.4.1, 28 novembre 2026.
 
 ## 1. Système
 
@@ -14,6 +14,7 @@ Base de comparaison : l'original au commit `184ea00` (Pseudalis 1.0.5), dernièr
 | Icône, Explorateur, installateur, mises à jour | Icône de la zone de notification, commandes de l'Explorateur, installateur signé, flux de mises à jour | Retirés ; le service se lance en ligne de commande | Propres à Windows | — | v. 1.0.5 (fork) |
 | Contrôles de dossiers | Complets sous Windows ; « toujours oui » ailleurs | Propriétaire, droits POSIX et ACL de macOS | Sécurité (notes générales, entrée 21) | — | v. 1.0.5 (fork) |
 | zlib | Copie compilée avec dlib | zlib de macOS | Moins de code embarqué | — | v. 1.0.5 (fork) |
+| Norme du C++ | C++14 | C++23, pour tout Pseudalis et pour les sources de dlib qu'il compile | Même norme que Gulliver (décision de l'humain) ; aucun calcul ne change | — | v. 3.4.1 |
 
 ## 2. Accès et sécurité
 

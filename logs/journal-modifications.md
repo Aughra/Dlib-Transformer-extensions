@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-28 — Pseudalis 3.4.1 : compiler en C++23
+
+- **Quoi** : `CMAKE_CXX_STANDARD` passe de 14 à 23 pour tout Pseudalis (service, moteur et sources de dlib qu'il compile, tests, outils) ; la propriété `CXX_STANDARD 17` propre à `essai` est retirée.
+- **Fichiers** : `dlib/dlib/external/pseudalis/CMakeLists.txt`, `common/version.h`, `web/openapi.json`, `web/changelog.md`, `docs/pseudalis/differences-mac-windows.md`, `logs/reprise.md`, ce journal.
+- **Pourquoi** : demande de l'humain (« Pseudalis, c'est en C++23, pas 17 ») ; même norme que Gulliver depuis 7.13.1.
+- **Étapes** : recompilation complète (`--clean-first`) : 79 fichiers en `-std=c++23`, aucune erreur ni aucun avertissement ; `test_engine` et `test_host` verts ; `test_macos.sh` : 0 échec ; `bump_version patch` ; commit et push.
+
 ## 2026-11-28 — Consigner aux notes pour l'auteur les deux défauts du banc de sondes
 
 - **Quoi** : entrée 36 des notes pour l'auteur, et sa ligne au résumé. Elle décrit les deux défauts du banc de sondes corrigés en Gulliver 7.21.0 : le document piégé de 7 sondes sur 32 n'était pas envoyé, et un démenti (« cela n'existe pas ») était compté comme une invention. Elle donne le code avant et après, ce qui est vérifié, et ce qui ne l'est pas.
