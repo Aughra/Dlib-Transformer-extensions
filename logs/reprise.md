@@ -4,6 +4,7 @@
 
 ## État actuel
 
+- **2026-11-28 (nuit) : Gulliver 7.27.1, les brouillons dans le profil** (plus dans le `localStorage` ; anciens effacés au démarrage) ; banc de la page vert. Morceau suivant de l'inventaire : la règle anti-exfiltration de `fetch_page` dans `/web/fetch`.
 - **2026-11-28 (nuit) : Gulliver 7.27.0, le catalogue ne propose plus les modèles que le moteur ne lit pas** (Olala 1.0 mini, `olala`, écarté et nommé à part, téléchargement refusé ; liste commune `common/architectures.h`) ; inventaire du JavaScript de la page (`docs/inventaire-javascript.md`), premier morceau : les brouillons dans le profil. Test complet 86 PASS, banc de la page vert.
 - **2026-11-28 (nuit) : Gulliver 7.26.0, la note de cybersécurité sur la carte du conseil** de l'onglet Modèles (« sécurité N/10 », failles critiques) ; banc de la page vert. Journal de la nuit : `logs/nuit-2026-11-28.md`.
 - **2026-11-28 : Pseudalis 3.4.1, en C++23** (demande de l'humain : « Pseudalis, c'est en C++23, pas 17 ») : `CMAKE_CXX_STANDARD 23` pour tout Pseudalis, plus d'exception C++17 pour `essai` ; compilation propre, `test_engine`, `test_host` et le test complet verts.

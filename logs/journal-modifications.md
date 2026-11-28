@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-28 — Gulliver 7.27.1 : garder les brouillons dans le profil
+
+- **Quoi** : `web/js/drafts.js` garde le texte des brouillons dans les réglages de la page du profil (clé `draft:<id>`, `loadDrafts` au démarrage, cache en mémoire, `keepalive` quand la page se ferme ou se cache) au lieu du `localStorage` ; les anciennes clés `gulliver-draft-*` sont effacées au démarrage ; `store.js` : `keepalive` dans `req` et `setSetting`, brouillons exclus de `exportAll` ; `app.js` : `loadDrafts`, `saveDraft(true, true)` sur `pagehide` et `visibilitychange`.
+- **Fichiers** : `web/js/drafts.js`, `web/js/store.js`, `web/js/app.js`, `tools/page_test/scenarios/regress.json`, `common/version.h`, `CMakeLists.txt`, `web/openapi.json`, `web/changelog.md`, `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`, `docs/inventaire-javascript.md`, `logs/`.
+- **Pourquoi** : premier morceau du chantier « Vider le JavaScript du navigateur » ; le texte tapé restait dans le navigateur hors du profil (après la déconnexion, et lisible par un autre profil du même navigateur).
+- **Étapes** : `bump_version patch` ; `page_test.sh` : lint ok, 68 + 23 + 17 + 31 + 11 + 10, aucun échec (contrôle neuf : brouillon dans le profil, aucune clé dans le navigateur) ; build ; `test_openapi` vert ; commit et push.
+
 ## 2026-11-28 — Gulliver 7.27.0 : écarter du catalogue les modèles que le moteur ne lit pas ; inventaire du JavaScript
 
 - **Quoi** :

@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.27.1 — 28 novembre 2026
+
+### Sécurité
+
+- **Les brouillons sont gardés dans le profil.** Le texte tapé et pas encore envoyé était gardé dans le `localStorage` du navigateur, hors du profil : il restait après la déconnexion, et le brouillon « Nouvelle discussion » d’un profil se relisait sous un autre profil ouvert sur le même navigateur. Il est maintenant gardé par le service, dans les réglages de la page du profil (une clé `draft:<id>` par discussion), et se retrouve depuis un autre appareil connecté au même profil. Les brouillons laissés dans le navigateur par les versions précédentes sont effacés au démarrage, faute de savoir à quel profil ils appartenaient. Les brouillons ne vont pas dans l’export des données. Une discussion privée n’en garde toujours aucun.
+- Premier morceau du chantier qui confie au service ce que la page calcule ou garde encore elle-même (inventaire : `docs/inventaire-javascript.md` du dépôt).
+
+---
+
 ## 7.27.0 — 28 novembre 2026
 
 ### Réglages

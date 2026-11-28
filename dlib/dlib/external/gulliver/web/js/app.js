@@ -64,7 +64,7 @@ import { generations } from './composer.js';
 import { memoryWords } from './context.js';
 import { dialog } from './dialogs.js';
 import { h, storageFailed, toast } from './dom.js';
-import { pruneDrafts, saveDraft } from './drafts.js';
+import { loadDrafts, pruneDrafts, saveDraft } from './drafts.js';
 import { guardFileDrops } from './files.js';
 import { t } from './i18n.js';
 import { ensureProfile, loadProfileModels } from './profile.js';
@@ -101,6 +101,8 @@ async function init() {
   try {
     await store.open();
     state.settings = Object.assign({}, defaults, await store.getSettings());
+    // Les brouillons du profil (7.28.0) : rangés avec ses réglages, ils n'en sont pas.
+    loadDrafts(state.settings);
     // Les notes de la mémoire écrites sous forme de liste par une version antérieure deviennent des phrases l'une après
     // l'autre.
     if (listMemory(state.settings.memory)) {
@@ -137,9 +139,9 @@ async function init() {
   if (blocked) toast(t('dbBlocked'), true, 30000);
   window.addEventListener('hashchange', route);
   // Le texte en cours de saisie reste quand la page est quittée, rechargée ou cachée.
-  window.addEventListener('pagehide', () => saveDraft(true));
+  window.addEventListener('pagehide', () => saveDraft(true, true));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') saveDraft(true);
+    if (document.visibilityState === 'hidden') saveDraft(true, true);
   });
   await route();
   /*

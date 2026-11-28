@@ -191,6 +191,11 @@
   "expect": "Brouillon à garder"
  },
  {
+  "name": "the draft lives in the profile, not in the browser",
+  "eval": "const s=await (await fetch('/gulliver/v1/profile/page-settings')).json(); const local=Object.keys(localStorage).filter(k=>k.startsWith('gulliver-draft-')); return s['draft:new']==='Brouillon à garder' && local.length===0",
+  "expect": true
+ },
+ {
   "name": "restore helpers",
   "eval": "window.T={btn:(txt)=>[...document.querySelectorAll('button,.item')].find(b=>(b.innerText||'').trim()===txt||b.title===txt||b.getAttribute('aria-label')===txt),ask:(q)=>{const a=document.querySelector('.composer .md-field');a.value=q;a.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('button.send').click();},done:(n)=>{const m=[...document.querySelectorAll('.message.assistant')];return m.length>=n&&!document.querySelector('.message.assistant.live')&&m[m.length-1].innerText.trim().length>0?m[m.length-1].innerText.trim():''}}; const a=document.querySelector('.composer .md-field'); a.value=''; a.dispatchEvent(new Event('input',{bubbles:true})); await new Promise(r=>setTimeout(r,800)); return true"
  },

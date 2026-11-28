@@ -35,7 +35,7 @@ D'abord la sécurité et les données, du plus petit au plus gros :
 
 | N° | Morceau | Pourquoi | Taille |
 |---|---|---|---|
-| 1 | Brouillons dans le profil (`drafts.js`) | Le texte tapé reste dans le navigateur, hors du profil ; la déconnexion ne l'efface pas, et le brouillon « Nouvelle discussion » d'un profil serait relu par un autre profil sur le même navigateur (déduit du code, à confirmer en essai). La route `/profile/page-settings` existe déjà | Petit |
+| 1 | ~~Brouillons dans le profil (`drafts.js`)~~ fait en 7.27.1 | Le texte tapé reste dans le navigateur, hors du profil ; la déconnexion ne l'efface pas, et le brouillon « Nouvelle discussion » d'un profil serait relu par un autre profil sur le même navigateur (déduit du code, à confirmer en essai). La route `/profile/page-settings` existe déjà | Petit |
 | 2 | Règle anti-exfiltration dans `/web/fetch` | Elle n'existe que dans la page : `POST /gulliver/v1/web/fetch` accepte toute adresse publique | Moyen |
 | 3 | Contrôle d'entrée du texte des pages web | Seuls les PDF du web passent par le contrôle d'entrée (`content_guard`) ; le HTML et le texte brut arrivent au modèle sans lui | Moyen |
 | 4 | Import d'une sauvegarde par le service | La validation n'est que dans la page ; le texte des documents d'un projet importé ne passe pas par le contrôle d'entrée | Moyen |

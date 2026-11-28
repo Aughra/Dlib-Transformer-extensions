@@ -27,11 +27,13 @@ const BASE = '/gulliver/v1/profile';
     Ajoute les en-têtes de la session (profile.js), vérifie que la réponse est bonne (sinon lève une erreur qui porte
     son code HTTP, pour distinguer 404 et 409), et renvoie le JSON de la réponse.
 */
-async function req(method, path, body) {
+async function req(method, path, body, keepalive) {
+  // keepalive : la requête part même si la page se ferme (le brouillon gardé quand on quitte la page).
   const res = await fetch(BASE + path, {
     method,
     headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: body ? JSON.stringify(body) : undefined
+    body: body ? JSON.stringify(body) : undefined,
+    keepalive: !!keepalive
   });
   if (!res.ok) {
     const e = new Error('service ' + res.status);
@@ -412,10 +414,10 @@ export async function getSettings() {
   }
 }
 
-export async function setSetting(key, value) {
+export async function setSetting(key, value, keepalive) {
   // En incognito ou sans profil, on n'écrit rien côté service.
   if (noWrite()) return undefined;
-  return req('PUT', '/page-settings', { [key]: value });
+  return req('PUT', '/page-settings', { [key]: value }, keepalive);
 }
 
 /*
@@ -471,7 +473,10 @@ export async function exportAll() {
   (await allConversations()).forEach((c, i) => parts.push((i ? ',' : '') + JSON.stringify(c)));
   parts.push('],"projects":[');
   (await allProjects()).forEach((p, i) => parts.push((i ? ',' : '') + JSON.stringify(p)));
-  parts.push('],"settings":' + JSON.stringify(await getSettings()) + ',"images":[');
+  // Sans les brouillons (clés draft:<id>, 7.28.0) : du texte en cours de saisie, pas des réglages.
+  const settings = await getSettings();
+  for (const k of Object.keys(settings)) if (k.startsWith('draft:')) delete settings[k];
+  parts.push('],"settings":' + JSON.stringify(settings) + ',"images":[');
   // Les images, par propriétaire : on énumère les propriétaires (discussions et projets), puis leurs images.
   let first = true;
   const owners = new Set();
