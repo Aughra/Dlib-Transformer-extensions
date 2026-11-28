@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-28 — Gulliver 7.26.0 : afficher la note de cybersécurité dans le conseil
+
+- **Quoi** : la carte « Conseil de la mesure de la semaine » de l'onglet Modèles affiche le champ `cyber` de chaque modèle conseillé (`cyberFact` : « sécurité N/10 », avec le nombre de failles critiques). Rien sans ce champ.
+- **Fichiers** : `web/js/models.js`, `tools/page_test/page_test.sh` (note dans le faux conseil), `tools/page_test/scenarios/regress.json` (scénario du conseil), `common/version.h`, `CMakeLists.txt`, `web/openapi.json`, `web/changelog.md`, `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`, `logs/reprise.md`, `logs/nuit-2026-11-28.md`.
+- **Pourquoi** : point ouvert depuis la 7.21.0 (la note allait au conseil sans être montrée) ; travail de nuit laissé par l'humain.
+- **Étapes** : `bump_version minor` ; build ; `test_openapi` vert ; `page_test.sh` : lint ok, 67 + 23 + 17 + 31 + 11 + 10 contrôles, aucun échec ; commit et push.
+
 ## 2026-11-28 — Pseudalis 3.4.1 : compiler en C++23
 
 - **Quoi** : `CMAKE_CXX_STANDARD` passe de 14 à 23 pour tout Pseudalis (service, moteur et sources de dlib qu'il compile, tests, outils) ; la propriété `CXX_STANDARD 17` propre à `essai` est retirée.

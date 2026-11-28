@@ -4,6 +4,7 @@
 
 ## État actuel
 
+- **2026-11-28 (nuit) : Gulliver 7.26.0, la note de cybersécurité sur la carte du conseil** de l'onglet Modèles (« sécurité N/10 », failles critiques) ; banc de la page vert. Journal de la nuit : `logs/nuit-2026-11-28.md`.
 - **2026-11-28 : Pseudalis 3.4.1, en C++23** (demande de l'humain : « Pseudalis, c'est en C++23, pas 17 ») : `CMAKE_CXX_STANDARD 23` pour tout Pseudalis, plus d'exception C++17 pour `essai` ; compilation propre, `test_engine`, `test_host` et le test complet verts.
 - **2026-11-28 : Pseudalis 3.4.0, le portage en C++ est fini.** Pseudalis ne démarrait plus depuis le 20 novembre : un champ de la couche d'attention de dlib (fenêtre glissante, Gulliver 6.8.4) avait changé son format sans changer d'étiquette, et ses modèles ne se relisaient plus. C'est corrigé dans dlib (`gqa_attention_2`), avec 37 étapes sur 37 et `dtest --test_dnn` vert. Le Python de Pseudalis est remplacé (`bump_version`, `essai`), et `make_images.py` est retiré. Python restant, voulu : juges PyTorch et MLX, exemples `slm_tools`. **À voir avec l'humain** : le vrai service de Pseudalis ne tournait pas (il ne pouvait plus démarrer) ; il peut de nouveau être lancé sur le build actuel.
 - **2026-11-28 : Gulliver 7.25.0, plus de Python dans les scripts de Gulliver** (`bin/tableaux`, `bin/debordements`, `json_get`, `tools/comment_check`). Python restant, voulu : les juges PyTorch et MLX, et les exemples `slm_tools` de l'original. **Suite** : Pseudalis (`bump_version.py`, `make_images.py`, les `python3` de son `test_macos.sh`).
@@ -14,7 +15,7 @@
   - **Sondes de cybersécurité branchées au moteur** (`epreuve --cyber`, chaque lundi pour chaque modèle, note passée à `conseil --cyber`). Premiers résultats : 2 sur 10 pour Qwen3-VL 2B, Qwen3-VL 4B Thinking et Granite 4.2 8B, avec au moins une faille critique chacun.
   - **Lundi 30 novembre** : la mesure sera plus longue, car chaque modèle passe aussi les sondes (de 14 s à environ 2 min par modèle sur les essais). À relire : `build/bench/cyber-<date>.json` et `build/bench/sondes-<date>-<modèle>.json`.
   - **Points ouverts** :
-    - l'onglet Modèles n'affiche pas encore la note cyber ;
+    - ~~l'onglet Modèles n'affiche pas encore la note cyber~~ (fait en 7.26.0) ;
     - une faille critique ramène tout modèle à 2 sur 10, donc la note ne départage pas encore les modèles ;
     - les détecteurs « refusal_expected » restent souvent indécis (6 sondes sur 32 pour le 2B).
   - **Suite** : la liste de la 7.20.0, à partir de `bench_service.py`.

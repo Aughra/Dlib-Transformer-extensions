@@ -416,6 +416,17 @@ export function modelsTab(body, env) {
     });
   }
 
+  /*
+      La note de cybersécurité du modèle (7.26.0) : les 32 sondes de la mesure du lundi (programme epreuve --cyber),
+      rangées par le conseil dans l'entrée du modèle (« cyber » : level de 1 à 10, counts des failles).  Rien sans elle.
+  */
+  function cyberFact(c) {
+    if (!c || typeof c.level !== 'number') return null;
+    const n = (c.counts && c.counts.critical) || 0;
+    return 'sécurité ' + c.level + '/10' + (n ? ' (' + n + ' faille' + (n > 1 ? 's' : '') + ' critique' +
+      (n > 1 ? 's' : '') + ')' : '');
+  }
+
   function adviceCard(activeId) {
     if (!advice || !advice.found || !(advice.advice || []).length) return null;
     const rows = advice.advice.map((a) => {
@@ -425,6 +436,7 @@ export function modelsTab(body, env) {
         a.read_4096 ? 'lecture ' + formatDecimal(a.read_4096, 0) + ' jetons/s (4 096 tokens)' : null,
         a.perplexity ? 'perplexité ' + formatDecimal(a.perplexity, 2) : null,
         typeof a.quiz === 'number' ? 'épreuve ' + Math.round(a.quiz) + '/100' : null,
+        cyberFact(a.cyber),
         'mémoire de conversation ' + kvLabel(a.settings && a.settings.kv_type)].filter(Boolean).join(' · ');
       const here = a.id && a.id === activeId;
       return h('div', { class: 'advice-row' },
@@ -436,7 +448,7 @@ export function modelsTab(body, env) {
     });
     return h('div', { class: 'svc-card advice-card' },
       h('div', { class: 'svc-title' }, h('span', null, 'Conseil de la mesure de la semaine')),
-      h('p', { class: 'svc-effect' }, 'Tiré des mesures de vitesse et de justesse du ' + (advice.date || '?') +
+      h('p', { class: 'svc-effect' }, 'Tiré des mesures de vitesse, de justesse et de sécurité du ' + (advice.date || '?') +
         ' sur ce Mac. « Choisir » active le modèle et met les réglages qui lui vont le mieux.'), ...rows);
   }
 
