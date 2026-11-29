@@ -11,7 +11,8 @@ import { cancelWarmup, provisionalTitle, titleQuestionOf } from './background.js
 import { asAttr, asData, attachmentSeconds, attachmentShare, estimateTokens, excerptBudget, keepStart, maxContextImages,
   maxQuestionProjectImages, wholeTokens } from './context.js';
 import { persist } from './conversations.js';
-import { searchPassages, terms } from './documents.js';
+import { terms } from './documents.js';
+import * as api from './api.js';
 import { fill, h, toast } from './dom.js';
 import { showMenu } from './dialogs.js';
 import { cancelDraftSave, draftKey, drafts, forgetDraft, imageIdsOf, storedDraft } from './drafts.js';
@@ -514,13 +515,23 @@ export async function searchDocumentsOf(c, query, limit) {
     if (m.role !== 'user') continue;
     for (const a of m.attachments || []) {
       if (a.mode === 'search' || a.searchable) searched = true;
-      if (a.mode !== 'search') whole.push({ name: a.name, text: a.text });
+      if (a.mode !== 'search') whole.push({ name: String(a.name || ''), text: String(a.text || '') });
     }
   }
   if (searched) owners.push(c.id);
   const library = libraryChosen(c);
   const hits = owners.length || library ? await rag.search(owners, query, { limit, budget: 1500 * limit, library }) : [];
-  const words = whole.length ? searchPassages(whole, query, limit).map((x) => ({ name: x.name, where: '', text: x.text })) : [];
+  // Les documents lus en entier, cherchés par leurs mots par le service (7.30.0, route /gulliver/v1/texts/search) ;
+  // sans réponse, aucun passage de ces documents.
+  let words = [];
+  if (whole.length) {
+    try {
+      const r = await api.postJSON('/gulliver/v1/texts/search', { documents: whole, query, limit });
+      words = (r.passages || []).map((x) => ({ name: x.name, where: '', text: x.text }));
+    } catch (e) {
+      words = [];
+    }
+  }
   // Les deux listes à tour de rôle, pour que les documents lus en entier gardent leur place.
   const out = [];
   for (let k = 0; out.length < limit && (k < hits.length || k < words.length); ++k) {

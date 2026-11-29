@@ -40,7 +40,7 @@ D'abord la sécurité et les données, du plus petit au plus gros :
 | 3 | ~~Contrôle d'entrée du texte des pages web~~ fait en 7.28.0 (route `/web/guard` ; la lecture du HTML reste dans la page) | Seuls les PDF du web passent par le contrôle d'entrée (`content_guard`) ; le HTML et le texte brut arrivent au modèle sans lui | Moyen |
 | 4 | **Écarté** (décision de l'humain, 2026-11-29 : « ne touche pas à la sauvegarde ») : import d'une sauvegarde par le service | La validation n'est que dans la page ; le texte des documents d'un projet importé ne passe pas par le contrôle d'entrée | Moyen |
 | 5 | ~~Le vecteur de la question calculé par le service (`rag.js`)~~ fait en 7.29.0, avec les filtres skip et exclude | Le service a déjà `embed_texts` | Petit |
-| 6 | Le BM25 de la page retiré (`documents.js`) | En double du service | Petit à moyen |
+| 6 | ~~Le BM25 de la page retiré (`documents.js`)~~ fait en 7.30.0 (`/texts/search`, identique à la page sur 29 recherches) | En double du service | Petit à moyen |
 | 7 | Le bloc `<excerpts>` rendu par le service | Premier pas vers l'assemblage du contexte côté service | Petit à moyen |
 | 8 | Mémoire de l'utilisateur, résumés et titres comme tâches du service | Orchestration de modèles aujourd'hui dans la page | Gros |
 | 9 | Le prompt entier assemblé par le service | Le cœur du chantier | Gros |

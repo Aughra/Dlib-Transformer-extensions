@@ -9,7 +9,7 @@
 # est copiée dans <build>/bin/web.
 
 cmake_minimum_required(VERSION 3.16)
-project(gulliver VERSION 7.29.0 LANGUAGES C CXX OBJCXX)
+project(gulliver VERSION 7.30.0 LANGUAGES C CXX OBJCXX)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
 # le texte de common/version.h, que donnent le service et le moteur, et la description de
@@ -156,7 +156,7 @@ if (GULLIVER_PROGRAMS)
    add_executable(gulliver-service host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
-      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/tls_gate.mm
+      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/tls_gate.mm
       host/tls_client.mm host/thermal.mm)
    set_source_files_properties(host/tls_gate.mm host/tls_client.mm host/thermal.mm host/doc_extract_pdf.mm
       PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -167,8 +167,10 @@ if (GULLIVER_PROGRAMS)
    # L'extraction du texte des PDF passe par PDFKit (host/doc_extract_pdf.mm) et le dessin des
    # pages par CoreGraphics (host/pdf_render.cpp) : deux cadriciels natifs de macOS, rien à
    # embarquer (PDFium abandonnée en 7.3.0).
+   # La recherche par les mots dans les documents donnés (host/text_search.cpp) lit les catégories Unicode par
+   # l'ICU de macOS.
    target_link_libraries(gulliver-service PRIVATE gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
-      "-framework CoreFoundation" "-framework IOKit" "-framework PDFKit" "-framework Quartz")
+      "-framework CoreFoundation" icucore "-framework IOKit" "-framework PDFKit" "-framework Quartz")
    target_compile_options(gulliver-service PRIVATE ${GULLIVER_WARNINGS})
 
    # La préparation des modèles fournis avec Gulliver : vérifiés et convertis avec le code
@@ -339,6 +341,11 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    target_link_libraries(test_host PRIVATE gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib)
    target_compile_options(test_host PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_host ${CMAKE_BINARY_DIR}/tests)
+   # La recherche par les mots dans des documents donnés (7.30.0), et sa comparaison à celle de la page.
+   add_executable(test_text_search tests/test_text_search.cpp host/text_search.cpp)
+   target_link_libraries(test_text_search PRIVATE gulliver_common icucore "-framework CoreFoundation")
+   target_compile_options(test_text_search PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_output_dir(test_text_search ${CMAKE_BINARY_DIR}/tests)
    # test_model_file : fichiers de modèle abîmés ; test_engine_api : l'interface C d'une bibliothèque de moteur.
    # perplexity_runtime : la justesse comparée à llama-perplexity (fork pour macOS).
    foreach (t test_qkernels test_runtime test_tokenizer engine_chat bench_runtime perplexity_runtime test_model_file

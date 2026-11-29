@@ -8,8 +8,8 @@
     de vision (route /gulliver/v1/extract/pages, fork, 2026-11-25) ; leur code dans le navigateur
     a été retiré, pdf.js compris.  Ne restent ici que :
 
-    - l'aide à la recherche documentaire sur les documents lus en entier (terms, passages,
-      bm25Scores, searchPassages) et à leur lecture partie par partie (outline, partText), le
+    - les mots d'une question (terms ; la recherche par les mots est faite par le service depuis la
+      7.30.0) et la lecture partie par partie des documents lus en entier (outline, partText), le
       texte gardant la structure de son document dans des lignes qui commencent par "## " (une
       par page, diapositive, feuille ou section) ;
     - les utilitaires des fichiers (fileKind, extension, documentAccept, maxFileBytes).
@@ -95,61 +95,5 @@ export function terms(s) {
     .filter((w) => w.length > 1 && !stopWords.has(w));
 }
 
-/*
-    Scores BM25 d'une requête sur des passages [{text}] : un tableau de scores, dans leur ordre.
-    Les statistiques des termes sont calculées sur les passages donnés.
-*/
-export function bm25Scores(passages, query) {
-  const q = Array.from(new Set(terms(query)));
-  const scores = new Float64Array(passages.length);
-  if (!q.length || !passages.length) return scores;
-  const df = new Map();
-  const tfs = [];
-  const lengths = [];
-  for (const p of passages) {
-    const tf = new Map();
-    const words = terms(p.text);
-    for (const w of words) tf.set(w, (tf.get(w) || 0) + 1);
-    for (const w of q) if (tf.has(w)) df.set(w, (df.get(w) || 0) + 1);
-    tfs.push(tf);
-    lengths.push(words.length);
-  }
-  const avg = lengths.reduce((s, x) => s + x, 0) / lengths.length || 1;
-  const k1 = 1.2, b = 0.75, n = passages.length;
-  for (let i = 0; i < passages.length; ++i) {
-    let score = 0;
-    for (const w of q) {
-      const f = tfs[i].get(w) || 0;
-      if (!f) continue;
-      const d = df.get(w) || 0;
-      const idf = Math.log(1 + (n - d + 0.5) / (d + 0.5));
-      score += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * lengths[i] / avg));
-    }
-    scores[i] = score;
-  }
-  return scores;
-}
-
-// Découpe un texte en passages qui se chevauchent pour la recherche documentaire.
-export function passages(text, size = 1200, overlap = 200) {
-  const out = [];
-  for (let i = 0; i < text.length; i += size - overlap) {
-    out.push({ start: i, text: text.slice(i, i + size) });
-    if (i + size >= text.length) break;
-  }
-  return out;
-}
-
-/*
-    Les passages d'un ensemble de documents les plus proches d'une requête, par le score BM25
-    de leurs termes : [{name, start, text, score}], le meilleur d'abord.  La recherche
-    documentaire sans modèle d'embedding.
-*/
-export function searchPassages(documents, query, limit = 5) {
-  const all = [];
-  for (const d of documents) for (const p of passages(d.text || '')) all.push({ name: d.name, start: p.start, text: p.text });
-  const scores = bm25Scores(all, query);
-  all.forEach((p, i) => { p.score = scores[i]; });
-  return all.filter((p) => p.score > 0).sort((a, b) => b.score - a.score).slice(0, limit)
-    .map(({ name, start, text, score }) => ({ name, start, text, score }));
-}
+// La recherche par les mots dans les documents joints en entier (BM25, passages de 1 200 caractères) est faite par
+// le service depuis la 7.30.0 (host/text_search.cpp, route /gulliver/v1/texts/search), à l'identique.

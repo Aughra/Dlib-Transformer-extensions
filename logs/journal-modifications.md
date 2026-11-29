@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-29 — Gulliver 7.30.0 : la recherche par les mots des documents joints en entier passe au service
+
+- **Quoi** : `host/text_search.{h,cpp}` reprend à l'identique `searchPassages`, `bm25Scores`, `passages` et `terms` de `web/js/documents.js` (tranches UTF-16, minuscules et NFKD par CoreFoundation, catégories Unicode par l'ICU, BM25 k1 = 1,2, b = 0,75, tri stable) ; route `POST /gulliver/v1/texts/search` (64 documents, 16 Mo, 40 passages au plus) ; `composer.js` l'appelle (texte vide pour une pièce sans texte) ; le BM25 est retiré de `documents.js` (`terms` reste, pour compter les mots d'une question) ; passerelle en ligne : route permise ; `tests/test_text_search` (5 contrôles, et un mode qui écrit les résultats d'un fichier de cas) dans le test complet, avec une étape sur la route.
+- **Fichiers** : `host/text_search.h`, `host/text_search.cpp`, `host/server.cpp`, `tests/test_text_search.cpp`, `CMakeLists.txt` (icucore pour le service), `web/js/composer.js`, `web/js/documents.js`, `web/openapi.json`, `tools/test_macos.sh`, `cloudflare/lib/routes.js`, `common/version.h`, `web/changelog.md`, `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`, `docs/inventaire-javascript.md`, `docs/securite-anssi-pa-119.md` (R18, version), `logs/`.
+- **Pourquoi** : morceau 6 de l'inventaire du JavaScript (demande de l'humain, 2026-11-29).
+- **Étapes** : comparaison au calcul de la page, lancé par Node sur `documents.js` d'avant le retrait : 29 cas (7 documents du dépôt, un texte grec, cyrillique, à émojis et ligatures, 14 questions dont vide et mots vides), 147 passages, 0 différence, écart de score max 3,6·10⁻¹⁵ ; `bump_version minor` ; build ; `test_openapi` vert ; `node --test cloudflare/test/` 6/6 ; test complet 89 PASS (étapes neuves `text search` et `service texts search`) ; banc de la page vert ; commit et push.
+
 ## 2026-11-29 — Remettre à jour les services de l'humain
 
 - **Quoi** : vrai service de Gulliver redémarré en 7.29.0 (`kill -TERM`, relance avec `GULLIVER_HOME` et `PSEUDALIS_HOME`) ; les 11 modèles venus de Hugging Face validés par `POST /gulliver/v1/models/{id}/approve` (réponse `approved` pour chacun) ; vrai service de Pseudalis lancé en 3.4.1 (port 18444).

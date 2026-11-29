@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.30.0 — 29 novembre 2026
+
+### Accès et documents
+
+- **La recherche par les mots dans les documents joints en entier passe au service.** Quand le modèle cherche dans les documents d’une discussion, ceux qui ont été joints en entier (et non indexés) étaient cherchés par la page elle-même, avec son propre calcul BM25. Le service le fait désormais (route `POST /gulliver/v1/texts/search`, `host/text_search.cpp`), à l’identique : mêmes passages de 1 200 caractères, mêmes mots, même score. Comparé au calcul de la page sur 29 recherches dans de vrais documents du dépôt (français, grec, cyrillique, émojis, ligatures) : mêmes 147 passages, dans le même ordre, scores égaux à 4·10⁻¹⁵ près. Le calcul est retiré de la page.
+
+---
+
 ## 7.29.0 — 28 novembre 2026
 
 ### Accès et documents

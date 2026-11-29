@@ -70,6 +70,7 @@
 #include "highlight.h"
 #include "markdown.h"
 #include "content_guard.h"
+#include "text_search.h"
 #include "relay.h"
 #include "service.h"
 #include "web_access.h"
@@ -2744,6 +2745,46 @@ namespace gulliver
             invisibles], "warnings": [signes trouvés dans l'un d'eux, sans doublon]}.  Les PDF du web passent par
             /extract, qui fait le même contrôle.
         */
+        /*
+            La recherche par les mots dans des documents donnés (7.30.0, host/text_search.h) : ceux qu'une discussion a
+            joints en entier, que le service n'indexe pas.  Corps {"documents": [{"name", "text"}…] (64 au plus,
+            16 Mo de texte en tout), "query", "limit" (40 au plus, 5 par défaut)} ; réponse {"passages": [{"name",
+            "start", "text", "score"}…]}, le meilleur d'abord.
+        */
+        srv.Post("/gulliver/v1/texts/search", [](const httplib::Request& req, httplib::Response& res) {
+            json body;
+            if (!parse_body(req, res, body)) return;
+            const json& docs = body["documents"];
+            size_t total = 0;
+            bool valid = docs.is_array() && docs.size() <= 64 && (!body.contains("query") || body["query"].is_string());
+            std::vector<named_text> list;
+            if (valid)
+                for (const auto& d : docs.elements())
+                {
+                    valid = valid && d.is_object() && d["text"].is_string();
+                    if (!valid) break;
+                    total += d["text"].as_string().size();
+                    list.push_back({ d["name"].str(), d["text"].as_string() });
+                }
+            if (!valid || total > (16u << 20))
+            {
+                send_error(res, 400, "invalid_request_error",
+                    "documents must be a list of 64 objects {name, text} at most, 16 MB of text in all", "invalid_documents",
+                    "documents");
+                return;
+            }
+            const int limit = static_cast<int>(std::max<long long>(1, std::min<long long>(body["limit"].as_int(5), 40)));
+            json passages = json::array();
+            for (const text_hit& h : search_texts(list, body["query"].str(), limit))
+            {
+                json o = json::object();
+                o["name"] = h.name; o["start"] = h.start; o["text"] = h.text; o["score"] = h.score;
+                passages.push_back(o);
+            }
+            json out = json::object();
+            out["passages"] = passages;
+            send_json(res, 200, out);
+        });
         srv.Post("/gulliver/v1/web/guard", [](const httplib::Request& req, httplib::Response& res) {
             json body;
             if (!parse_body(req, res, body)) return;

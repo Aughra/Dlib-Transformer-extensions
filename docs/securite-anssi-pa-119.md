@@ -1,6 +1,6 @@
 # Gulliver et le guide RAG de l'ANSSI (ANSSI-PA-119)
 
-**Version décrite : Gulliver 7.29.0 (2026-11-28).**
+**Version décrite : Gulliver 7.30.0 (2026-11-29).**
 
 Ce document confronte Gulliver au guide de l'ANSSI *Recommandations de sécurité pour un système d'IA générative à enrichissement contextuel (RAG)*, ANSSI-PA-119, version 1.0 du 13/10/2026. Ce guide est publié sous la Licence Ouverte v2.0 (Etalab), et on le cite ici avec sa source et sa date, comme cette licence le demande. Le guide demande lui-même (R1) une analyse de risque, puis la liste des recommandations retenues, des alternatives et des risques résiduels acceptés : c'est l'objet de ce document. Il suit le code, et se relit à chaque évolution de la recherche dans les documents, du moteur, des accès ou de l'hébergement.
 
@@ -134,7 +134,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 | R16+ Nomenclatures (SBOM, AIBOM) | 🔴 | Pas encore produites automatiquement. L'onglet « À propos » liste les licences, et le catalogue des modèles leurs empreintes. À faire. |
 | R17 Maintien en condition de sécurité | 🟡 | L'agent du lundi met les modèles à jour, et la mesure du lundi les rejoue. La mise à jour de cpp-httplib est manuelle. |
 | R17+ Corrélation avec les vulnérabilités | 🔴 | Pas de veille automatique. |
-| R18 Limites d'usage et de ressources | ✅ | Le frein de connexion attend 10 s à 10 min, puis bloque au 7e échec et prévient l'administrateur. Le service limite l'envoi des mails. La recherche est bornée par le service (40 extraits, 200 000 caractères), quoi que demande la page. Le surveillant arrête ce qui chauffe le Mac pendant 30 min. |
+| R18 Limites d'usage et de ressources | ✅ | Le frein de connexion attend 10 s à 10 min, puis bloque au 7e échec et prévient l'administrateur. Le service limite l'envoi des mails. La recherche est bornée par le service (40 extraits, 200 000 caractères), quoi que demande la page ; celle des documents joints en entier aussi, depuis la 7.30.0 (64 documents, 16 Mo, 40 passages). Le surveillant arrête ce qui chauffe le Mac pendant 30 min. |
 | R19 Observabilité | 🟡 | Le journal du service note chaque dépôt, indexation, mise en quarantaine, validation et suppression, avec le profil et le nombre de passages. Ces événements sont rangés un an (`GET /gulliver/v1/documents-history`), et le journal est réservé à l'administrateur. Le texte des questions n'est pas journalisé. Pas d'identifiant de corrélation de bout en bout. |
 | R20 Flux chiffrés | 🟡 | Sur le Mac, en https. Depuis Internet, en TLS jusqu'à Cloudflare, puis par le tunnel chiffré. Les sorties du service se font en TLS 1.2 au moins, ou 1.3 (Network.framework). La maison reste en http (risque accepté, section 1). |
 | R21 Authentification centralisée | 🟡 | Les comptes sont gérés par le service lui-même : adresse, mot de passe (PBKDF2), code à 8 chiffres reçu par mail, sessions qui expirent après une période sans usage, rôles d'administrateur. Pas d'annuaire, ce qui est sans objet pour une maison. |

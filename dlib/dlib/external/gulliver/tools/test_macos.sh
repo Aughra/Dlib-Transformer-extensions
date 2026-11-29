@@ -117,6 +117,7 @@ if [ -x "$BUILD/tests/test_bench_conseil_core" ]; then
   step "bench advice choices" "all tests passed" "$BUILD/tests/test_bench_conseil_cli"
   step "bench removal" "all tests passed" "$BUILD/tests/test_bench_retrait"
   step "bench quiz" "all tests passed" "$BUILD/tests/test_bench_epreuve"
+  step "text search" "all checks passed" "$BUILD/tests/test_text_search"
 else skip "bench" "no $BUILD/tests/test_bench_conseil_core"
 fi
 ENGINE=$ENGINES/libgulliver-engine-cpu.dylib
@@ -512,6 +513,20 @@ carnet_refusals() {
   echo "refused $n of 7, CLAUDE.md $code"
 }
 
+# La recherche par les mots dans les documents donnés (7.30.0) : le passage qui contient le mot revient, un document
+# sans texte est refusé (400).
+texts_search() {
+  local reply bad
+  reply=$(curl -sk --max-time 5 -H 'Content-Type: application/json' \
+    -d '{"documents":[{"name":"a.txt","text":"Le perroquet est rouge."},{"name":"b.txt","text":"Rien ici."}],"query":"perroquet","limit":3}' \
+    "https://localhost:$PORT/gulliver/v1/texts/search") || return 1
+  bad=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"documents":[{"name":"x"}]}' \
+    "https://localhost:$PORT/gulliver/v1/texts/search") || return 1
+  printf '%s\n' "$reply" | grep -q '"name":"a.txt"' || { echo "no passage: $reply"; return 1; }
+  printf '%s\n' "$reply" | grep -q '"b.txt"' && { echo "b.txt found: $reply"; return 1; }
+  echo "the passage found, the other document left, bad body $bad"
+}
+
 # Le contrôle d'entrée du texte d'une page web (7.28.0) : caractères invisibles retirés, signes d'injection donnés,
 # texte sans signe rendu tel quel ; un corps sans liste refusé (400).
 web_guard() {
@@ -576,6 +591,7 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
     step "service carnet" '"found":true,"sections":\[\{' curl -sk --max-time 5 https://localhost:$PORT/gulliver/v1/carnet
     step "service carnet refusals" 'refused 7 of 7, CLAUDE.md 200' carnet_refusals
     step "service web guard" "signs given, invisible removed, clean text kept, bad body 400" web_guard
+    step "service texts search" "the passage found, the other document left, bad body 400" texts_search
     step "relay settings from anywhere on the Wi-Fi" 'web 200, lan 200, test 200, mac 200' relay_guard
     # Un modèle de l'utilisateur n'est pas lu par son chemin : l'application web l'envoie.
     step "service import refusal" '"code":"import_use_upload"' curl -sk --max-time 30 -X POST \
