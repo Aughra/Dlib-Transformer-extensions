@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-29 — Écarter l'import d'une sauvegarde du chantier du JavaScript
+
+- **Quoi** : le morceau 4 de l'inventaire (import et export d'une sauvegarde par le service) est écarté.
+- **Fichiers** : `docs/inventaire-javascript.md`, `logs/reprise.md`, ce journal.
+- **Pourquoi** : décision de l'humain (« ne touche pas à la sauvegarde »).
+- **Étapes** : documents mis à jour ; commit et push.
+
 ## 2026-11-28 — Gulliver 7.29.0 : le vecteur de la question calculé par le service ; épisode 75
 
 - **Quoi** :
