@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-29 — Remettre à jour les services de l'humain
+
+- **Quoi** : vrai service de Gulliver redémarré en 7.29.0 (`kill -TERM`, relance avec `GULLIVER_HOME` et `PSEUDALIS_HOME`) ; les 11 modèles venus de Hugging Face validés par `POST /gulliver/v1/models/{id}/approve` (réponse `approved` pour chacun) ; vrai service de Pseudalis lancé en 3.4.1 (port 18444).
+- **Fichiers** : `logs/reprise.md`, ce journal.
+- **Pourquoi** : demande de l'humain (« fais les trois points »).
+- **Étapes** : modèles actifs rechargés (journal du service) ; accès de la maison (8444) répond ; Gulliver voit Pseudalis (`/gulliver/v1/relay`, `found: true`) ; commit et push.
+
 ## 2026-11-29 — Écarter l'import d'une sauvegarde du chantier du JavaScript
 
 - **Quoi** : le morceau 4 de l'inventaire (import et export d'une sauvegarde par le service) est écarté.
