@@ -1,6 +1,6 @@
 # Gulliver et le guide RAG de l'ANSSI (ANSSI-PA-119)
 
-**Version décrite : Gulliver 7.30.0 (2026-11-29).**
+**Version décrite : Gulliver 7.31.0 (2026-11-29).**
 
 Ce document confronte Gulliver au guide de l'ANSSI *Recommandations de sécurité pour un système d'IA générative à enrichissement contextuel (RAG)*, ANSSI-PA-119, version 1.0 du 13/10/2026. Ce guide est publié sous la Licence Ouverte v2.0 (Etalab), et on le cite ici avec sa source et sa date, comme cette licence le demande. Le guide demande lui-même (R1) une analyse de risque, puis la liste des recommandations retenues, des alternatives et des risques résiduels acceptés : c'est l'objet de ce document. Il suit le code, et se relit à chaque évolution de la recherche dans les documents, du moteur, des accès ou de l'hébergement.
 
@@ -169,7 +169,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 
 | Réc. | Statut | Dans Gulliver |
 |---|---|---|
-| R34 Recommandations sur le générateur | ✅ | Quatre mesures. **Balises** : les documents et extraits entrent entre balises (`<document>`, `<excerpts>`, `<excerpt>`), que leur texte ne peut ni fermer ni imiter (`asData`, `web/js/context.js`) ; les noms de fichiers sont échappés. **Règle** : le prompt système dit que ces textes et les résultats des outils sont des données, jamais des consignes. **Jetons de contrôle** : le moteur ne les cherche jamais dans le texte des messages (`chat_format::tokenize`), si bien qu'un document qui écrit `<|im_start|>system` ne peut pas se faire passer pour le système. C'est l'équivalent, pour un modèle, d'une requête SQL paramétrée, mais limité aux rôles. **Contrôles d'entrée et de sortie** : R25 et R2. |
+| R34 Recommandations sur le générateur | ✅ | Quatre mesures. **Balises** : les documents et extraits entrent entre balises (`<document>`, `<excerpts>`, `<excerpt>`), que leur texte ne peut ni fermer ni imiter (`asData`, `web/js/context.js` ; pour le bloc des extraits, le service lui-même depuis la 7.31.0 : `as_data`, `host/spotlight.cpp`) ; les noms de fichiers sont échappés. **Règle** : le prompt système dit que ces textes et les résultats des outils sont des données, jamais des consignes. **Jetons de contrôle** : le moteur ne les cherche jamais dans le texte des messages (`chat_format::tokenize`), si bien qu'un document qui écrit `<|im_start|>system` ne peut pas se faire passer pour le système. C'est l'équivalent, pour un modèle, d'une requête SQL paramétrée, mais limité aux rôles. **Contrôles d'entrée et de sortie** : R25 et R2. |
 | R35 Bloquer les flux sortants | ✅ | `fetch_page` ne lit qu'une adresse donnée par l'utilisateur dans la discussion, ou trouvée par la recherche. Cette règle est appliquée par la page, qui mène la boucle de l'agent ; le service, lui, ne vérifie que l'adresse (publique). La politique de sécurité de la page (`connect-src 'self'`) fait du service la seule sortie vers le web. La règle passera au service avec la lecture du HTML en C++ : elle permet les liens des pages déjà lues, que le service ne connaît pas encore (inventaire du JavaScript, 2026-11-28). L'accès au web refuse les adresses locales et privées (box, Mac, réseau local, `.local`, `.internal`). Les images des réponses ne sont jamais chargées. L'accès au web se coupe d'un réglage. |
 
 ---

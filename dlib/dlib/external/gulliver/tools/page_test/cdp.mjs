@@ -75,8 +75,10 @@ if (process.env.PAGE_TEST_PROFILE) {
 await send('Page.navigate', { url });
 await sleep(4000);
 
-const evaluate = async expr => {
-  const r = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true });
+// gesture : le script compte comme un geste de l'utilisateur (window.open d'une fenêtre, par exemple).
+const evaluate = async (expr, gesture = false) => {
+  const r = await send('Runtime.evaluate', { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true,
+    userGesture: gesture });
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
   return r.result.value;
 };
@@ -105,7 +107,7 @@ for (const s of steps) {
       await send('Page.reload', { ignoreCache: true }); await sleep(4000);
     }
     if (s.eval) {
-      const v = await evaluate(s.eval);
+      const v = await evaluate(s.eval, !!s.gesture);
       const ok = s.expect === undefined || JSON.stringify(v) === JSON.stringify(s.expect) || (s.expect === true && !!v);
       console.log(`${ok ? 'ok  ' : 'FAIL'} ${s.name || s.eval.slice(0, 60)} -> ${JSON.stringify(v)?.slice(0, 300)}`);
       if (!ok) ++failed;

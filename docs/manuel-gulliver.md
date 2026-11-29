@@ -2,7 +2,7 @@
 
 *Un assistant de discussion qui tourne sur le Mac lui-même : les modèles, les documents et les conversations restent à la maison.*
 
-Version décrite : **Gulliver 7.30.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
+Version décrite : **Gulliver 7.31.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
 
 ---
 
@@ -227,7 +227,7 @@ Pour les essais, une rangée « Passer à … » de l'onglet Profils ouvre direc
 | Le réseau de la maison | `http://<adresse du Mac>:8444/`, une fois l'accès réseau ouvert dans l'onglet Service | tout, avec un compte ; les réglages, les modèles et le journal aux administrateurs |
 | En ligne | la discussion en ligne, par la passerelle Cloudflare, derrière Cloudflare Access | discuter et ses données ; ni réglages, ni modèles, ni gestion des profils, ni choix de modèle |
 
-La page s'adapte au téléphone. Les **documents du portage** se lisent dans le carnet (`/carnet/`, menu ☰ « Documents du portage »).
+La page s'adapte au téléphone. Les **documents du portage** se lisent dans le carnet (`/carnet/`, menu ☰ « Documents du portage »). Dans un document, un lien vers une image (les captures d’écran, par exemple) l’ouvre dans une visionneuse : les boutons ‹ et › de chaque côté, ou les flèches du clavier, passent à la précédente et à la suivante de la même colonne ; sur le téléphone, on glisse le doigt ; Échap, la croix ou un clic sur le fond noir ferment.
 
 ---
 

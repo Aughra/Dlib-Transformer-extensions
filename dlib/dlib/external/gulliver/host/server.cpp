@@ -70,6 +70,7 @@
 #include "highlight.h"
 #include "markdown.h"
 #include "content_guard.h"
+#include "spotlight.h"
 #include "text_search.h"
 #include "relay.h"
 #include "service.h"
@@ -4430,10 +4431,13 @@ namespace gulliver
                 partie seulement des passages est exclue reste.  Comme dans la page, un extrait sans passage est
                 écarté dès que exclude est donné.
             */
-            std::set<std::string> skip, exclude;
+            std::set<std::string> skip, exclude, images;
             for (const auto& d : body["skip"].elements()) skip.insert(d.str());
             const bool excluding = body["exclude"].is_array();
             for (const auto& p : body["exclude"].elements()) exclude.insert(p.str());
+            // Les documents qui sont les descriptions des images du projet, pour le bloc des extraits.
+            for (const auto& d : body["images"].elements()) images.insert(d.str());
+            std::vector<block_excerpt> block;
             json list = json::array();
             for (const rag_excerpt& e : hits)
             {
@@ -4442,6 +4446,7 @@ namespace gulliver
                     && std::all_of(e.passages.begin(), e.passages.end(),
                         [&](const std::string& id) { return exclude.count(id) > 0; }))
                     continue;
+                block.push_back({ e.name, e.where, e.text, images.count(e.doc) > 0 });
                 json o = json::object();
                 o["doc"] = e.doc; o["name"] = e.name; o["where"] = e.where; o["text"] = e.text;
                 o["score"] = e.score;
@@ -4452,6 +4457,11 @@ namespace gulliver
             }
             json out = json::object();
             out["excerpts"] = list;
+            /*
+                Avec {block: true} (7.31.0), le bloc <excerpts> que la page joint à la question, mis en forme ici :
+                ses balises ne peuvent être ni fermées ni imitées par le texte des documents (host/spotlight, R34).
+            */
+            if (body["block"].as_bool(false)) out["context"] = excerpts_block(block);
             out["engine"] = engine->name();
             send_json(res, 200, out);
         });

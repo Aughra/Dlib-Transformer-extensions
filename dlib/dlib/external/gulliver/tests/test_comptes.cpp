@@ -632,6 +632,17 @@ namespace
             "la recherche de l'administrateur trouve le commun, jamais le perso de Lui");
         check(has(found(lui, "girafe violette coffre"), "girafe") && has(found(lui, "tortue bleue salle commune"), "tortue"),
             "la recherche de Lui trouve son perso et le commun");
+        // Le bloc <excerpts> mis en forme par le service (7.31.0), demandé par {block: true}, et absent sans lui.
+        {
+            const reply_t b = call("POST", "/gulliver/v1/profile/search",
+                obj({{"question", "girafe violette coffre"}, {"owners", json::array()}, {"library", true}, {"block", true}}), lui);
+            const reply_t n = call("POST", "/gulliver/v1/profile/search",
+                obj({{"question", "girafe violette coffre"}, {"owners", json::array()}, {"library", true}}), lui);
+            const std::string block = b.body["context"].str();
+            check(block.starts_with("<excerpts>\n<excerpt document=\"carnet-lui.txt\"") && has(block, "girafe violette")
+                    && block.ends_with("\n</excerpt>\n</excerpts>") && !n.body.contains("context"),
+                "le service rend le bloc des extraits quand la page le demande");
+        }
         // Un fichier changé sur le disque est réindexé.
         {
             std::ofstream f(gulliver::join_path(home, "profiles/" + lui_id + "/documents/carnet-lui.txt"));

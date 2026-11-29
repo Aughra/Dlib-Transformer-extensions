@@ -9,7 +9,7 @@
 # est copiée dans <build>/bin/web.
 
 cmake_minimum_required(VERSION 3.16)
-project(gulliver VERSION 7.30.0 LANGUAGES C CXX OBJCXX)
+project(gulliver VERSION 7.31.0 LANGUAGES C CXX OBJCXX)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
 # le texte de common/version.h, que donnent le service et le moteur, et la description de
@@ -156,7 +156,7 @@ if (GULLIVER_PROGRAMS)
    add_executable(gulliver-service host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
-      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/tls_gate.mm
+      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/tls_gate.mm
       host/tls_client.mm host/thermal.mm)
    set_source_files_properties(host/tls_gate.mm host/tls_client.mm host/thermal.mm host/doc_extract_pdf.mm
       PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -346,6 +346,11 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    target_link_libraries(test_text_search PRIVATE gulliver_common icucore "-framework CoreFoundation")
    target_compile_options(test_text_search PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_text_search ${CMAKE_BINARY_DIR}/tests)
+   # Les balises des contenus donnés au modèle (7.31.0), et leur comparaison à celles de la page.
+   add_executable(test_spotlight tests/test_spotlight.cpp host/spotlight.cpp)
+   target_link_libraries(test_spotlight PRIVATE gulliver_common)
+   target_compile_options(test_spotlight PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_output_dir(test_spotlight ${CMAKE_BINARY_DIR}/tests)
    # test_model_file : fichiers de modèle abîmés ; test_engine_api : l'interface C d'une bibliothèque de moteur.
    # perplexity_runtime : la justesse comparée à llama-perplexity (fork pour macOS).
    foreach (t test_qkernels test_runtime test_tokenizer engine_chat bench_runtime perplexity_runtime test_model_file

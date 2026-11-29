@@ -31,3 +31,28 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .carnet img { max-width: 100%; height: auto; border-radius: 8px; }
 .carnet blockquote { margin: 1em 0; padding: 0 1em; border-left: 4px solid var(--brand-2); color: var(--faint); }
 .carnet .path { color: var(--faint); font: 13px var(--mono); margin-top: 0.4em; }
+
+/* La visionneuse des images liées d'un document (captures d'écran) : l'image au centre, précédente et suivante de chaque
+   côté, sa légende et sa place en bas. */
+.viewer {
+  position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.9); display: grid;
+  grid-template: "prev pic next" 1fr "cap cap cap" auto / 64px 1fr 64px; align-items: center; touch-action: pan-y;
+}
+.viewer[hidden] { display: none; }
+.viewer figure { grid-area: pic; margin: 0; height: 100%; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.viewer img { max-width: 100%; max-height: calc(100vh - 80px); object-fit: contain; border-radius: 6px; }
+.viewer .caption { grid-area: cap; color: #eee; text-align: center; padding: 10px 16px 16px; font: 15px/1.4 var(--font); }
+.viewer .caption span { color: #aaa; margin-left: 8px; }
+.viewer button {
+  background: rgba(255, 255, 255, 0.12); color: #fff; border: 0; border-radius: 50%; width: 48px; height: 48px;
+  font-size: 28px; line-height: 1; cursor: pointer; justify-self: center;
+}
+.viewer button:hover, .viewer button:focus-visible { background: rgba(255, 255, 255, 0.28); }
+.viewer button:disabled { opacity: 0.25; cursor: default; }
+.viewer .prev { grid-area: prev; }
+.viewer .next { grid-area: next; }
+.viewer .close { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; font-size: 22px; }
+@media (max-width: 600px) {
+  .viewer { grid-template-columns: 44px 1fr 44px; }
+  .viewer button { width: 38px; height: 38px; font-size: 22px; }
+}

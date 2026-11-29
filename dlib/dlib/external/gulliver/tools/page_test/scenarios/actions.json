@@ -93,6 +93,12 @@
   "expect": "true true true 200"
  },
  {
+  "name": "carnet picture viewer, previous and next",
+  "gesture": true,
+  "eval": "const w=window.open('/carnet/#/docs/captures/README.md','carnet','width=1000,height=700'); if(!w) return 'no window'; let d=null; for(let i=0;i<80&&!(d&&d.querySelector('article td a'));++i){await T.sleep(100); try{d=w.document;}catch(x){d=null;}} if(!d||!d.querySelector('article td a')){w.close(); return 'no links';} const links=[...d.querySelectorAll('article td a')]; links[0].click(); await T.sleep(100); const v=d.querySelector('.viewer'); const cap=()=>v.querySelector('.caption').textContent; const a=!v.hidden+' '+cap()+' '+v.querySelector('.prev').disabled; v.querySelector('.next').click(); const b=cap()+' '+v.querySelector('img').src.includes('mac-02'); d.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'})); const c=cap(); d.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})); const e=v.hidden; w.close(); return a+' | '+b+' | '+c+' | '+e",
+  "expect": "true Page d'accueil · Ordinateur1 / 19 true | Menu de l'engrenage · Ordinateur2 / 19 true | Page d'accueil · Ordinateur1 / 19 | true"
+ },
+ {
   "name": "open menu for menu-mega.png",
   "eval": "document.querySelector('.topbar-menu').click(); await new Promise(r=>setTimeout(r,250)); return !!document.querySelector('.menu.mega')",
   "expect": true

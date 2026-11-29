@@ -2,6 +2,18 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.31.0 — 29 novembre 2026
+
+### Sécurité
+
+- **Le bloc des extraits de documents est mis en forme par le service.** Les extraits trouvés pour une question entrent dans le contexte du modèle entre balises (`<excerpts>`, `<excerpt>`), que le texte des documents ne peut ni fermer ni imiter. Ce bloc était assemblé par la page ; la recherche (`POST /gulliver/v1/profile/search`, champs `block` et `images`) le rend désormais tout prêt (champ `context`, `host/spotlight.cpp`), à l’identique. Comparé à la mise en forme de la page sur 1 555 cas (balises dans toutes les casses, fins de mot, noms de fichiers piégés, vrais documents du dépôt) : aucune différence. C’est le premier pas vers un contexte du modèle assemblé tout entier par le service.
+
+### Accès et documents
+
+- **Visionneuse des captures d’écran du carnet.** Dans les documents du portage (`/carnet/`), un lien vers une image l’ouvre par-dessus la page, avec la précédente et la suivante de chaque côté (boutons ‹ et ›, flèches du clavier, glissé du doigt sur le téléphone). Dans un tableau, on parcourt la colonne du lien : les captures de l’ordinateur entre elles, celles du téléphone entre elles. La légende donne l’écran et sa place (« 1 / 19 »). Échap, la croix ou un clic sur le fond ferment. La copie publique du carnet la reprend.
+
+---
+
 ## 7.30.0 — 29 novembre 2026
 
 ### Accès et documents

@@ -200,12 +200,15 @@ export function removeAll() {
 
     skip (Set de documents) et exclude (Set d'identifiants de passages) sont envoyés au service, qui retire
     les extraits dont le document est dans skip, et ceux dont TOUS les passages sont dans exclude (un
-    extrait dont une partie seulement des passages est exclue est gardé tel quel).  Si le service est indisponible, on renvoie [].
+    extrait dont une partie seulement des passages est exclue est gardé tel quel).  Avec block (7.31.0), le
+    service rend aussi le bloc <excerpts> mis en forme (context), images (Set des documents qui décrivent les
+    images du projet) y nommant ces extraits par leur image.  Si le service est indisponible, on renvoie null.
 */
 async function searchInService(owners, question, options = {}) {
-  const { limit = 12, budget = 12000, signal = null, skip = null, exclude = null, library = false } = options;
+  const { limit = 12, budget = 12000, signal = null, skip = null, exclude = null, library = false, block = false,
+    images = null } = options;
   // library : chercher aussi dans la bibliothèque du profil et dans la bibliothèque commune (le service les lit).
-  if ((!owners.length && !library) || !String(question).trim()) return [];
+  if ((!owners.length && !library) || !String(question).trim()) return null;
 
   // Le vecteur de la question est calculé par le service (7.29.0), avec son modèle d'embedding ; skip et exclude y
   // sont filtrés aussi.
@@ -222,18 +225,20 @@ async function searchInService(owners, question, options = {}) {
         model: model ? model.id : '',
         skip: skip ? Array.from(skip) : undefined,
         exclude: exclude ? Array.from(exclude) : undefined,
+        images: images ? Array.from(images) : undefined,
+        block: block || undefined,
         limit,
         budget
       })
     });
-    if (!r.ok) return [];
+    if (!r.ok) return null;
     json = await r.json();
   } catch (e) {
     if (e.name === 'AbortError') throw e;
     // Service indisponible : aucun extrait.
-    return [];
+    return null;
   }
-  return (json && json.excerpts) || [];
+  return json || null;
 }
 
 /*
@@ -243,5 +248,12 @@ async function searchInService(owners, question, options = {}) {
     recherche du service sans distinction.
 */
 export async function search(owners, question, options = {}) {
-  return searchInService(owners, question, options);
+  const json = await searchInService(owners, question, options);
+  return (json && json.excerpts) || [];
+}
+
+// La recherche avec le bloc <excerpts> mis en forme par le service : { excerpts, context }.
+export async function searchBlock(owners, question, options = {}) {
+  const json = await searchInService(owners, question, { ...options, block: true });
+  return { excerpts: (json && json.excerpts) || [], context: (json && json.context) || '' };
 }

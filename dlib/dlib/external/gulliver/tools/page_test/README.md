@@ -36,6 +36,7 @@ Un scénario est une liste d'étapes JSON, jouées dans l'ordre :
 |---|---|
 | `eval` | Corps d'une fonction `async` évaluée dans la page ; sa valeur de retour est affichée |
 | `expect` | La valeur attendue de `eval` (`true` : toute valeur vraie) ; sinon l'étape échoue |
+| `gesture` | `true` : `eval` compte comme un geste de l’utilisateur (pour ouvrir une fenêtre par `window.open`) |
 | `until` | Comme `eval`, répété toutes les 0,5 s jusqu'à une valeur vraie ou `timeout` (ms) |
 | `wait` | Attente en millisecondes |
 | `reload` | Recharge la page, puis attend ce nombre de millisecondes |
