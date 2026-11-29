@@ -118,14 +118,21 @@ function openViewer(series, start) {
     const prev = el('button', { class: 'prev', type: 'button', 'aria-label': 'Image précédente' }, '‹');
     const next = el('button', { class: 'next', type: 'button', 'aria-label': 'Image suivante' }, '›');
     const close = el('button', { class: 'close', type: 'button', 'aria-label': 'Fermer' }, '✕');
+    /*
+        L'étiquette du haut (demande de l'humain, 2026-11-29 : « je confonds avec la vraie appli ») : une capture
+        d'écran se dit capture, et le liseré pointillé de l'image la distingue de la vraie page.
+    */
+    const badge = el('div', { class: 'badge' });
     const root = el('div', { class: 'viewer', role: 'dialog', 'aria-modal': 'true', hidden: '' },
-      prev, el('figure', null, img), next, text, close);
+      badge, prev, el('figure', null, img), next, text, close);
     document.body.append(root);
     viewer = { root, img, text, prev, next, series: [], at: 0 };
     const show = (at) => {
       if (at < 0 || at >= viewer.series.length) return;
       viewer.at = at;
       const a = viewer.series[at];
+      badge.textContent = /captures?(\/|%2F)/i.test(a.href) ? '📷 Capture d’écran — ce n’est pas l’application'
+        : 'Image du document';
       img.src = a.href;
       img.alt = captionOf(a);
       text.replaceChildren(captionOf(a), el('span', null, (at + 1) + ' / ' + viewer.series.length));

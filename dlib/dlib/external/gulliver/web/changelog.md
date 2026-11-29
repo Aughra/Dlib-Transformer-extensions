@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.31.1 — 29 novembre 2026
+
+### Accès et documents
+
+- **La visionneuse du carnet dit ce qu’elle montre.** En haut, un cadre jaune annonce « 📷 Capture d’écran — ce n’est pas l’application » pour les captures (« Image du document » pour une autre image), et l’image est entourée d’un liseré pointillé : une capture ne se confond plus avec la vraie page.
+- **Deux articles de l’original traduits en français** dans les documents du portage : l’introduction (« Une pile pour petits modèles de langage ») et le rapport sur la résidence au niveau du tampon (en Markdown, figures décrites par leur légende). Les versions originales restent à côté et font foi.
+
+---
+
 ## 7.31.0 — 29 novembre 2026
 
 ### Sécurité

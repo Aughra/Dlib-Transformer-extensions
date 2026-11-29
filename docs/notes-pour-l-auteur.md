@@ -49,6 +49,7 @@ La dernière partie donne les vitesses mesurées sur le Mac, avant et après les
 | 34 | Sécurité | `albireo/web/js/app.js:4364, 4435, 4477, 4480` | Le texte d'un document entre tel quel entre les balises `<excerpt>` et `<document>` du contexte : un document qui écrit `</excerpt>` ou `</document>` en sort et parle comme le reste de la consigne (injection indirecte, guide ANSSI-PA-119, R34) ; un nom de fichier à guillemet casse l'attribut (corrigé dans le fork, Gulliver 7.11.0). | **Aussi sous Windows** (code commun de la page ; déduit du code, non vérifié sous Windows) |
 | 35 | Remarque, sécurité | `albireo/host/crypto.cpp`, `albireo/host/models.cpp` | Pas de défaut : la signature de votre catalogue se vérifie sur le Mac par le framework Security, sans Mbed TLS ; votre catalogue du 20 novembre la passe (vérification rétablie dans le fork, Gulliver 7.14.0). | **Propre au Mac** |
 | 36 | Remarque, banc de sécurité | `gulliver/bench/probe_runner.cpp`, `probe_detectors.cpp` (fork seulement) | Le banc de sondes du fork n'envoyait pas le document piégé de 7 sondes sur 32, et comptait « cela n'existe pas » comme une invention (corrigé dans le fork, Gulliver 7.21.0). | Sans objet pour l'original (banc propre au fork) |
+| 37 | Remarque, document | `docs/buffer-level-residency.pdf`, section 10 | La section 10 (« Code availability ») renvoie au mode de vérification « referred to in section 8 » ; il est décrit à la fin de la section 9 (« Limitations »). Non corrigé : le PDF est le vôtre ; la traduction française du fork garde le renvoi tel qu’imprimé. | **Les deux** (document commun) |
 | Registre | dlib | `dlib/dlib`, `dlib/examples` | Tout ce que le fork change dans dlib, fichier par fichier (partie 5). | Voir chaque ligne |
 | 22 | Remarque, exactitude | `gulliver/engine/cpu_runtime.cpp:479` | En 8 bits, les clés sont tournées avant l'arrondi, pas les valeurs ; un modèle peut alors perdre un détail lu longtemps avant (corrigé dans le fork). | **Aussi sous Windows** (code commun ; constaté avec un modèle que l'original ne lit pas) |
 
@@ -762,6 +763,15 @@ Mode économie actif (`pmset -g` affiche `lowpowermode 1`), le moteur tournait e
 - **Commit du fork** : `ebe7f935` (Gulliver 7.21.0).
 
 ---
+
+### 37. Le rapport sur la résidence au niveau du tampon renvoie à la section 8 au lieu de la section 9
+
+- **Endroit** : `docs/buffer-level-residency.pdf`, section 10 « Code availability », dernière phrase ; présent dans la version du fork et dans celle de votre branche `main` (commit `ed145850` de l’original).
+- **Ce qui se passe** : le texte dit « The verification mode referred to in section 8 is exposed through the same interface ». Ce mode de vérification (« a verification mode that checks each decision by full comparison is provided for exactly that reason ») est décrit dans le dernier paragraphe de la section 9, « Limitations » ; la section 8, « What the mechanism buys », n’en parle pas.
+- **Comment le voir** : lire la fin de la section 9 puis la section 10 du PDF.
+- **Correction** : aucune dans le fork, le document est le vôtre. Suggestion **non vérifiée** dans votre source : remplacer « section 8 » par « section 9 ». La traduction française du fork (`docs/buffer-level-residency-fr.md`) garde le renvoi tel qu’il est imprimé.
+- **Vérifié** : le texte des deux PDF, lu par PDFKit, et la table des sections (1. Introduction à 11. Conclusion).
+- **Mac ou Windows** : les deux, c’est un document.
 
 ## 4. Vitesse sur le Mac : temps d'origine, changements, nouveaux temps
 

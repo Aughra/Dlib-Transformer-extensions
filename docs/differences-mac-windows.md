@@ -7,7 +7,7 @@ Le détail de chaque changement se trouve ailleurs :
 - la liste par version dans les [notes de version de Gulliver](../dlib/dlib/external/gulliver/web/changelog.md) (« v. x.y.z ») ;
 - l'historique dans le [journal](../logs/journal-modifications.md).
 
-Base de comparaison : l'original au commit `184ea00` (Albireo 1.0.12, Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Gulliver 7.31.0, 29 novembre 2026. Ce que le fork change dans Pseudalis est dans [son propre tableau](pseudalis/differences-mac-windows.md).
+Base de comparaison : l'original au commit `184ea00` (Albireo 1.0.12, Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Gulliver 7.31.1, 29 novembre 2026. Ce que le fork change dans Pseudalis est dans [son propre tableau](pseudalis/differences-mac-windows.md).
 
 ## 1. Vitesse du moteur
 
@@ -158,7 +158,7 @@ Modèles mesurés : Qwen3-VL 2B Instruct (« 2B ») et Qwen3-VL 4B Thinking (« 
 | Tri fin des extraits (reranker) | — | Réglage « Affiner le tri des extraits » : après la recherche, reclasse les extraits par la couverture et la densité des mots de la question, sans modèle supplémentaire (éteint par défaut) | Mettre devant l'extrait qui répond le mieux à toute la question ; un vrai reranker neuronal attend le Mac mini | v. 6.3.0 |
 | Modèles sans réflexe de refus (abliterated) | — | Suggestions dans l'onglet Hugging Face (« abliterated GGUF », « Qwen3 abliterated »…) qui lancent la recherche d'un clic | Trouver vite ces modèles pour la cybersécurité (usage autorisé), sans connaître le nom du dépôt | v. 6.3.0 |
 | Documents du portage | — | Page `/carnet/` de Gulliver (menu « Documents du portage ») : sommaire, blogs, journaux, guides, liste fermée de fichiers du dépôt ; remplace le petit site à part du port 8650 | Lire la doc sur l'iPad sans lancer autre chose (demande de l'humain) | — | v. 5.2.0 |
-| Captures d’écran du carnet | — | Une capture s’ouvre dans une visionneuse, avec la précédente et la suivante de chaque côté (flèches du clavier, glissé du doigt) ; on reste dans sa colonne (ordinateur ou téléphone) | Parcourir les captures d’un coup d’œil, sur le Mac comme sur le téléphone (demande de l’humain) | — | v. 7.31.0 |
+| Captures d’écran du carnet | — | Une capture s’ouvre dans une visionneuse, signalée par un cadre « Capture d’écran » et bordée de pointillés (7.31.1), avec la précédente et la suivante de chaque côté (flèches du clavier, glissé du doigt) ; on reste dans sa colonne (ordinateur ou téléphone) | Parcourir les captures d’un coup d’œil, sur le Mac comme sur le téléphone (demande de l’humain) | — | v. 7.31.0 |
 | Contexte de la prochaine question | — | Entrée du menu de la barre du haut : la consigne système, l'historique, le brouillon et les outils que lirait le modèle, comptés par le service | Voir ce que le modèle va lire (demande de l'humain) | v. 4.32.0 |
 | Accès aux paramètres et à l'API | Boutons « Paramètres » et « API » en bas à gauche | Un bouton « Menu » à trois traits en haut, qui ouvre un grand menu en colonnes (sur le modèle de celui de TortueTech) : onglets des paramètres, contexte de la prochaine question, aide, API ; plus rien en bas | Un seul accès, complet, à portée de main (demandes de l'humain) | v. 4.32.0, v. 4.32.1, v. 5.1.0 |
 | Lecture des réponses à voix haute | Présente (SVOX Pico) | Retirée | « Ça alourdit le programme et ne sert pas » (l'humain) | v. 3.0.0 |

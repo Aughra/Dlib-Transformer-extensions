@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-29 — Gulliver 7.31.1 : la visionneuse dit « capture d’écran » ; deux articles de l’original traduits
+
+- **Quoi** : cadre jaune en haut de la visionneuse du carnet (« 📷 Capture d’écran — ce n’est pas l’application », ou « Image du document »), liseré pointillé autour de l’image ; scénario du banc qui vérifie l’étiquette. Traductions françaises `docs/01-introduction-fr.md` (159 lignes) et `docs/buffer-level-residency-fr.md` (263 lignes, 6 tableaux, 14 références, figures 1 à 5 décrites par leur légende), ajoutées au sommaire du carnet devant les originaux (section « Articles de l’original »). Entrée 37 des notes pour l’auteur : le rapport renvoie à la « section 8 » pour le mode de vérification, décrit en section 9.
+- **Fichiers** : `web/carnet/carnet.js`, `web/carnet/carnet.css`, `tools/page_test/scenarios/actions.json`, `common/version.h`, `CMakeLists.txt`, `web/openapi.json`, `web/changelog.md`, `docs/01-introduction-fr.md`, `docs/buffer-level-residency-fr.md`, `macos/site-docs/sommaire.json`, `docs/notes-pour-l-auteur.md`, `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`, `docs/securite-anssi-pa-119.md`, `logs/`.
+- **Pourquoi** : demandes de l’humain (« je confonds avec la vraie appli » ; « traduis les deux pages en français »). Les originaux ne sont pas touchés (documents de l’auteur).
+- **Étapes** : traductions par deux agents, relues contre l’original section par section ; renvoi « section 8 » vérifié dans le texte des deux PDF (fork et branche `original`, lus par PDFKit) ; `bump_version patch` ; build ; banc de la page 161 contrôles, 0 échec ; commit et push.
+
 ## 2026-11-29 — Gulliver 7.31.0 : visionneuse des captures du carnet, et redémarrage du service
 
 - **Quoi** : dans le carnet (`web/carnet/carnet.js`, `carnet.css`), un lien vers une image s’ouvre dans une visionneuse, précédente et suivante de chaque côté (boutons, flèches du clavier, glissé du doigt), dans la colonne du lien quand il est dans un tableau ; scénario « carnet picture viewer, previous and next » du banc de la page, qui ouvre le carnet dans une fenêtre (le service refuse les cadres : `X-Frame-Options: DENY`) ; option `gesture` des scénarios (`cdp.mjs`, `userGesture` de `Runtime.evaluate`). Service de l’humain redémarré en 7.31.0 (à sa demande, aucune réponse en cours ; modèles actifs rechargés, accès de la maison 200, Pseudalis vu).

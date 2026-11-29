@@ -239,17 +239,27 @@
    ]
   },
   {
-   "title": "Articles de l'original (anglais)",
+   "title": "Articles de l'original",
    "entries": [
     {
+     "path": "docs/01-introduction-fr.md",
+     "title": "Une pile pour petits modèles de langage",
+     "desc": "La chaîne complète, du corpus au modèle servi (traduit en français)."
+    },
+    {
+     "path": "docs/buffer-level-residency-fr.md",
+     "title": "La résidence au niveau du tampon",
+     "desc": "Rapport sur la gestion de la mémoire du GPU (traduit en français)."
+    },
+    {
      "path": "docs/01-introduction.md",
-     "title": "A Small Language Model Stack",
-     "desc": "La chaîne complète, du corpus au modèle servi."
+     "title": "A Small Language Model Stack (anglais)",
+     "desc": "La version originale de l'article."
     },
     {
      "path": "docs/buffer-level-residency.pdf",
-     "title": "Buffer-level residency (PDF)",
-     "desc": "Rapport sur la gestion de la mémoire."
+     "title": "Buffer-level residency (PDF, anglais)",
+     "desc": "La version originale du rapport."
     }
    ]
   }
