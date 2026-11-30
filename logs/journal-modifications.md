@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-30 — Gulliver 7.33.0 : les fichiers Qwen 3.5 récents de llama.cpp, aux matrices collées, sont lus
+
+- **Quoi** : à la mesure du 30 novembre, quatre nouveaux modèles (AminiTech Soma-1X-lite, GameDojo-4B, OCC-4B, Qwen3.5-4B-CalibForge, tous `qwen35` quantifiés par bartowski) s'arrêtaient au chargement : `missing tensor blk.0.attn_qkv.weight`, d'où « — » et 0/100. Les versions récentes de llama.cpp collent deux matrices des couches DeltaNet : `attn_qkv_gate` (les lignes de `attn_qkv` puis de `attn_gate`) et `ssm_beta_alpha` (celles de `ssm_beta` puis de `ssm_alpha`), d'après `src/models/qwen35.cpp` de llama.cpp. Le moteur les découpe en tranches de lignes (`row_slice`, sans recopie), processeur et GPU.
+- **Fichiers** : `engine/cpu_runtime.cpp`, `web/changelog.md`, `common/version.h`, `CMakeLists.txt`, `web/openapi.json` (version), `docs/differences-mac-windows.md`, `docs/manuel-gulliver.md` (version).
+- **Pourquoi** : relecture de la mesure du lundi ; ces modèles seront mesurés et notés lundi prochain.
+- **Étapes** : perplexité, 512 tokens, texte de `build/bench-moteurs/texte.txt` : OCC-4B 8 morceaux, Gulliver 11,5835 (processeur, demi-précision), 11,5824 (GPU, 8 bits), llama.cpp 11,5924 ; 4 morceaux sur le GPU : Soma 16,61 contre 16,56, GameDojo 13,10 contre 13,12, CalibForge 13,60 contre 13,62 ; ancien format (Qwen3.5-4B d'unsloth) 12,37 contre 12,40, inchangé. Test complet : 0 étape en échec. L'original ne lit pas les couches DeltaNet : rien pour les notes pour l'auteur. Mesure du lundi relue et commitée à part (`docs/mesures/tests-de-vitesse.md`).
+
+
 ## 2026-11-30 — Gulliver 7.32.0 : le conseil dit ce que veut dire chaque rôle et décrit les failles critiques
 
 - **Quoi** : sur la carte du conseil (onglet Modèles), une ligne en italique sous chaque rôle redit sa règle (« Pour tout faire » : la meilleure note à l'épreuve des modèles qui écrivent au moins 40 jetons/s sur le GPU), et une liste repliée « N failles critiques : le détail » décrit chacune en français. La note de cybersécurité garde les sondes critiques en échec (`critical_findings`). Le conseil de ce lundi (`build/bench/hebdo/conseil.json`) a été complété à la main avec ces listes, tirées des fichiers `sondes-20261130-0800-*.json` (comptes identiques : 4, 4, 1 ; copie de l'ancien dans le scratchpad) ; dès lundi prochain, la mesure les écrit d'elle-même.

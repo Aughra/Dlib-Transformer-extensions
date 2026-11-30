@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.33.0 — 30 novembre 2026
+
+### Modèles
+
+- **Les fichiers Qwen 3.5 des versions récentes de llama.cpp sont lus.** Ces fichiers collent deux matrices des couches DeltaNet en une (`attn_qkv_gate` pour `attn_qkv` et `attn_gate`, `ssm_beta_alpha` pour `ssm_beta` et `ssm_alpha`) ; le moteur s'arrêtait au chargement (« missing tensor blk.0.attn_qkv.weight »). Il les découpe désormais en tranches de lignes, sans recopie, sur le processeur comme sur le GPU. Concernés à la mesure du 30 novembre : AminiTech Soma-1X-lite, GameDojo-4B, OCC-4B et Qwen3.5-4B-CalibForge (notés 0/100 faute de chargement). Perplexité identique à llama.cpp sur les mêmes fichiers (OCC-4B : 11,58 sur le processeur et sur le GPU, 11,59 pour llama.cpp ; les trois autres à moins de 0,3 %) ; l'ancien format est inchangé.
+
+---
+
 ## 7.32.0 — 30 novembre 2026
 
 ### Modèles

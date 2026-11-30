@@ -147,10 +147,33 @@ namespace gulliver
             {
                 const long C = cfg_.ssm_conv_dim(), VD = cfg_.ssm_value_dim(), Hv = cfg_.ssm_v_heads;
                 linear_slot_[static_cast<size_t>(i)] = n_linear++;
-                L.w_mix = f.matrix(p + "attn_qkv.weight", C, d);
-                L.w_z = f.matrix(p + "attn_gate.weight", VD, d);
-                L.w_alpha = f.matrix(p + "ssm_alpha.weight", Hv, d);
-                L.w_beta = f.matrix(p + "ssm_beta.weight", Hv, d);
+                /*
+                    Les fichiers des versions récentes de llama.cpp collent deux matrices en une (7.33.0) :
+                    attn_qkv_gate, les lignes de attn_qkv puis celles de attn_gate ; ssm_beta_alpha, celles de
+                    ssm_beta puis celles de ssm_alpha (src/models/qwen35.cpp de llama.cpp).  Des vues, sans recopie.
+                */
+                if (f.has(p + "attn_qkv_gate.weight"))
+                {
+                    const weight_matrix qz = f.matrix(p + "attn_qkv_gate.weight", C + VD, d);
+                    L.w_mix = row_slice(qz, 0, C);
+                    L.w_z = row_slice(qz, C, VD);
+                }
+                else
+                {
+                    L.w_mix = f.matrix(p + "attn_qkv.weight", C, d);
+                    L.w_z = f.matrix(p + "attn_gate.weight", VD, d);
+                }
+                if (f.has(p + "ssm_beta_alpha.weight"))
+                {
+                    const weight_matrix ba = f.matrix(p + "ssm_beta_alpha.weight", 2 * Hv, d);
+                    L.w_beta = row_slice(ba, 0, Hv);
+                    L.w_alpha = row_slice(ba, Hv, Hv);
+                }
+                else
+                {
+                    L.w_alpha = f.matrix(p + "ssm_alpha.weight", Hv, d);
+                    L.w_beta = f.matrix(p + "ssm_beta.weight", Hv, d);
+                }
                 L.w_ssm_out = f.matrix(p + "ssm_out.weight", d, VD);
                 L.conv1d = f.floats(p + "ssm_conv1d.weight", static_cast<size_t>(C * cfg_.ssm_conv_kernel));
                 L.dt_bias = f.floats(p + "ssm_dt.bias", static_cast<size_t>(Hv));
