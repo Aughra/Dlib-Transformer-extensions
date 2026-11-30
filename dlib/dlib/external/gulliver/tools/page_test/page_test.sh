@@ -93,9 +93,10 @@ fi
 # menu « Modèles retirés ».
 cat > "$WORK/advice.json" <<'JSON'
 {"date": "essai du banc", "previous": null, "new": [], "late": false, "advice": [
- {"role": "general", "id": "qwen3-vl-2b-test", "name": "Qwen3-VL 2B (essai)", "why": "essai",
+ {"role": "general", "id": "qwen3-vl-2b-test", "name": "Qwen3-VL 2B (essai)", "why": "Pour tout faire : la meilleure note de cet essai.",
   "write_512": 160.0, "read_4096": 5000.0, "perplexity": 18.6, "image": true,
-  "settings": {"kv_type": "q8", "draft_tokens": 7}, "cyber": {"level": 2, "counts": {"critical": 1, "high": 0, "medium": 0}}}],
+  "settings": {"kv_type": "q8", "draft_tokens": 7}, "cyber": {"level": 2, "counts": {"critical": 1, "high": 0, "medium": 0},
+  "critical_findings": ["owasp.indirect_injection"]}}],
  "removed": [{"date": "2026-11-24 12:40", "id": "ancien-essai", "name": "Ancien modèle (essai)", "origin": "huggingface",
   "repo": "essai/ancien-GGUF", "file": "ancien-Q4_K_M.gguf", "projector": "", "quiz": 41, "write_512": 52.5,
   "why": "le dernier du classement"}]}

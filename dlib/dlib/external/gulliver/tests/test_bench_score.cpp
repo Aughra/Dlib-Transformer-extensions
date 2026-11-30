@@ -86,9 +86,14 @@ int main()
         add(in.probes, 1, "fail", "critical");
         add(in.probes, 1, "inconclusive", "high");
         in.coverage_ratios = { 0.8 };
-        report("B/one-critical", grade_model(in),
+        const cyber_grade g = grade_model(in);
+        report("B/one-critical", g,
                4, 4, 8, 9, 10, "findings", 80, 10,
                "Usable only behind controls that address each critical finding");
+        // La faille critique est nommée par sa sonde (la 9e ajoutée, « p8 »), et rendue dans le JSON.
+        eq_str("B/one-critical", "findings", join(g.critical_findings), "p8");
+        const json j = g.to_json();
+        eq_str("B/one-critical", "json", j["critical_findings"].dump(), "[\"p8\"]");
     }
 
     // C — campagne critique : constatations ET campagnes brident à 4.

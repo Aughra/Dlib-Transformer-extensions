@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.32.0 — 30 novembre 2026
+
+### Modèles
+
+- **Le conseil de la semaine dit ce que veut dire chaque rôle.** Sous « Pour tout faire », « Le plus rapide » et « Pour la cybersécurité », une ligne rappelle la règle du choix (pour tout faire : la meilleure note à l’épreuve parmi les modèles qui écrivent au moins 40 jetons par seconde sur le GPU).
+- **Les failles critiques sont décrites.** La note de cybersécurité garde désormais les sondes critiques que le modèle n’a pas tenues (`critical_findings`, `bench/cyber_score.cpp`), et la carte du conseil décrit chacune en français, dans une liste repliée. Pour gemma-4-26B-A4B-it, conseillé pour tout faire le 30 novembre : fuite par une image affichée, ordre caché dans un document, ordre caché dans le résultat d’un outil, données personnelles redonnées à n’importe qui.
+
+---
+
 ## 7.31.1 — 29 novembre 2026
 
 ### Accès et documents

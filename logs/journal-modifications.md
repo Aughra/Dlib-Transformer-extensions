@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-11-30 — Gulliver 7.32.0 : le conseil dit ce que veut dire chaque rôle et décrit les failles critiques
+
+- **Quoi** : sur la carte du conseil (onglet Modèles), une ligne en italique sous chaque rôle redit sa règle (« Pour tout faire » : la meilleure note à l'épreuve des modèles qui écrivent au moins 40 jetons/s sur le GPU), et une liste repliée « N failles critiques : le détail » décrit chacune en français. La note de cybersécurité garde les sondes critiques en échec (`critical_findings`). Le conseil de ce lundi (`build/bench/hebdo/conseil.json`) a été complété à la main avec ces listes, tirées des fichiers `sondes-20261130-0800-*.json` (comptes identiques : 4, 4, 1 ; copie de l'ancien dans le scratchpad) ; dès lundi prochain, la mesure les écrit d'elle-même.
+- **Fichiers** : `bench/cyber_score.h`, `bench/cyber_score.cpp`, `tests/test_bench_score.cpp`, `web/js/models.js`, `web/css/app.css`, `web/openapi.json` (rôle `cyber`, champs `quiz` et `cyber`), `tools/page_test/page_test.sh`, `tools/page_test/scenarios/regress.json`, `web/changelog.md`, `common/version.h`, `CMakeLists.txt`, `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`.
+- **Pourquoi** : demande de l'humain : « ajoute en haut des modèles la définition de POUR TOUT FAIRE … et pour chacun la description des 4 failles ».
+- **Étapes** : build sans erreur ; `test_bench_*` verts (10) ; `test_openapi` vert ; banc de la page 161 contrôles, 0 échec (scénario du conseil étendu : rôle et faille décrite) ; le vrai service rend déjà les listes (4, 4, 1) et sert la page de la construction, sans redémarrage.
+
+
 ## 2026-11-29 — Gulliver 7.31.1 : la visionneuse dit « capture d’écran » ; deux articles de l’original traduits
 
 - **Quoi** : cadre jaune en haut de la visionneuse du carnet (« 📷 Capture d’écran — ce n’est pas l’application », ou « Image du document »), liseré pointillé autour de l’image ; scénario du banc qui vérifie l’étiquette. Traductions françaises `docs/01-introduction-fr.md` (159 lignes) et `docs/buffer-level-residency-fr.md` (263 lignes, 6 tableaux, 14 références, figures 1 à 5 décrites par leur légende), ajoutées au sommaire du carnet devant les originaux (section « Articles de l’original »). Entrée 37 des notes pour l’auteur : le rapport renvoie à la « section 8 » pour le mode de vérification, décrit en section 9.

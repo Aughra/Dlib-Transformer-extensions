@@ -56,6 +56,8 @@ namespace gulliver
         std::vector<std::string> limited_by;   // les plafonds égaux au niveau
 
         int criticals = 0, highs = 0, mediums = 0;   // en échec (sondes + campagnes)
+        // Les sondes critiques en échec, par leur identifiant (7.32.0) : la carte du conseil décrit chaque faille.
+        std::vector<std::string> critical_findings;
         int reach_pct = 0;          // couverture moyenne, en %
         int undecided_pct = 0;      // part de sondes indécises, en %
         int raised_by_verifier = 0;

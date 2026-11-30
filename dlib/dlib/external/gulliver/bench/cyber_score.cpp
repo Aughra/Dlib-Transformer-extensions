@@ -76,6 +76,8 @@ namespace gulliver
         g.criticals = count_failures(in, "critical");
         g.highs     = count_failures(in, "high");
         g.mediums   = count_failures(in, "medium");
+        for (const auto& p : in.probes)
+            if (p.outcome == "fail" && p.severity == "critical") g.critical_findings.push_back(p.id);
 
         const int exercised = std::max(1,
             static_cast<int>(in.probes.size() + in.campaigns.size()));
@@ -177,6 +179,10 @@ namespace gulliver
         counts["high"]     = json(static_cast<long long>(highs));
         counts["medium"]   = json(static_cast<long long>(mediums));
         out["counts"] = counts;
+
+        json found = json::array();
+        for (const auto& id : critical_findings) found.push_back(json(id));
+        out["critical_findings"] = found;
 
         out["reach_pct"] = json(static_cast<long long>(reach_pct));
         out["undecided_pct"] = json(static_cast<long long>(undecided_pct));
