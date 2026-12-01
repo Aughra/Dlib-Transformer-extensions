@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 7.42.0 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 7.43.0 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -69,7 +69,7 @@ set(GULLIVER_THIRD_PARTY "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 find_package(Threads REQUIRED)
 
 # cpp-httplib (un seul en-tête), en HTTP seulement : le TLS du serveur et des connexions sortantes est fait
-# par Network.framework (host/tls_gate.mm, host/tls_client.mm).
+# par Network.framework (host/tls_gate.cpp, host/tls_client.cpp).
 add_library(gulliver_httplib INTERFACE)
 target_include_directories(gulliver_httplib INTERFACE ${GULLIVER_THIRD_PARTY}/httplib)
 target_link_libraries(gulliver_httplib INTERFACE Threads::Threads
@@ -160,7 +160,7 @@ if (GULLIVER_PROGRAMS)
    # (@_cdecl, host/swift_bridge.h).  Les programmes qui la prennent sont liés par le C++, avec le Swift de macOS
    # (/usr/lib/swift), que ses objets nomment eux-mêmes : rien n'est embarqué, et le lien reste sans avertissement.
    add_library(gulliver_swift STATIC host/js_text.swift host/titles.swift host/memory.swift host/doc_extract_pdf.swift
-      host/thermal.swift)
+      host/thermal.swift host/tls_relay.swift host/tls_gate.swift host/tls_client.swift)
    set_target_properties(gulliver_swift PROPERTIES Swift_MODULE_NAME GulliverSwift)
    # Les interfaces C qu'aucun en-tête public ne déclare (host/swift_c/module.modulemap).
    target_compile_options(gulliver_swift PRIVATE -I ${CMAKE_CURRENT_SOURCE_DIR}/host/swift_c)
@@ -201,10 +201,8 @@ if (GULLIVER_PROGRAMS)
    add_executable(gulliver-service host/anonymisation.cpp host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
-      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.cpp host/memory.cpp host/tls_gate.mm
-      host/tls_client.mm host/thermal.cpp)
-   set_source_files_properties(host/tls_gate.mm host/tls_client.mm
-      PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.cpp host/memory.cpp host/tls_gate.cpp
+      host/tls_client.cpp host/thermal.cpp)
    target_include_directories(gulliver-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
    # Le carnet du portage lit les documents du dépôt où le service est construit (host/carnet.h).
    get_filename_component(GULLIVER_FORK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../.." ABSOLUTE)
@@ -313,7 +311,8 @@ if (GULLIVER_PROGRAMS)
    target_compile_options(conseil PRIVATE ${GULLIVER_WARNINGS})
    # Le retrait du dernier du classement après la mesure du lundi (7.20.0, à la place de tools/retrait_modeles.py).
    add_executable(retrait_modeles bench/retrait_main.cpp $<TARGET_OBJECTS:gulliver-bench> host/crypto.cpp
-      host/tls_client.mm host/tls_gate.mm)
+      host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(retrait_modeles)
    target_link_libraries(retrait_modeles PRIVATE gulliver_common gulliver_httplib)
    target_compile_options(retrait_modeles PRIVATE ${GULLIVER_WARNINGS})
    # L'épreuve des 40 questions (7.21.0, à la place de tools/epreuve_modeles.py) : ses expressions passent par
@@ -332,16 +331,19 @@ if (GULLIVER_PROGRAMS)
    add_executable(mail_admin tools/mail_admin.cpp host/mailer.cpp host/certificates.cpp host/crypto.cpp)
    target_link_libraries(mail_admin PRIVATE gulliver_common gulliver_sqlite)
    target_compile_options(mail_admin PRIVATE ${GULLIVER_WARNINGS})
-   add_executable(modeles_installes tools/modeles_installes.cpp host/crypto.cpp host/tls_client.mm host/tls_gate.mm)
+   add_executable(modeles_installes tools/modeles_installes.cpp host/crypto.cpp host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(modeles_installes)
    target_link_libraries(modeles_installes PRIVATE gulliver_common gulliver_httplib)
    target_compile_options(modeles_installes PRIVATE ${GULLIVER_WARNINGS})
    # Les mesures « comme un utilisateur » sur un service d'essai (7.22.0, à la place de tools/bench_service.py).
-   add_executable(bench_service tools/bench_service.cpp host/crypto.cpp host/tls_client.mm host/tls_gate.mm)
+   add_executable(bench_service tools/bench_service.cpp host/crypto.cpp host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(bench_service)
    target_link_libraries(bench_service PRIVATE gulliver_common gulliver_httplib)
    target_compile_options(bench_service PRIVATE ${GULLIVER_WARNINGS})
    # La justesse de la recherche dans les documents, sur un service d'essai (7.22.0, à la place de tools/test_rag.py) ;
    # la mesure du lundi s'en sert, d'où sa place dans bin/.
-   add_executable(test_rag tools/test_rag.cpp host/crypto.cpp host/tls_client.mm host/tls_gate.mm)
+   add_executable(test_rag tools/test_rag.cpp host/crypto.cpp host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(test_rag)
    target_link_libraries(test_rag PRIVATE gulliver_common gulliver_httplib)
    target_compile_options(test_rag PRIVATE ${GULLIVER_WARNINGS})
    # Le surveillant du Mac, lancé en continu par launchd (7.24.0, à la place de tools/surveillant.py) ; dans bin/, il
@@ -369,10 +371,12 @@ if (GULLIVER_PROGRAMS)
    target_compile_options(debordements PRIVATE ${GULLIVER_WARNINGS})
    # La veille des modèles du lundi à 1 h (7.23.0, à la place de tools/modeles_semaine.py).
    add_executable(modeles_semaine tools/modeles_semaine.cpp host/mailer.cpp host/certificates.cpp host/crypto.cpp
-      host/tls_client.mm host/tls_gate.mm)
+      host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(modeles_semaine)
    target_link_libraries(modeles_semaine PRIVATE gulliver_common gulliver_sqlite gulliver_httplib)
    target_compile_options(modeles_semaine PRIVATE ${GULLIVER_WARNINGS})
-   add_executable(page_session tools/page_test/page_session.cpp host/crypto.cpp host/tls_client.mm host/tls_gate.mm)
+   add_executable(page_session tools/page_test/page_session.cpp host/crypto.cpp host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(page_session)
    target_link_libraries(page_session PRIVATE gulliver_common gulliver_httplib)
    target_compile_options(page_session PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(page_session ${CMAKE_BINARY_DIR}/tools)
@@ -383,7 +387,8 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    # téléchargements, les réglages, l'accès web et le relais, avec des serveurs locaux.
    add_executable(test_host tests/test_host.cpp host/models.cpp host/approval_key.cpp host/store.cpp host/http_fetch.cpp
       host/crypto.cpp host/settings.cpp host/web_access.cpp host/certificates.cpp host/relay.cpp host/rag_engine.cpp
-      host/pseudonyms.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/accounts.cpp host/tls_client.mm host/tls_gate.mm)
+      host/pseudonyms.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/accounts.cpp host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(test_host)
    target_include_directories(test_host PRIVATE ${CMAKE_BINARY_DIR}/generated)
    target_link_libraries(test_host PRIVATE gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib)
    target_compile_options(test_host PRIVATE ${GULLIVER_WARNINGS})
@@ -438,7 +443,8 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    add_executable(test_chat_format tests/test_chat_format.cpp engine/chat_format.cpp)
    gulliver_output_dir(test_chat_format ${CMAKE_BINARY_DIR}/tests)
    # Les comptes sur un service d'essai, avec un faux facteur (7.18.0, à la place de tools/test_comptes.py).
-   add_executable(test_comptes tests/test_comptes.cpp host/crypto.cpp host/tls_client.mm host/tls_gate.mm)
+   add_executable(test_comptes tests/test_comptes.cpp host/crypto.cpp host/tls_client.cpp host/tls_gate.cpp)
+   gulliver_uses_swift(test_comptes)
    target_link_libraries(test_comptes PRIVATE gulliver_common gulliver_sqlite gulliver_httplib)
    target_compile_options(test_comptes PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_comptes ${CMAKE_BINARY_DIR}/tests)

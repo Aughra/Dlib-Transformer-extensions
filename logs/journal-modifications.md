@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.43.0 : les ponts TLS en Swift
+
+- **Quoi** : `host/tls_gate.mm` et `host/tls_client.mm` remplacés par `host/tls_gate.swift` (écouteur `NWListener`, identité, 128 connexions au plus, poignée de main bornée à 10 s, relais vers la prise Unix), `host/tls_client.swift` (lecture de l'en-tête et ligne Host remise, `NWConnection` avec vérification par `SecTrust`, autorités épinglées, mandataire par `ProxyConfiguration`, cause des échecs), `host/tls_relay.swift` (écriture complète, tampon de lecture) ; C++ : `host/tls_gate.cpp` (classe de `tls_gate.h`, dossiers privés des prises), `host/tls_client.cpp` (prise d'écoute, autorités PEM en DER, registre, `tls_error`). Huit programmes lient désormais le Swift (`gulliver_uses_swift`).
+- **Fichiers** : `dlib/dlib/external/gulliver/{CMakeLists.txt,host/{tls_gate.swift,tls_client.swift,tls_relay.swift,tls_gate.cpp,tls_client.cpp},common/version.h,web/{changelog.md,openapi.json}}`, `host/tls_gate.mm` et `host/tls_client.mm` retirés ; `logs/reprise.md`.
+- **Pourquoi** : tout l'Objective-C en Swift (demande de l'humain, 2026-12-01).
+- **Étapes** : juge du bloc-notes (`https_client` sur 13 cas réels : www.apple.com, expired, wrong.host, self-signed et untrusted-root de badssl.com, autorités épinglées juste et fausse, fichier d'autorités absent, nom introuvable, port fermé, HTTP en clair sur le port TLS, `MAINTAINERS` de Linux 6.0 (680 548 octets) et un fichier de Hugging Face, empreintes SHA-256) sur l'ancienne et la nouvelle version : sorties identiques ; mandataire CONNECT minimal du bloc-notes : 4 tunnels, 4 réponses 200 avec les deux versions, aucune n'envoyant l'identifiant avant une demande 407 ; construction sans avertissement ; test complet de Gulliver 93 étapes, 0 échec ; `test_comptes` et `test_rag` verts.
+
 ## 2026-12-01 — Gulliver 7.42.0 : la température de la puce en Swift
 
 - **Quoi** : `host/thermal.mm` remplacé par `host/thermal.swift` (état thermique par `ProcessInfo`, sondes « PMU tdie » par les événements HID, fonction C `gulliver_chip_sample`) et `host/thermal.cpp` (cadence de deux secondes, charge du processeur et du GPU, historique, inchangés) ; module C `host/swift_c/` (`module.modulemap`, `private_iokit.h`) qui déclare pour Swift les quatre fonctions internes d'IOHID que thermal.mm déclarait, avec `CF_RETURNS_RETAINED`.

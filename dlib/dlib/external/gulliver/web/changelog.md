@@ -2,6 +2,22 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.43.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Les ponts TLS en Swift.** Le portier HTTPS du service (`host/tls_gate.swift`) et les connexions sortantes (`host/tls_client.swift`, avec `host/tls_relay.swift`) passent de l'Objective-C++ à Swift. Ils s'appuient toujours sur Network.framework et Security : TLS 1.2 au moins, vérification du certificat par le nom du serveur, autorités épinglées, mandataire. Les classes et fonctions C++ (`tls_gate.cpp`, `tls_client.cpp`) restent celles d'avant, avec la prise d'écoute, la lecture des autorités et la traduction des erreurs.
+- Vérifié contre la version Objective-C++ sur 13 connexions réelles, avec les mêmes réponses dans chaque cas :
+  - un site normal ;
+  - les sites de test publics : expiré, mauvais nom, auto-signé, racine inconnue ;
+  - une autorité épinglée, juste et fausse ;
+  - un fichier d'autorités absent, un nom introuvable, un port fermé, du HTTP en clair sur le port TLS ;
+  - deux fichiers téléchargés aux mêmes empreintes.
+
+  Le passage par un mandataire CONNECT se comporte aussi de la même façon. Le test complet, `test_comptes` et `test_rag` passent par les nouveaux ponts.
+
+---
+
 ## 7.42.0 — 1er décembre 2026
 
 ### Plateforme
