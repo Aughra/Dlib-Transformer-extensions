@@ -6,12 +6,12 @@
 #
 #   cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja -DCMAKE_BUILD_TYPE=Release
 #
-# Chaque programme arrive dans <build>/bin : le service, son moteur dans <build>/bin/lib
-# (libpseudalis-engine.dylib), ses lecteurs sous forme de dossiers du dossier de données, et
-# l'application web.
+# Depuis Pseudalis 4.0.0, le service est celui de Gulliver, qui ouvre Pseudalis et sert sa page (web/) : cette
+# construction bâtit son moteur, <build>/bin/lib/libpseudalis-engine.dylib, que Gulliver charge, ses tests et ses
+# outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 3.10.0 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.0 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -59,16 +59,15 @@ if (NOT EXISTS "${PSEUDALIS_MODELS_HEADER}")
    message(FATAL_ERROR "No models header at ${PSEUDALIS_MODELS_HEADER}: set PSEUDALIS_MODELS_HEADER")
 endif()
 
-# Le build des programmes et des moteurs, nouveau à chaque configuration de l'arbre de build : le
-# service ne charge qu'un moteur de son propre build, jamais un moteur qu'une autre installation ou
-# un autre build aurait laissé à côté (common/engine_loader.cpp).
+# Le build du moteur, nouveau à chaque configuration de l'arbre de build : psd_build() le donne avec la version,
+# et Gulliver l'écrit dans le journal de Pseudalis au démarrage (le chargeur vérifie la version de l'interface).
 string(TIMESTAMP PSEUDALIS_BUILD_TIME "%Y%m%d%H%M%S" UTC)
 string(RANDOM LENGTH 8 ALPHABET "0123456789abcdef" PSEUDALIS_BUILD_RANDOM)
 set(PSEUDALIS_BUILD_STAMP "${PSEUDALIS_BUILD_TIME}-${PSEUDALIS_BUILD_RANDOM}")
 configure_file(cmake/build_stamp.h.in ${CMAKE_BINARY_DIR}/generated/build_stamp.h @ONLY)
 
 # ---------------------------------------------------------------------------------------------
-# Le moteur, compilé dans le service et dans test_engine.
+# Les sources du moteur : la bibliothèque et test_engine.
 
 set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp
    ${PSEUDALIS_DLIB_DIR}/all/source.cpp)
@@ -87,15 +86,14 @@ target_compile_definitions(pseudalis_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_D
    SQLITE_ENABLE_API_ARMOR SQLITE_OMIT_LOAD_EXTENSION)
 target_link_libraries(pseudalis_sqlite PUBLIC ${CMAKE_DL_LIBS} m)
 
-# Code partagé par le service et les outils.
+# Code partagé par les tests.
 add_library(pseudalis_common STATIC common/log.cpp common/platform.cpp)
 target_include_directories(pseudalis_common PUBLIC ${PSEUDALIS_INCLUDE_DIR})
 target_compile_options(pseudalis_common PRIVATE ${PSEUDALIS_WARNINGS})
 target_link_libraries(pseudalis_common PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
-# Le moteur, en bibliothèque à part (3.7.0) : lib/libpseudalis-engine.dylib à côté des programmes.  Il porte
-# dlib ; ses symboles restent cachés, sauf les fonctions psd_* de engine_api.h.  Le service la charge au
-# démarrage, et Gulliver la chargera de la même façon, sans compiler une ligne de dlib.
+# Le moteur, en bibliothèque à part (3.7.0) : lib/libpseudalis-engine.dylib.  Il porte dlib ; ses symboles restent
+# cachés, sauf les fonctions psd_* de engine_api.h.  Gulliver la charge au démarrage, sans compiler une ligne de dlib.
 add_library(pseudalis-engine SHARED ${PSEUDALIS_ENGINE_SOURCES})
 target_include_directories(pseudalis-engine PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(pseudalis-engine PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
@@ -103,25 +101,6 @@ target_link_libraries(pseudalis-engine PRIVATE Threads::Threads)
 set_target_properties(pseudalis-engine PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden
    VISIBILITY_INLINES_HIDDEN ON LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/lib)
 
-# Le service, qui charge le moteur.
-set(PSEUDALIS_SERVICE_SOURCES common/engine_loader.cpp host/main.cpp host/service.cpp host/server.cpp
-   host/settings.cpp host/store.cpp host/vault.cpp host/keys.cpp host/gulliver_client.cpp
-   host/http_fetch.cpp host/proxy.cpp host/crypto.cpp host/certificates.cpp host/standalone.cpp
-   # Les lecteurs : deux dossiers du dossier de données, surveillés par le service.
-   host/drive_folders.cpp)
-add_executable(pseudalis-service ${PSEUDALIS_SERVICE_SOURCES})
-target_include_directories(pseudalis-service PRIVATE ${CMAKE_BINARY_DIR}/generated ${PSEUDALIS_DLIB_DIR}/external/httplib)
-target_link_libraries(pseudalis-service PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib "-framework Security")
-target_compile_options(pseudalis-service PRIVATE ${PSEUDALIS_WARNINGS})
-add_dependencies(pseudalis-service pseudalis-engine)
-
-# L'application web et la documentation de l'interface, à côté du service.  Swagger UI, la feuille de
-# style, le thème et la traduction de la documentation sont dans web/docs, copie propre à Pseudalis
-# (reprise de Gulliver le 2026-11-20) : le build ne lit plus rien dans le dossier de Gulliver.
-add_custom_target(pseudalis-web ALL
-   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/web ${CMAKE_BINARY_DIR}/bin/web
-   COMMENT "Copying the web application")
-add_dependencies(pseudalis-service pseudalis-web)
 
 # La version de Pseudalis aux endroits qui la portent (3.4.0, à la place de tools/bump_version.py).
 add_executable(bump_version tools/bump_version.cpp)

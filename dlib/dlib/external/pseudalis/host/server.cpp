@@ -19,7 +19,7 @@
     pour qu'aucun site web ne puisse piloter le service par le navigateur.
 */
 
-// cpp-httplib : celui de dlib pour le service séparé, celui de Gulliver quand Gulliver compile ce fichier.
+// cpp-httplib : celui de Gulliver, qui compile ce fichier.
 #include <httplib.h>
 
 #include <algorithm>
@@ -60,45 +60,6 @@ namespace pseudalis
         {
             for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             return s;
-        }
-
-        bool is_local_host(const std::string& host, int port)
-        {
-            const std::string h = lower(host);
-            const std::string p = ":" + std::to_string(port);
-            return h == "localhost" || h == "127.0.0.1" || h == "[::1]" || h == "localhost" + p ||
-                   h == "127.0.0.1" + p || h == "[::1]" + p;
-        }
-
-        bool is_local_origin(const std::string& origin, int port)
-        {
-            const std::string o = lower(origin);
-            const std::string p = ":" + std::to_string(port);
-            return o == "https://localhost" + p || o == "https://127.0.0.1" + p || o == "https://[::1]" + p;
-        }
-
-        /*
-            Le serveur du réseau de la maison (fork pour macOS) : l'en-tête Host nomme le Mac par une adresse IPv4
-            ou par son nom en .local, avec le port réseau.  Un nom de domaine quelconque est refusé, pour qu'un site
-            dont le nom mène au Mac (rebinding DNS) ne puisse pas lire les réponses ; une requête venue d'une page
-            vient de la même adresse.
-        */
-        bool is_lan_host(const std::string& host, int port)
-        {
-            const std::string h = lower(host);
-            const std::string p = ":" + std::to_string(port);
-            if (h.size() <= p.size() || h.compare(h.size() - p.size(), p.size(), p) != 0) return false;
-            const std::string name = h.substr(0, h.size() - p.size());
-            if (name.size() > 6 && name.compare(name.size() - 6, 6, ".local") == 0)
-                return std::all_of(name.begin(), name.end(), [](char c) {
-                    return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '.'; });
-            int dots = 0;
-            for (char c : name)
-            {
-                if (c == '.') ++dots;
-                else if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-            }
-            return dots == 3;
         }
 
         // Encodage en pourcentage de l'UTF-8 pour un en-tête : le nom d'un fichier, un rapport.
@@ -275,76 +236,14 @@ namespace pseudalis
         return true;
     }
 
-    void install_guards(httplib::Server& srv, service& svc, int lan_port)
-    {
-        const int port = svc.port();
-        service* s = &svc;
-
-        srv.set_pre_routing_handler([port, lan_port, s](const httplib::Request& req, httplib::Response& res) {
-            auto refuse = [&](int status, const char* message) {
-                res.status = status;
-                res.set_header("Connection", "close");
-                res.set_content(message, "text/plain");
-                return httplib::Server::HandlerResponse::Handled;
-            };
-            const std::string host = req.get_header_value("Host"), origin = req.get_header_value("Origin");
-            if (lan_port)
-            {
-                if (!is_lan_host(host, lan_port)) return refuse(421, "misdirected request");
-                if (!origin.empty() && lower(origin) != "http://" + lower(host))
-                    return refuse(403, "cross-origin requests are refused");
-            }
-            else
-            {
-                if (!is_local_host(host, port)) return refuse(421, "misdirected request");
-                if (!origin.empty() && !is_local_origin(origin, port))
-                    return refuse(403, "cross-origin requests are refused");
-            }
-            if (body_refused(req, res, *s, std::string())) return httplib::Server::HandlerResponse::Handled;
-            return httplib::Server::HandlerResponse::Unhandled;
-        });
-        srv.set_post_routing_handler([](const httplib::Request& req, httplib::Response& res) {
-            res.set_header("X-Content-Type-Options", "nosniff");
-            res.set_header("Referrer-Policy", "no-referrer");
-            res.set_header("X-Frame-Options", "DENY");
-            res.set_header("Cross-Origin-Opener-Policy", "same-origin");
-            res.set_header("Cross-Origin-Resource-Policy", "same-origin");
-            if (req.path.compare(0, 5, "/docs") == 0)
-                res.set_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; "
-                    "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'");
-            else
-                res.set_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; "
-                    "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
-                    "base-uri 'none'; form-action 'none'");
-            if (req.path.compare(0, 4, "/v1/") == 0) res.set_header("Cache-Control", "no-store");
-        });
-        srv.set_exception_handler([](const httplib::Request& req, httplib::Response& res, std::exception_ptr ep) {
-            std::string what = "internal error";
-            try
-            {
-                std::rethrow_exception(ep);
-            }
-            catch (const std::exception& e)
-            {
-                what = e.what();
-            }
-            catch (...)
-            {
-            }
-            // Le détail ne va qu'au journal.
-            log_error("http: " + req.method + " " + req.path + ": " + what);
-            send_error(res, 500, "the service could not process the request", "server_error");
-        });
-    }
-
     void install_routes(httplib::Server& srv, service& svc, const std::string& prefix, bool web)
     {
         service* s = &svc;
 
         /*
-            L'administration (fork pour macOS) : ses routes sont ouvertes sur le Mac, sans jeton, comme celles
-            de Gulliver (décision de l'humain du 2026-11-15).  Restent les gardes de toutes les routes : l'en-tête Host
-            doit nommer le serveur local, et une requête venue d'une page doit venir de ce serveur.
+            L'administration (fork pour macOS) : depuis Pseudalis 4.0.0, toutes les routes sont servies par
+            Gulliver, qui les garde avant qu'elles tournent (host/anonymisation.h de Gulliver : libres depuis le Mac,
+            à la session de l'administrateur depuis la maison, refusées par Internet).  Aucune garde de plus ici.
         */
         auto admin = [](const httplib::Request&, httplib::Response&) { return true; };
 

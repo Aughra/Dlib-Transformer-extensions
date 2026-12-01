@@ -95,12 +95,10 @@ namespace pseudalis
                 Le service Pseudalis : le moteur et sa clé, le coffre et la base de données
                 des originaux, le lecteur et les descriptions des images.  open() ouvre tout
                 cela et démarre les tâches de fond, sans serveur ; close() l'arrête.  Le
-                programme qui l'héberge installe ses routes (install_routes) sur son propre
-                serveur : Gulliver, ou le service séparé, dont run() (host/standalone.cpp)
-                ajoute le serveur HTTPS local et bloque jusqu'à stop() ou une demande de
-                redémarrage ; l'appelant démarre alors un nouveau service quand
-                restart_requested() le dit.  Un seul programme à la fois ouvre un dossier de
-                données (verrou sur service.lock, Pseudalis 3.8.0).
+                programme qui l'héberge, Gulliver (son service séparé est retiré en 4.0.0),
+                installe ses routes (install_routes) sur son propre serveur, et se redémarre
+                quand restart_requested() le dit.  Un seul programme à la fois ouvre un
+                dossier de données (verrou sur service.lock, Pseudalis 3.8.0).
 
             PROTECTION
                 protect() exécute le moteur sur un fichier : chaque image est gardée dans le
@@ -139,8 +137,6 @@ namespace pseudalis
         bool open(std::string& error);
         // Arrête les tâches de fond et le lecteur, et rend le dossier de données ; open() doit avoir réussi.
         void close();
-        // Le service séparé : open(), le serveur HTTPS local et celui du réseau de la maison, puis close().
-        bool run(std::string& error);
         void stop();
         /*
             Qui décrit les images, à donner avant open() : sans lui, aucune image n'est décrite.  stop_hook,
@@ -303,7 +299,7 @@ namespace pseudalis
         std::string key_fingerprint_;
         std::shared_ptr<picture_describer> describer_ = std::make_shared<no_describer>();
         std::unique_ptr<drive_host> drive_;
-        // Arrête les serveurs de l'hôte (service séparé) ; tenu sous server_m_.
+        // Ce que l'hôte fait quand le service s'arrête (Gulliver : redémarrer à la demande) ; tenu sous server_m_.
         std::function<void()> stop_hook_;
         std::mutex server_m_;
         // Le verrou du dossier de données (descripteur de service.lock), -1 quand open() ne le tient pas.
@@ -346,16 +342,9 @@ namespace pseudalis
 
     // Les routes du serveur (server.cpp).
     /*
-        Les gardes d'un serveur du service séparé : l'en-tête Host et l'origine des pages, la taille des corps,
-        les en-têtes de sécurité des réponses et les erreurs internes.  lan_port 0 : le serveur HTTPS du Mac ;
-        sinon le serveur HTTP du réseau de la maison, à ce port (fork pour macOS).  Un hôte qui a ses propres
-        gardes (Gulliver) appelle seulement body_refused() pour les routes de Pseudalis.
-    */
-    void install_guards(httplib::Server& srv, service& svc, int lan_port = 0);
-    /*
         Refuse (413, réponse écrite, true) une requête de route de Pseudalis dont le corps dépasse ce que sa
         route prend : les fichiers jusqu'à la taille des réglages, un corps JSON jusqu'à 16 Mo.  prefix est
-        celui des routes ("" pour le service séparé, "/pseudalis" dans Gulliver).
+        celui des routes ("/pseudalis" dans Gulliver).
     */
     bool body_refused(const httplib::Request& req, httplib::Response& res, service& svc, const std::string& prefix);
     /*

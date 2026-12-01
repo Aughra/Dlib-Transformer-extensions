@@ -2,6 +2,20 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Pseudalis n'a plus de service à lui : il vit dans Gulliver.** Le programme `pseudalis-service` est retiré, avec son serveur HTTPS (port 18444), son accès réseau, ses certificats et son autorité locale, ses téléchargements et son client de Gulliver. Le service de Gulliver ouvre Pseudalis quand `PSEUDALIS_HOME` est donné, et le sert sous `/pseudalis/` sur son propre port, avec sa connexion (Gulliver 7.37.0 et suivantes). Les données ne bougent pas : clés, coffre, base et lecteur restent dans `PSEUDALIS_HOME`.
+- La construction de Pseudalis ne bâtit plus que son moteur (`bin/lib/libpseudalis-engine.dylib`), ses tests et ses outils ; la page est copiée par celle de Gulliver. Construire Pseudalis avant Gulliver.
+- Le test complet (`tools/test_macos.sh`) construit Gulliver après Pseudalis et passe par son service d'essai : 38 étapes sur 38.
+
+### Retiré
+
+- `host/main.cpp`, `host/standalone.cpp`, `host/certificates.{h,cpp}`, `host/http_fetch.{h,cpp}`, `host/gulliver_client.{h,cpp}`, et les gardes propres au service séparé (en-tête `Host`, origine, réseau de la maison) : Gulliver garde les routes de Pseudalis avant qu'elles tournent.
+
+---
+
 ## 3.10.0 — 1er décembre 2026
 
 ### Interface

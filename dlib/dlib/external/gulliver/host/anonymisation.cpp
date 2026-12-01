@@ -19,7 +19,7 @@ namespace gulliver
     {
         /*
             Les images des documents décrites par le moteur de Gulliver lui-même, sans passer par son interface
-            comme le fait le service séparé (pseudalis/host/gulliver_client.cpp) : mêmes bornes, même consigne.
+            comme le faisait le service séparé de Pseudalis, retiré en 4.0.0 : mêmes bornes, même consigne.
         */
         class engine_describer : public pseudalis::picture_describer
         {
@@ -63,7 +63,7 @@ namespace gulliver
                     "copy a name, an address, a number, a plate or an identifier the picture shows: write \"a "
                     "person\", \"a name\", \"a number\" instead. Write the description alone.";
                 std::string description;
-                // Une description à la fois, comme le service séparé.
+                // Une description à la fois, comme le faisait le service séparé.
                 std::lock_guard<std::mutex> one(request_m_);
                 if (!describe_ || !describe_("data:" + media_type + ";base64," + pseudalis::base64_encode(bytes),
                         system, stopping_, description, error))

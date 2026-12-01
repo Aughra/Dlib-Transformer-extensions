@@ -2,14 +2,15 @@
 # Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 # License: Boost Software License   See LICENSE.txt for the full license.
 #
-# Construit et teste Pseudalis sur macOS (Apple Silicon), où le service porte son moteur et où son
-# lecteur fonctionne comme un dossier sans lettre, et affiche un résumé, une ligne par étape.
+# Construit et teste Pseudalis sur macOS (Apple Silicon), ouvert dans le service de Gulliver (depuis 4.0.0, son
+# service séparé est retiré), où son lecteur fonctionne comme un dossier sans lettre, et affiche un résumé, une
+# ligne par étape.
 #
 #   bash dlib/dlib/external/pseudalis/tools/test_macos.sh [build folder]
-#   PSEUDALIS_TEST_GULLIVER=build/macos-gulliver bash …   les mêmes étapes sur Pseudalis ouvert dans Gulliver
 #
-# Dossier de build par défaut : build/macos-pseudalis à la racine du dépôt.  Les tests du moteur et
-# de l'hôte passent d'abord ; le service tourne ensuite dans un dossier de données à lui, sur le port
+# Dossier de build par défaut : build/macos-pseudalis à la racine du dépôt, et build/macos-gulliver pour Gulliver
+# (PSEUDALIS_TEST_GULLIVER), construit à son tour après lui.  Les tests du moteur et de l'hôte passent d'abord ;
+# un service d'essai de Gulliver tourne ensuite, avec un dossier de données de Pseudalis à lui, sur le port
 # 18444 (PSEUDALIS_TEST_PORT), anonymise et restaure par son interface un texte, un fichier CSV, un
 # nom et l'archive d'un dossier telle que l'application web l'envoie, puis des fichiers et un dossier
 # par son lecteur, dont les originaux reviennent par l'interface, une archive extraite sur le
@@ -25,6 +26,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SOURCE=$(cd "$HERE/.." && pwd)
 ROOT=$(cd "$HERE/../../../../.." && pwd)
 BUILD=${1:-$ROOT/build/macos-pseudalis}
+GULLIVER_BUILD=${PSEUDALIS_TEST_GULLIVER:-$ROOT/build/macos-gulliver}
 PORT=${PSEUDALIS_TEST_PORT:-18444}
 WORK=$(mktemp -d)
 RESULTS=()
@@ -52,6 +54,8 @@ step() { # nom motif commande...
 
 step "configuration" "Generating done|Build files" cmake -S "$SOURCE" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release
 step "build" "." cmake --build "$BUILD" --parallel "$(sysctl -n hw.ncpu)"
+# Gulliver, qui sert Pseudalis, après lui : il copie son moteur.
+step "gulliver build" "." cmake --build "$GULLIVER_BUILD" --parallel "$(sysctl -n hw.ncpu)"
 step "engine tests" "all tests passed" "$BUILD/bin/test_engine"
 step "host tests" "all tests passed" "$BUILD/bin/test_host"
 # Les petits travaux du test (JSON, adresses, archives ZIP), en C++ depuis Pseudalis 3.4.0 : tools/essai.cpp.
@@ -62,31 +66,20 @@ mkdir -p "$HOME_DIR"
 cat > "$HOME_DIR/settings.json" <<EOF
 {"port": $PORT, "drive_letter": "A", "gulliver": "off"}
 EOF
-if [ -n "${PSEUDALIS_TEST_GULLIVER:-}" ]; then
-  # Les mêmes étapes sur Gulliver, qui ouvre Pseudalis dans son propre service (fusion, Gulliver 7.37.0) :
-  # PSEUDALIS_TEST_GULLIVER désigne la construction de Gulliver ; son service d'essai, hors ligne, a son
-  # propre dossier de données, et sert Pseudalis sous /pseudalis.  Son certificat est vérifié par -k : le
-  # portier TLS de Gulliver tient son identité dans le trousseau, pas dans un fichier.
-  GULLIVER_DIR=$WORK/gulliver-home
-  mkdir -p "$GULLIVER_DIR"
-  echo "{\"port\": $PORT, \"offline\": true, \"default_model\": false}" > "$GULLIVER_DIR/settings.json"
-  GULLIVER_HOME=$GULLIVER_DIR PSEUDALIS_HOME=$HOME_DIR "$PSEUDALIS_TEST_GULLIVER/bin/gulliver-service" --console \
-    > "$WORK/service.log" 2>&1 &
-  SERVICE=$!
-  URL=https://localhost:$PORT/pseudalis
-  api() { curl -sS -k "$@"; }
-  ready_file=$HOME_DIR/service.lock
-else
-  PSEUDALIS_HOME=$HOME_DIR "$BUILD/bin/pseudalis-service" --console > "$WORK/service.log" 2>&1 &
-  SERVICE=$!
-  CA=$HOME_DIR/certificates/pseudalis-authority.crt
-  URL=https://localhost:$PORT
-  api() { curl -sS --cacert "$CA" "$@"; }
-  ready_file=$CA
-fi
+# Pseudalis ouvert dans le service de Gulliver (4.0.0) : son service d'essai, hors ligne, a son propre dossier de
+# données, et sert Pseudalis sous /pseudalis.  Son certificat est vérifié par -k : le portier TLS de Gulliver tient
+# son identité dans le trousseau, pas dans un fichier.
+GULLIVER_DIR=$WORK/gulliver-home
+mkdir -p "$GULLIVER_DIR"
+echo "{\"port\": $PORT, \"offline\": true, \"default_model\": false}" > "$GULLIVER_DIR/settings.json"
+GULLIVER_HOME=$GULLIVER_DIR PSEUDALIS_HOME=$HOME_DIR "$GULLIVER_BUILD/bin/gulliver-service" --console \
+  > "$WORK/service.log" 2>&1 &
+SERVICE=$!
+URL=https://localhost:$PORT/pseudalis
+api() { curl -sS -k "$@"; }
 ready=0
 for _ in $(seq 1 60); do
-  if [ -f "$ready_file" ] && api "$URL/v1/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi
+  if [ -f "$HOME_DIR/service.lock" ] && api "$URL/v1/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi
   sleep 1
 done
 if [ $ready -eq 1 ]; then

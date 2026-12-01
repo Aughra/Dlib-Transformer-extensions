@@ -10,8 +10,8 @@
 namespace pseudalis
 {
     /*
-        Qui décrit les images des documents (Pseudalis 3.8.0) : le service séparé joint Gulliver par son interface
-        (gulliver_client) ; Gulliver, qui ouvre Pseudalis dans son propre service, les décrit lui-même.  Le service
+        Qui décrit les images des documents (Pseudalis 3.8.0) : Gulliver, qui ouvre Pseudalis dans son propre service,
+        les décrit lui-même (le service séparé, retiré en 4.0.0, le joignait par son interface).  Le service
         de Pseudalis ne connaît que cette interface.
     */
     class picture_describer

@@ -9,10 +9,11 @@
     (namespace pseudalis, ses en-têtes, son JSON) : le reste du service ne voit que cette classe.
 
     Pseudalis s'ouvre seulement quand PSEUDALIS_HOME est donné, sur ce dossier de données (clés, coffre, base,
-    lecteur), qu'un verrou réserve à un seul programme : le service séparé de Pseudalis et Gulliver ne le tiennent
-    jamais ensemble.  Son moteur est la bibliothèque lib/libpseudalis-engine.dylib à côté du programme (ou
-    PSEUDALIS_ENGINE), chargée par dlopen : Gulliver ne compile aucune ligne de dlib.  Ses routes sont celles du
-    service séparé sous /pseudalis/v1, et sa page est servie sous /pseudalis/ (bin/web/pseudalis).
+    lecteur), qu'un verrou réserve à un seul programme : deux services ne le tiennent jamais ensemble (l'ancien
+    service séparé de Pseudalis, retiré en Pseudalis 4.0.0, non plus).  Son moteur est la bibliothèque
+    lib/libpseudalis-engine.dylib à côté du programme (ou PSEUDALIS_ENGINE), chargée par dlopen : Gulliver ne
+    compile aucune ligne de dlib.  Ses routes sont celles de
+    l'ancien service séparé, sous /pseudalis/v1, et sa page est servie sous /pseudalis/ (bin/web/pseudalis).
 */
 
 #include <atomic>
@@ -44,7 +45,7 @@ namespace gulliver
             l'est pas, que le dossier est tenu par un autre programme, ou que le moteur ou les données ne
             s'ouvrent pas : Gulliver continue alors sans anonymisation.
             image_model donne le modèle qui lit les images (vide sans lui) ; restart redémarre le service de
-            Gulliver, ce que demande un changement de réglage de Pseudalis qui le demandait à son service séparé
+            Gulliver, ce que demande un changement de réglage de Pseudalis qui redémarrait son ancien service séparé
             (lecteur, ordre des dates) : Pseudalis se rouvre alors avec ses nouveaux réglages.
         */
         bool open(describe_fn describe, std::function<std::string()> image_model, std::function<void()> restart);

@@ -12,27 +12,28 @@ cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja \
 cmake --build build/macos-pseudalis
 ```
 
-La construction donne `build/macos-pseudalis/bin/pseudalis-service`, son moteur `bin/lib/libpseudalis-engine.dylib` (bibliothèque chargée au démarrage depuis 3.7.0, qui porte dlib et n’expose que les 12 fonctions `psd_*` ; la variable `PSEUDALIS_ENGINE` en désigne une autre), l'application web à côté de lui (`bin/web`, avec la page de l'interface `bin/web/docs`, dont Swagger UI, la feuille de style, le thème et la traduction sont dans `web/docs`, copie propre à Pseudalis depuis 3.3.1 ; la construction ne lit rien dans le dossier de Gulliver), et les tests `test_engine`, `test_host`, `test_crypto` et `test_unicode` (comparaisons avec les fonctions de dlib que Pseudalis remplace). Elle ne doit produire aucun avertissement.
+Depuis la 4.0.0, Pseudalis n'a plus de service à lui : il vit dans celui de Gulliver. Sa construction donne son moteur, `build/macos-pseudalis/bin/lib/libpseudalis-engine.dylib` (bibliothèque qui porte dlib et n'expose que les 12 fonctions `psd_*`), et les tests `test_engine`, `test_host`, `test_crypto` et `test_unicode` (comparaisons avec les fonctions de dlib que Pseudalis remplace). Elle ne doit produire aucun avertissement. Construire ensuite Gulliver (`cmake --build build/macos-gulliver`) : il compile le code du service de Pseudalis, copie son moteur dans `build/macos-gulliver/bin/lib/` et sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/pseudalis/`.
 
 La version se change par `build/macos-pseudalis/tools/bump_version patch|minor|major` (en C++ depuis 3.4.0) (`common/version.h`, `project()` du `CMakeLists.txt`, `web/openapi.json`) ; chaque version a sa section dans les notes de version.
 
 ## Lancer
 
+Pseudalis s'ouvre avec Gulliver, lancé avec `PSEUDALIS_HOME` (commande du [manuel de Gulliver](../manuel-gulliver.md), partie 2) :
+
 ```sh
-(PSEUDALIS_HOME=$PWD/build/pseudalis-home GULLIVER_HOME=$PWD/build/gulliver-home \
-  nohup build/macos-pseudalis/bin/pseudalis-service --console > build/pseudalis-home/logs/console.log 2>&1 &)
+GULLIVER_HOME=$PWD/build/gulliver-home PSEUDALIS_HOME=$PWD/build/pseudalis-home \
+  build/macos-gulliver/bin/gulliver-service --console
 ```
 
-- `PSEUDALIS_HOME` est le dossier de données ; sans lui, `~/.local/share/pseudalis`. Attention : le service n'a pas d'option `--help`, et tout lancement sans `PSEUDALIS_HOME` crée un dossier de données par défaut, avec une clé neuve.
-- `GULLIVER_HOME` dit où trouver Gulliver, qui décrit les images des documents (voir plus bas) ; sans lui, `~/.local/share/gulliver`.
-- Le port vient de `settings.json` : 8444 par défaut, mais c'est aussi le port par défaut de l'accès réseau de Gulliver. Sur ce Mac, le dossier `build/pseudalis-home` règle **18444**.
-- Arrêt : `kill -INT` ou `kill -TERM` sur le service ; il s'arrête proprement.
+- `PSEUDALIS_HOME` est le dossier de données de Pseudalis. Sans lui, Gulliver démarre sans anonymisation et ne crée rien.
+- Le journal de Gulliver dit « anonymisation: open, data in … », ou pourquoi elle ne l'est pas (« not open: … ») ; celui de Pseudalis reste dans `PSEUDALIS_HOME/logs/service.log`.
+- Un seul programme à la fois tient le dossier (verrou `service.lock`).
 
-L'application s'ouvre à `https://localhost:18444/`, la page de l'interface à `https://localhost:18444/docs/`. Le certificat vient de l'autorité locale du dossier de données (`certificates/pseudalis-authority.crt`).
+L'application s'ouvre à `https://localhost:18443/pseudalis/` sur le Mac, ou par le sélecteur « Gulliver | Pseudalis » sous le logo de Gulliver ; la page de l'interface à `/pseudalis/docs/`.
 
 ### Depuis l'iPad ou le téléphone
 
-Dans la section Réglages, « Ouvrir Pseudalis aux appareils de la maison » ouvre un second serveur, en http, sur chaque adresse du Mac, au port réseau (8445 par défaut, réglages `lan` et `lan_port`) ; le service redémarre. Pseudalis s'ouvre alors à `http://<adresse du Mac>:8445/` (sur ce Mac : `http://192.168.1.12:8445/`, adresse donnée par la box). Le sélecteur « Gulliver | Pseudalis » mène à l'accès réseau de Gulliver (port 8444) quand celui-ci est ouvert.
+Par l'accès réseau de Gulliver (port 8444, onglet Service de Gulliver) : `http://<adresse du Mac>:8444/pseudalis/`, réservé à la session de l'administrateur. Par Internet (passerelle de Cloudflare), Pseudalis est refusé. Les réglages `port`, `lan`, `lan_port` et `proxy` de Pseudalis, gardés dans `settings.json`, n'ont plus d'effet depuis la 4.0.0.
 
 ## L'application
 
@@ -56,7 +57,7 @@ Le service surveille un dossier de ses données, `drive` : un fichier déposé y
 
 ## L'interface
 
-Les routes principales, décrites en détail par `web/openapi.json` et la page de l'interface :
+Les routes principales, sous `/pseudalis` dans Gulliver (`/pseudalis/v1/…`), décrites en détail par `web/openapi.json` et la page de l'interface :
 
 | Route | Rôle |
 |---|---|
@@ -66,27 +67,20 @@ Les routes principales, décrites en détail par `web/openapi.json` et la page d
 | `GET /v1/lookup` | Si un fichier est un fichier protégé connu de cette installation |
 | `GET /v1/records`, `GET /v1/records/{id}/original`, `DELETE /v1/records/{id}` | Les originaux conservés |
 | `GET`/`PUT /v1/settings`, `GET`/`PUT /v1/terms`, `GET`/`PUT /v1/columns` | Réglages, termes imposés et colonnes imposées |
-| `GET /v1/info`, `/v1/health`, `/v1/speed`, `/v1/drive`, `/v1/albireo`, `/v1/logs`, `/v1/events` | État, débit, lecteur, Gulliver, journaux, événements |
+| `GET /v1/info`, `/v1/health`, `/v1/speed`, `/v1/drive`, `/v1/gulliver`, `/v1/logs`, `/v1/events` | État, débit, lecteur, Gulliver, journaux, événements |
 
 Exemple :
 
 ```sh
-curl --cacert build/pseudalis-home/certificates/pseudalis-authority.crt \
-  https://localhost:18444/v1/text/anonymize \
+curl -k https://localhost:18443/pseudalis/v1/text/anonymize \
   -H "Content-Type: application/json" -d '{"text": "Jean Dupont habite 12 rue des Lilas à Rennes."}'
 ```
 
 ## Avec Gulliver
 
-**Pseudalis dans Gulliver (3.9.0, Gulliver 7.37.0).** Gulliver lancé avec `PSEUDALIS_HOME` ouvre ce dossier dans son propre service : la page est à `/pseudalis/` de l'adresse de Gulliver, l'interface sous `/pseudalis/v1/…`, et le moteur est `lib/libpseudalis-engine.dylib` à côté du programme de Gulliver (copié de `build/macos-pseudalis/bin/lib` par la construction de Gulliver : construire Pseudalis d'abord). Les images y sont décrites par le moteur de Gulliver lui-même. Le sélecteur « Gulliver | Pseudalis » passe d'une page à l'autre dans le même onglet, et la page de Pseudalis envoie la séance de Gulliver (`js/session.js`, 3.10.0) ; le relais de Gulliver protège ses textes par appel direct. Un seul programme à la fois tient le dossier : tant que le service séparé tourne, Gulliver démarre sans anonymisation (journal : « anonymisation: not open »). Le test complet se rejoue sur Gulliver :
+**Pseudalis dans Gulliver (3.9.0 à 4.0.0, Gulliver 7.37.0 et suivantes).** Gulliver lancé avec `PSEUDALIS_HOME` ouvre ce dossier dans son propre service : la page est à `/pseudalis/` de l'adresse de Gulliver, l'interface sous `/pseudalis/v1/…`, et le moteur est `lib/libpseudalis-engine.dylib` à côté du programme de Gulliver (copié de `build/macos-pseudalis/bin/lib` par la construction de Gulliver : construire Pseudalis d'abord). Les images y sont décrites par le moteur de Gulliver lui-même. Le sélecteur « Gulliver | Pseudalis » passe d'une page à l'autre dans le même onglet, et la page de Pseudalis envoie la séance de Gulliver (`js/session.js`, 3.10.0) ; le relais de Gulliver protège ses textes par appel direct. Un seul programme à la fois tient le dossier (verrou). Plan et suite de la fusion : `docs/pseudalis/fusion-plan.md`.
 
-```sh
-PSEUDALIS_TEST_PORT=18474 PSEUDALIS_TEST_GULLIVER=$PWD/build/macos-gulliver bash dlib/dlib/external/pseudalis/tools/test_macos.sh
-```
-
-Le service séparé, décrit ci-dessous, reste jusqu'à la fin de la fusion (`docs/pseudalis/fusion-plan.md`).
-
-Quand Gulliver tourne et que l'un de ses modèles lit les images, Pseudalis lui envoie chaque image d'un document et en écrit une description factuelle, qui ne nomme personne (réglage « description des images », `gulliver`). Il trouve Gulliver par `GULLIVER_HOME`, le port de son `settings.json` et son autorité locale (`GET /v1/gulliver` dit ce qu'il a trouvé). Gulliver trouve Pseudalis de la même façon par `PSEUDALIS_HOME` (`GET /gulliver/v1/pseudalis`), pour son sélecteur.
+Quand l'un des modèles de Gulliver lit les images, chaque image d'un document reçoit une description factuelle, qui ne nomme personne (réglage « description des images », `gulliver`) ; `GET /pseudalis/v1/gulliver` dit quel modèle la donne.
 
 ## Le dossier de données
 
@@ -97,7 +91,7 @@ Quand Gulliver tourne et que l'un de ses modèles lit les images, Pseudalis lui 
 | `vault/` | Les originaux conservés, leurs images et leurs descriptions, en clair depuis la 2.2.0 |
 | `db/` | La base des enregistrements, des termes et de l'historique |
 | `drive/`, `refused/` | Le lecteur et ses fichiers refusés |
-| `certificates/` | L'autorité locale et le certificat du serveur |
+| `certificates/` | L'autorité locale et le certificat de l'ancien service séparé (avant 4.0.0) ; plus lus |
 | `logs/` | Le journal du service |
 | `service.lock` | Le verrou du programme qui tient le dossier (3.8.0) : un second service sur le même dossier est refusé, « the data folder … is already open in another program » |
 
@@ -110,16 +104,15 @@ build/macos-pseudalis/bin/test_engine            # le moteur
 build/macos-pseudalis/bin/test_host <dossier>    # le service et ses fichiers
 build/macos-pseudalis/bin/test_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
 build/macos-pseudalis/bin/test_unicode          # outils de texte, comparés à dlib/privacy
-PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 37 étapes
+PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 38 étapes, par Gulliver
 ```
 
-`test_macos.sh` lance un service d'essai isolé ; il prend le port 18444 par défaut, celui du vrai service : quand celui-ci tourne, `PSEUDALIS_TEST_PORT` en donne un autre. Résultat attendu : **37 étapes sur 37**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-pseudalis/tools/essai` (C++ depuis 3.4.0, sans Python).
+`test_macos.sh` construit Pseudalis puis Gulliver (`PSEUDALIS_TEST_GULLIVER` désigne une autre construction de Gulliver), et lance un service d'essai isolé de Gulliver avec un dossier de Pseudalis à lui, au port 18444 par défaut (`PSEUDALIS_TEST_PORT` en donne un autre). Résultat attendu : **38 étapes sur 38**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-pseudalis/tools/essai` (C++ depuis 3.4.0, sans Python).
 
 ## Sécurité
 
 - **Plus de chiffrement en sortie** (2.2.0, décision de l'humain du 2026-11-15) : le coffre garde les originaux en clair (les blobs chiffrés d'une version antérieure sont réécrits en clair au démarrage), et l'export de la clé est la clé en clair. Tout programme du Mac qui lit le dossier de données lit les originaux ; quiconque lit un export de la clé peut restaurer les copies protégées. Un export protégé d'une version antérieure s'importe encore, avec sa phrase secrète, par l'interface. Depuis la 3.0.0, plus rien n'est chiffré en sortie : les copies portent des pseudonymes faits sous une clé jetable par document, effacée aussitôt ; la clé de `keys/` ne sert plus qu'à relire les copies et les blobs d'une version antérieure et aux identifiants des images. Plus d'export ni d'import de la clé.
 - **Clé de séance du relais de Gulliver** (3.1.0) : un texte envoyé avec `"session": true` est protégé sous une clé tirée au démarrage du moteur, gardée en mémoire seulement, et la réponse donne la valeur de chaque pseudonyme. Ces pseudonymes-là reviennent donc, le temps que le service tourne : c'est ce qui permet au relais de remettre les vrais noms dans la réponse d'un moteur extérieur. La route ne rend que les valeurs du texte qu'on lui envoie : elle n'ouvre aucun pseudonyme d'un document.
-- Sans jeton d'administration, tout programme du Mac qui joint `https://localhost` au port du service peut lire les originaux conservés, exporter la clé avec une phrase de passe de son choix, et changer les réglages. C'est le choix de l'humain (2026-11-15), le même que pour Gulliver ; il convient à un Mac à un seul utilisateur.
-- Restent les gardes de toutes les routes : l'en-tête Host doit nommer le serveur local, et une requête venue d'une page doit venir de ce serveur. Aucun site web ne peut donc piloter le service par le navigateur.
-- Sans l'accès réseau, le service n'écoute que sur `127.0.0.1` : les autres appareils ne le joignent pas.
+- **Dans Gulliver** (4.0.0) : les routes de Pseudalis suivent la règle des réglages de Gulliver. Tout programme du Mac qui joint le service de Gulliver peut lire les originaux conservés et changer les réglages, sans séance (choix de l'humain, 2026-11-15, le même que pour Gulliver ; il convient à un Mac à un seul utilisateur). Depuis le réseau de la maison, seule la session de l'administrateur de Gulliver y a droit. Par Internet, la passerelle de Cloudflare et le service refusent Pseudalis, page comprise.
+- Le coffre garde les originaux de tous les documents, sans séparation par profil de Gulliver : c'est pourquoi l'anonymisation reste réservée à l'administrateur hors du Mac.
 - Avec l'accès réseau (2.1.0), **tout appareil du Wi-Fi** peut s'en servir sans mot de passe : protéger, restaurer, lire les originaux conservés, exporter la clé, changer les réglages, et le trafic passe en clair (http). C'est le choix de l'humain (2026-11-15), comme pour Gulliver ; à ne pas activer sur un Wi-Fi partagé ou public. Le serveur du réseau n'accepte que les requêtes qui nomment le Mac par une adresse IPv4 ou un nom en `.local` (421 sinon) et refuse une requête venue d'une autre origine (403), pour qu'un site web ne puisse pas le piloter par le navigateur (rebinding DNS compris).

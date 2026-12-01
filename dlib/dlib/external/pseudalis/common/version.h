@@ -5,10 +5,10 @@
 
 // Version des programmes et des moteurs Pseudalis, comparée par le flux de mises à jour et par
 // l'installateur lors d'une installation par-dessus une autre.
-#define PSEUDALIS_VERSION_MAJOR 3
-#define PSEUDALIS_VERSION_MINOR 10
+#define PSEUDALIS_VERSION_MAJOR 4
+#define PSEUDALIS_VERSION_MINOR 0
 #define PSEUDALIS_VERSION_PATCH 0
-#define PSEUDALIS_VERSION "3.10.0"
+#define PSEUDALIS_VERSION "4.0.0"
 
 #define PSEUDALIS_PRODUCT_NAME "Pseudalis"
 /*

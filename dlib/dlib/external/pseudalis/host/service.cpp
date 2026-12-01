@@ -209,8 +209,8 @@ namespace pseudalis
             return false;
         }
         /*
-            Un seul programme à la fois sur un dossier de données (Pseudalis 3.8.0) : le service séparé et
-            Gulliver traiteraient sinon ensemble les mêmes dossiers surveillés.  Le verrou part avec le
+            Un seul programme à la fois sur un dossier de données (Pseudalis 3.8.0) : deux services de Gulliver
+            traiteraient sinon ensemble les mêmes dossiers surveillés.  Le verrou part avec le
             descripteur, à la fermeture ou à la fin du processus.
         */
         lock_fd_ = ::open(join_path(data_dir_, "service.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
