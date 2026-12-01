@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.44.0 : l'épreuve et l'outil des débordements en Swift
+
+- **Quoi** : `bench/epreuve_core.mm` remplacé par `bench/epreuve_core.swift` (strip de Python, réponse finale, texte simplifié, nombres, motifs ancrés, mots entiers ; fonctions C `gulliver_epreuve_*`) et `bench/epreuve_core.cpp` (questions, blocs, note) ; module C `GulliverICU` ajouté à `host/swift_c/module.modulemap` (`icu.h` : `u_isUWhiteSpace`, `u_charDigitValue`, `u_charType` d'icucore, les mêmes tables qu'avant) ; `tools/debordements.mm` remplacé par `tools/debordements.swift` (programme `@main`, `XMLDocument`, noms comparés octet pour octet, tri stable).
+- **Fichiers** : `dlib/dlib/external/gulliver/{CMakeLists.txt,bench/{epreuve_core.swift,epreuve_core.cpp},tools/debordements.swift,host/swift_c/{module.modulemap,icu.h},common/version.h,web/{changelog.md,openapi.json}}`, `bench/epreuve_core.mm` et `tools/debordements.mm` retirés ; `logs/reprise.md`.
+- **Pourquoi** : tout l'Objective-C en Swift (demande de l'humain, 2026-12-01).
+- **Étapes** : juge du bloc-notes de l'épreuve (4 169 réponses : celles des 112 épreuves de `build/bench` et 29 textes piégés — chiffres arabes, espaces fines, formules, emoji, accents décomposés, pleine chasse —, réponse finale, texte simplifié, note sur les 40 questions, blocs) : sorties identiques octet pour octet à l'ancienne version (304 184 octets) ; `test_bench_epreuve` vert ; `debordements` sur l'export réel du 22 novembre (`attention_flat_128`, 108 encodeurs, 160 octets), un export vide et un fichier absent : sorties et codes de sortie identiques ; construction sans avertissement ; test complet de Gulliver : 0 échec.
+
 ## 2026-12-01 — Gulliver 7.43.0 : les ponts TLS en Swift
 
 - **Quoi** : `host/tls_gate.mm` et `host/tls_client.mm` remplacés par `host/tls_gate.swift` (écouteur `NWListener`, identité, 128 connexions au plus, poignée de main bornée à 10 s, relais vers la prise Unix), `host/tls_client.swift` (lecture de l'en-tête et ligne Host remise, `NWConnection` avec vérification par `SecTrust`, autorités épinglées, mandataire par `ProxyConfiguration`, cause des échecs), `host/tls_relay.swift` (écriture complète, tampon de lecture) ; C++ : `host/tls_gate.cpp` (classe de `tls_gate.h`, dossiers privés des prises), `host/tls_client.cpp` (prise d'écoute, autorités PEM en DER, registre, `tls_error`). Huit programmes lient désormais le Swift (`gulliver_uses_swift`).

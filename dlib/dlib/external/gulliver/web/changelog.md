@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.44.0 — 1er décembre 2026
+
+### Plateforme
+
+- **L'épreuve des 40 questions et l'outil des débordements du GPU en Swift.** Le texte de l'épreuve (réponse finale, nombres, motifs, mots entiers, texte sans accents ni casse) passe de `bench/epreuve_core.mm` à `bench/epreuve_core.swift`. Les catégories Unicode sont toujours lues dans l'ICU de macOS, par le module `GulliverICU` (`host/swift_c/`). Les questions, les blocs et la note restent en C++ (`bench/epreuve_core.cpp`). Sur 4 169 réponses relevées dans les épreuves passées, plus des textes piégés, chacune notée sur les 40 questions, les résultats sont identiques à la version Objective-C++.
+- `debordements`, qui lit les exports d'Instruments, est un programme Swift (`tools/debordements.swift`). Ses sorties sont identiques à l'ancien sur l'export réel du 22 novembre, sur un export vide et sur un fichier absent.
+
+---
+
 ## 7.43.0 — 1er décembre 2026
 
 ### Plateforme

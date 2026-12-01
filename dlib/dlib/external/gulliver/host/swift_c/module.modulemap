@@ -7,3 +7,10 @@ module GulliverPrivateIOKit {
     link framework "IOKit"
     export *
 }
+
+// Les catégories Unicode d'ICU, celui de macOS (icucore), telles que l'Objective-C++ les lisait (7.44.0).
+module GulliverICU {
+    header "icu.h"
+    link "icucore"
+    export *
+}

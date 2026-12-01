@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 7.43.0 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 7.44.0 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -160,7 +160,8 @@ if (GULLIVER_PROGRAMS)
    # (@_cdecl, host/swift_bridge.h).  Les programmes qui la prennent sont liés par le C++, avec le Swift de macOS
    # (/usr/lib/swift), que ses objets nomment eux-mêmes : rien n'est embarqué, et le lien reste sans avertissement.
    add_library(gulliver_swift STATIC host/js_text.swift host/titles.swift host/memory.swift host/doc_extract_pdf.swift
-      host/thermal.swift host/tls_relay.swift host/tls_gate.swift host/tls_client.swift)
+      host/thermal.swift host/tls_relay.swift host/tls_gate.swift host/tls_client.swift
+      bench/epreuve_core.swift)
    set_target_properties(gulliver_swift PROPERTIES Swift_MODULE_NAME GulliverSwift)
    # Les interfaces C qu'aucun en-tête public ne déclare (host/swift_c/module.modulemap).
    target_compile_options(gulliver_swift PRIVATE -I ${CMAKE_CURRENT_SOURCE_DIR}/host/swift_c)
@@ -316,13 +317,14 @@ if (GULLIVER_PROGRAMS)
    target_link_libraries(retrait_modeles PRIVATE gulliver_common gulliver_httplib)
    target_compile_options(retrait_modeles PRIVATE ${GULLIVER_WARNINGS})
    # L'épreuve des 40 questions (7.21.0, à la place de tools/epreuve_modeles.py) : ses expressions passent par
-   # NSRegularExpression (ICU), pour lire les accents et les majuscules comme l'outil Python.
-   add_library(gulliver-epreuve OBJECT bench/epreuve_core.mm)
-   set_source_files_properties(bench/epreuve_core.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+   # NSRegularExpression (ICU), pour lire les accents et les majuscules comme l'outil Python ; en Swift depuis 7.44.0
+   # (bench/epreuve_core.swift, dans gulliver_swift).
+   add_library(gulliver-epreuve OBJECT bench/epreuve_core.cpp)
    target_compile_options(gulliver-epreuve PRIVATE ${GULLIVER_WARNINGS})
    add_executable(epreuve bench/epreuve_main.cpp $<TARGET_OBJECTS:gulliver-epreuve> $<TARGET_OBJECTS:gulliver-bench>)
    target_compile_definitions(epreuve PRIVATE GULLIVER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-   target_link_libraries(epreuve PRIVATE gulliver_common icucore "-framework Foundation")
+   target_link_libraries(epreuve PRIVATE gulliver_common)
+   gulliver_uses_swift(epreuve)
    target_compile_options(epreuve PRIVATE ${GULLIVER_WARNINGS})
 
    # Les outils des agents du Mac et du test de la page, qui parlent au service ou à son facteur (7.20.0, à la
@@ -365,10 +367,9 @@ if (GULLIVER_PROGRAMS)
    gulliver_output_dir(comment_check ${CMAKE_BINARY_DIR}/tools)
    add_executable(tableaux tools/tableaux.cpp)
    target_compile_options(tableaux PRIVATE ${GULLIVER_WARNINGS})
-   add_executable(debordements tools/debordements.mm)
-   set_source_files_properties(tools/debordements.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-   target_link_libraries(debordements PRIVATE "-framework Foundation")
-   target_compile_options(debordements PRIVATE ${GULLIVER_WARNINGS})
+   # En Swift depuis 7.44.0 : un programme à lui seul (@main, d'où -parse-as-library).
+   add_executable(debordements tools/debordements.swift)
+   target_compile_options(debordements PRIVATE -parse-as-library -warnings-as-errors)
    # La veille des modèles du lundi à 1 h (7.23.0, à la place de tools/modeles_semaine.py).
    add_executable(modeles_semaine tools/modeles_semaine.cpp host/mailer.cpp host/certificates.cpp host/crypto.cpp
       host/tls_client.cpp host/tls_gate.cpp)
@@ -473,7 +474,8 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
       gulliver_output_dir(${t} ${CMAKE_BINARY_DIR}/tests)
    endforeach()
    add_executable(test_bench_epreuve tests/test_bench_epreuve.cpp $<TARGET_OBJECTS:gulliver-epreuve>)
-   target_link_libraries(test_bench_epreuve PRIVATE gulliver_common icucore "-framework Foundation")
+   target_link_libraries(test_bench_epreuve PRIVATE gulliver_common)
+   gulliver_uses_swift(test_bench_epreuve)
    target_compile_options(test_bench_epreuve PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_bench_epreuve ${CMAKE_BINARY_DIR}/tests)
 endif()
