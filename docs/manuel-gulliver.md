@@ -2,7 +2,7 @@
 
 *Un assistant de discussion qui tourne sur le Mac lui-même : les modèles, les documents et les conversations restent à la maison.*
 
-Version décrite : **Gulliver 7.33.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
+Version décrite : **Gulliver 7.34.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
 
 ---
 
@@ -69,8 +69,8 @@ Avant d'arrêter, vérifier qu'aucune réponse n'est en train de s'écrire : un 
 ### La connexion
 
 1. Taper son **adresse mail** et son **mot de passe**.
-2. Un **code à 8 chiffres** part par mail ; le taper dans la boîte suivante. Il vaut 10 minutes et 5 essais.
-3. La session dure 30 jours sur cet appareil ; « Se déconnecter » (onglet Profils) la ferme.
+2. **À la maison** (Mac ou Wi-Fi), un **code à 8 chiffres** part par mail ; le taper dans la boîte suivante. Il vaut 10 minutes et 5 essais. **Par Internet** (`gulliver.tortuetech.com`), Cloudflare a déjà demandé son propre code à usage unique avant d'ouvrir la page : Gulliver ne demande alors que le mot de passe.
+3. À la maison, l'appareil reste reconnu : sa session dure un an sans servir, et on ne retape rien. Par Internet, elle dure 30 jours sans servir. « Se déconnecter » (onglet Profils) la ferme.
 
 Un bouton en forme d'œil, au bout de chaque champ de mot de passe, montre ou cache ce qu'on tape.
 

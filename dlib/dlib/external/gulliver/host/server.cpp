@@ -257,12 +257,20 @@ namespace gulliver
             return req.get_header_value("X-Gulliver-Remote") == "1";
         }
 
+        /*
+            Les appareils de la maison restent reconnus (demande de l'humain, 2026-12-01 : « un appareil connu est
+            reconnu une fois pour toutes ») : leur session dure un an sans servir, celles ouvertes par la passerelle
+            de Cloudflare 30 jours.  Les jetons ne passent pas d'une adresse à l'autre (chaque page garde le sien).
+        */
+        constexpr int64_t home_session_idle = 365LL * 24 * 3600;
+
         // Le profil de la session de la requête, ou false sans session valable.
         bool session_of(service& svc, const httplib::Request& req, profile& out)
         {
             const std::string token = req.get_header_value("X-Gulliver-Session");
             if (token.size() != 64) return false;
-            const std::string id = svc.db().session_profile(session_key(token), now_unix(), session_idle);
+            const std::string id = svc.db().session_profile(session_key(token), now_unix(),
+                is_remote(req) ? session_idle : home_session_idle);
             return !id.empty() && svc.db().find_profile(id, out);
         }
 
@@ -408,6 +416,23 @@ namespace gulliver
             const host_settings st = svc.settings().get();
             if (!st.lan || req.local_port != st.lan_port) return false;
             return req.remote_addr != "127.0.0.1" && req.remote_addr != "::1" && req.remote_addr != "::ffff:127.0.0.1";
+        }
+
+        /*
+            Une requête venue par la passerelle de Cloudflare : marquée par elle (X-Gulliver-Remote), et arrivée par
+            le tunnel sur le port du Mac lui-même, jamais sur celui du réseau de la maison, où un appareil du Wi-Fi
+            pourrait imiter l'en-tête.  Cloudflare Access a déjà demandé son code à usage unique (décision de
+            l'humain, 2026-12-01) : Gulliver ne demande alors que le mot de passe.
+        */
+        bool through_cloudflare(service& svc, const httplib::Request& req)
+        {
+            if (!is_remote(req)) return false;
+            const host_settings st = svc.settings().get();
+            if (st.lan && req.local_port == st.lan_port) return false;
+            // Le port principal passe par le portier TLS (host/tls_gate.mm), qui n'écoute que sur 127.0.0.1 et
+            // transmet par une prise locale : l'adresse y est vide.
+            return req.remote_addr.empty() || req.remote_addr == "127.0.0.1" || req.remote_addr == "::1"
+                || req.remote_addr == "::ffff:127.0.0.1";
         }
 
         bool require_manager(service& svc, const httplib::Request& req, httplib::Response& res)
@@ -3546,8 +3571,9 @@ namespace gulliver
         });
         /*
             La connexion, premier temps : {email, password}.  Un bon mot de passe envoie un code à 8
-            chiffres à l'adresse du profil et rend {challenge} ; le second temps est /login/code.  Une
-            adresse inconnue et un mauvais mot de passe donnent la même réponse.
+            chiffres à l'adresse du profil et rend {challenge} ; le second temps est /login/code.  Par la
+            passerelle de Cloudflare, qui a déjà demandé son propre code, il rend tout de suite {token,
+            profile}.  Une adresse inconnue et un mauvais mot de passe donnent la même réponse.
         */
         srv.Post("/gulliver/v1/login", [s](const httplib::Request& req, httplib::Response& res) {
             json body;
@@ -3585,6 +3611,13 @@ namespace gulliver
                 return;
             }
             throttle.succeeded(key);
+            // Par Cloudflare, son code à usage unique tient lieu du code par mail : la session s'ouvre tout de suite.
+            if (through_cloudflare(*s, req))
+            {
+                log_info("accounts: " + p.id + " logged in through Cloudflare (its one-time code, then the password)");
+                send_json(res, 200, open_session(*s, p));
+                return;
+            }
             if (!mail_ready(*s))
             {
                 send_error(res, 503, "invalid_request_error", "no sending address is set (mail_from)", "mail_unconfigured");

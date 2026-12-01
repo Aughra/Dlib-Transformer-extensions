@@ -346,6 +346,12 @@ namespace
         r = call("POST", "/gulliver/v1/login/code", obj({{"challenge", challenge}, {"code", the_code}}));
         check(r.status == 401 && code(r) == "code_expired", "un code ne sert qu'une fois");
         before = smtp.count(ADMIN);
+        r = call("POST", "/gulliver/v1/login", obj({{"email", ADMIN}, {"password", "Mot-de-passe-1-essai"}}), "",
+            {{"X-Gulliver-Remote", "1"}});
+        check(r.status == 200 && r.body["token"].as_string().size() == 64 && !r.body.contains("challenge")
+            && smtp.count(ADMIN) == before,
+            "par la passerelle de Cloudflare (son code déjà demandé), le mot de passe seul ouvre la session, sans mail");
+        before = smtp.count(ADMIN);
         r = call("POST", "/gulliver/v1/login", obj({{"email", ADMIN}, {"password", "Mot-de-passe-1-essai"}}));
         challenge = r.body["challenge"].as_string();
         the_code = smtp.code_for(ADMIN, before);
@@ -484,6 +490,10 @@ namespace
             check(r.status == 200, "les réglages restent lisibles par chacun");
             r = call("GET", "/gulliver/v1/logs", nullptr, "", {}, "http://127.0.0.1:" + std::to_string(lan_port));
             check(r.status == 200, "par la porte du réseau appelée depuis le Mac lui-même, pas de session demandée");
+            r = call("POST", "/gulliver/v1/login", obj({{"email", ADMIN}, {"password", "Mot-de-passe-1-essai"}}), "",
+                {{"X-Gulliver-Remote", "1"}}, lan);
+            check(r.status == 200 && r.body["challenge"].as_string().size() == 64 && !r.body.contains("token"),
+                "un appareil du Wi-Fi qui imite la passerelle reçoit quand même le code par mail");
         }
 
         const std::string lui2 = login(smtp, LUI, "Mot-de-passe-3-essai").body["token"].as_string();

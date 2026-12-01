@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.34.0 : par Internet, mot de passe après le code de Cloudflare ; à la maison, appareil reconnu
+
+- **Quoi** : `/gulliver/v1/login` ouvre la session tout de suite (`{token, profile}`) quand la requête vient de la passerelle de Cloudflare (`X-Gulliver-Remote`) et arrive par le port du Mac lui-même (portier TLS sur 127.0.0.1, adresse vide), jamais par celui du réseau de la maison ; ailleurs, le code par mail reste. Les sessions utilisées hors de la passerelle durent un an sans servir (30 jours par la passerelle). La page accepte une session rendue dès le premier temps.
+- **Fichiers** : `host/server.cpp` (`through_cloudflare`, `home_session_idle`), `web/js/profile.js`, `tests/test_comptes.cpp` (2 contrôles), `web/openapi.json`, `web/changelog.md`, `common/version.h`, `CMakeLists.txt`, `docs/manuel-gulliver.md`, `docs/securite-anssi-pa-119.md`, `docs/differences-mac-windows.md`.
+- **Pourquoi** : décisions de l'humain du 2026-12-01 : « on va continuer à faire passer Gulliver par un mot de passe et OTP géré par Cloudflare » ; sur le Wi-Fi de la maison, « un appareil connu est reconnu une fois pour toutes ». Un en-tête imité depuis le Wi-Fi ne fait pas sauter le code (contrôle dédié). Le port principal passe par le portier TLS, où httplib ne voit ni adresse ni port : trouvé par une trace, d'où l'adresse vide acceptée (le portier n'écoute que sur 127.0.0.1, `host/service.cpp`).
+- **Étapes** : `test_comptes` vert, `test_openapi` vert, passerelle 6/6, banc de la page 161 contrôles, 0 échec.
+
+
 ## 2026-12-01 — Service redémarré en 7.33.0 ; le TOTP confié à Cloudflare
 
 - **Quoi** : vrai service redémarré à la demande de l'humain (aucune réponse en cours, `/speed` : 0 active, 0 en attente), de 7.31.0 à 7.33.0, à 5 h 24 ; modèles actifs rechargés, accès réseau ouvert (200 sur le port 8444). Décision de l'humain : le second facteur à code d'appli (TOTP) sera porté par Cloudflare Access ; le TOTP dans Gulliver (8.0.0, prévu le 2026-11-24) est abandonné.

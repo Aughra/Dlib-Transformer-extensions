@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.34.0 — 1er décembre 2026
+
+### Sécurité
+
+- **Par Internet, le code à usage unique vient de Cloudflare.** Une connexion arrivée par la passerelle de Cloudflare (en-tête `X-Gulliver-Remote`, par le port du Mac lui-même) ne demande plus que le mot de passe : Cloudflare Access a déjà demandé son code avant d'ouvrir la page. Le même en-tête envoyé par un appareil du Wi-Fi, sur le port du réseau de la maison, est ignoré : le code par mail reste demandé (`test_comptes`, deux contrôles neufs).
+- **À la maison, un appareil reste reconnu.** Une session utilisée depuis le Mac ou le réseau de la maison dure un an sans servir (30 jours par Internet) : on ne se connecte qu'une fois par appareil.
+
+---
+
 ## 7.33.0 — 30 novembre 2026
 
 ### Modèles

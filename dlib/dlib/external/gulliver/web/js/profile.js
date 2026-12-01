@@ -395,9 +395,9 @@ export function setupDialog(dialog, h, list) {
 export function loginDialog(dialog, h) {
   return dialog((box, close) => {
     box.append(h('h2', null, 'Se connecter'));
-    box.append(h('p', { class: 'help' }, 'Tapez votre adresse mail et votre mot de passe : un code à 8 chiffres part ' +
-      'ensuite vers votre adresse. Première connexion, ou mot de passe oublié : le bouton du bas vous envoie un lien ' +
-      'pour le choisir.'));
+    box.append(h('p', { class: 'help' }, 'Tapez votre adresse mail et votre mot de passe. À la maison, un code à 8 ' +
+      'chiffres part ensuite vers votre adresse, une seule fois par appareil ; par Internet, Cloudflare vous a déjà ' +
+      'demandé le sien. Première connexion, ou mot de passe oublié : le bouton du bas vous envoie un lien pour le choisir.'));
     const email = emailInput(h, readStore(EMAIL));
     const pass = passwordInput(h, 'Mot de passe', 'current-password');
     const error = errorLine(h);
@@ -406,7 +406,8 @@ export function loginDialog(dialog, h) {
       try {
         const r = await call('POST', '/gulliver/v1/login', { email: email.value.trim(), password: pass.value });
         writeStore(EMAIL, email.value.trim());
-        close({ challenge: r.challenge, email: email.value.trim() });
+        // Par Cloudflare, qui a déjà demandé son code, la session s'ouvre sans code par mail (2026-12-01).
+        close(r.token ? r : { challenge: r.challenge, email: email.value.trim() });
       } catch (e) {
         // Un mauvais mot de passe ne montre rien et laisse la boîte telle quelle (demande de l'humain, 2026-11-26) :
         // le service répond de même à un essai trop tôt ou à un profil bloqué.  Les autres erreurs s'affichent.
