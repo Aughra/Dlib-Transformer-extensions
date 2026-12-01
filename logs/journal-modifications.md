@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Service redémarré en 7.33.0 ; le TOTP confié à Cloudflare
+
+- **Quoi** : vrai service redémarré à la demande de l'humain (aucune réponse en cours, `/speed` : 0 active, 0 en attente), de 7.31.0 à 7.33.0, à 5 h 24 ; modèles actifs rechargés, accès réseau ouvert (200 sur le port 8444). Décision de l'humain : le second facteur à code d'appli (TOTP) sera porté par Cloudflare Access ; le TOTP dans Gulliver (8.0.0, prévu le 2026-11-24) est abandonné.
+- **Fichiers** : `logs/reprise.md` (décision), `docs/securite-anssi-pa-119.md` (R21).
+- **Pourquoi** : charger les Qwen 3.5 aux matrices collées (7.33.0) dans le service de l'humain ; ne pas refaire dans le service ce que Cloudflare fait devant.
+- **Étapes** : `kill -TERM`, relance avec `GULLIVER_HOME` et `PSEUDALIS_HOME`, version et modèles vérifiés.
+
+
 ## 2026-11-30 — Gulliver 7.33.0 : les fichiers Qwen 3.5 récents de llama.cpp, aux matrices collées, sont lus
 
 - **Quoi** : à la mesure du 30 novembre, quatre nouveaux modèles (AminiTech Soma-1X-lite, GameDojo-4B, OCC-4B, Qwen3.5-4B-CalibForge, tous `qwen35` quantifiés par bartowski) s'arrêtaient au chargement : `missing tensor blk.0.attn_qkv.weight`, d'où « — » et 0/100. Les versions récentes de llama.cpp collent deux matrices des couches DeltaNet : `attn_qkv_gate` (les lignes de `attn_qkv` puis de `attn_gate`) et `ssm_beta_alpha` (celles de `ssm_beta` puis de `ssm_alpha`), d'après `src/models/qwen35.cpp` de llama.cpp. Le moteur les découpe en tranches de lignes (`row_slice`, sans recopie), processeur et GPU.
