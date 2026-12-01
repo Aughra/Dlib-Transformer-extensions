@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.41.0 — 1er décembre 2026
+
+### Plateforme
+
+- **La lecture des PDF en Swift.** Le texte des pages vient de PDFKit par `host/doc_extract_pdf.swift`, au lieu de `host/doc_extract_pdf.mm`. Le document assemblé (titres des pages, pages d'images, erreurs) reste en C++ (`host/doc_extract_pdf.cpp`). Sur 84 PDF réels du Mac (48 lus, 36 refusés comme pages d'images), le texte est identique octet pour octet à celui de la version Objective-C++ (7,4 Mo).
+
+---
+
 ## 7.40.0 — 1er décembre 2026
 
 ### Plateforme

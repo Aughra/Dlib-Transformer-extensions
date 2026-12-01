@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.41.0 : la lecture des PDF en Swift
+
+- **Quoi** : `host/doc_extract_pdf.mm` remplacé par `host/doc_extract_pdf.swift` (PDFKit : ouverture, refus des PDF protégés, texte de chaque page par `attributedString`, NFKC, `UTF8String`, fonction C `gulliver_pdf_pages`) et `host/doc_extract_pdf.cpp` (mutex, titres « ## Page N », compte des lettres, erreurs `pdf-invalid`, `pdf-password`, `pdf-images`).
+- **Fichiers** : `dlib/dlib/external/gulliver/{CMakeLists.txt,host/{doc_extract_pdf.swift,doc_extract_pdf.cpp},common/version.h,web/{changelog.md,openapi.json}}`, `host/doc_extract_pdf.mm` retiré ; `docs/memo-portage-macos-arm64.md`, `logs/reprise.md`.
+- **Pourquoi** : tout l'Objective-C en Swift (demande de l'humain, 2026-12-01).
+- **Étapes** : juge du bloc-notes (`extract_pdf_text` sur 84 PDF réels du Mac : documentation de `/Library`, applications, captures du banc) construit sur l'ancienne version puis sur la nouvelle : sorties identiques octet pour octet (7 481 908 octets, 48 lus, 36 « pdf-images ») ; construction sans avertissement ; test complet de Gulliver : 0 échec.
+
 ## 2026-12-01 — Gulliver 7.40.0 : la mémoire en Swift
 
 - **Quoi** : `host/memory.mm` remplacé par `host/memory.swift` (règles de texte, fonctions C `gulliver_memory_sentence`, `gulliver_memory_sentences`, `gulliver_list_memory`, `gulliver_word_count`, `gulliver_same_fact`, `gulliver_grounded_facts`, `gulliver_translated_sentences`) et `host/memory.cpp` (interface de `memory.h`, paragraphe, lecture des questions par `keep_start` et `js_length`, consignes) ; listes rendues par Swift en « longueur sur 8 octets puis octets » (`JS.giveList`, `swift_bridge::take_list`) ; les mots se comparent octet pour octet (pas à l'équivalence canonique des `String` de Swift). `host/js_text.h` retiré.
