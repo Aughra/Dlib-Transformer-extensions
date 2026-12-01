@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.35.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Le titre des discussions est écrit par le service.** La page envoie la première question à `POST /gulliver/v1/title` ; le service demande le titre au modèle de fond, avec la même consigne et les mêmes exemples, le nettoie (guillemets, marques, ponctuation finale, 70 caractères au plus) et le redemande une fois quand il répète la question (`host/titles.mm`). Comparé aux fonctions de la page sur 3 890 cas (nettoyage, vérification, coupe des textes, demande au modèle) : aucune différence. Premier pas du morceau 8 de l'inventaire du JavaScript ; la mémoire et les résumés suivent.
+
+---
+
 ## 7.34.0 — 1er décembre 2026
 
 ### Sécurité

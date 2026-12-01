@@ -9,7 +9,7 @@ const ALLOWED = [
   // Le calcul.
   [['POST'], /^\/v1\/(chat\/completions|completions|embeddings)$/, 'calcul'],
   [['GET'], /^\/v1\/models$/, 'lecture'],
-  [['POST'], /^\/gulliver\/v1\/(count|extract|extract\/pages|highlight|markdown|texts\/search)$/, 'calcul'],
+  [['POST'], /^\/gulliver\/v1\/(count|extract|extract\/pages|highlight|markdown|texts\/search|title)$/, 'calcul'],
   [['POST'], /^\/gulliver\/v1\/web\/(fetch|search|guard)$/, 'calcul'],
 
   // Les données de la discussion, rangées par le Mac.

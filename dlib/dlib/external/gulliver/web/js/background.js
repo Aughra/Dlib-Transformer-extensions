@@ -13,9 +13,8 @@ import { deleted, persist } from './conversations.js';
 import { markOutside } from './files.js';
 import { compactions, currentVersion, keptTokens, nextStart, settleCompaction } from './generation.js';
 import { t } from './i18n.js';
-import { fold, languageNames, textLanguage } from './lists.js';
 import { state } from './state.js';
-import { backgroundChat, backgroundModel, backgroundTimeout, chatRole, roleCapabilities, roleModel, toolSet } from './status.js';
+import { backgroundModel, backgroundTimeout, chatRole, roleCapabilities, roleModel, toolSet } from './status.js';
 import { answeredElsewhere, refreshViews } from './tabs.js';
 import { lockThread } from './thread.js';
 
@@ -50,17 +49,6 @@ export function provisionalTitle(m) {
   return first.replace(/\s+/g, ' ').slice(0, 70);
 }
 
-// Un titre tel que le modèle l'écrit, sans ses guillemets, ses marques et sa ponctuation finale.
-function cleanTitle(text) {
-  let title = String(text || '').split('\n').map((l) => l.trim()).find((l) => l) || '';
-  title = title.replace(/^(title|titre|titel|titolo|t[ií]tulo)\s*:\s*/i, '').replace(/[*#_`]+/g, '')
-    .replace(/^["'\u00ab\u201c\u201e\s]+|["'\u00bb\u201d\s]+$/g, '').replace(/[.!?:;,\u2026]+$/, '').trim();
-  // Un identifiant écrit en guise de titre (ReverseWordsInSentence) devient des mots.
-  if (!/\s/.test(title) && /[a-z][A-Z]/.test(title)) title = title.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
-  if (title) title = title.charAt(0).toLocaleUpperCase() + title.slice(1);
-  return title.length > 70 ? keepStart(title, 70).replace(/\s*\u2026$/, '') : title;
-}
-
 // Le texte à partir duquel le modèle nomme une discussion : sa première question, avec les noms de ses documents et de
 // ses images.
 export function titleQuestionOf(m) {
@@ -78,68 +66,11 @@ export function needsTitle(c) {
 }
 
 /*
-    Des exemples de titres, un par langue de l'interface, qui montrent à un petit modèle qu'un titre
-    nomme le sujet du message en quelques mots et dans sa langue, sans sa réponse ni ses premiers
-    mots.
-*/
-const titleExamples = [
-  ['French', 'Je suis infirmière à Lyon. En une ligne, c\'est quoi le triage ?', 'Définition du triage'],
-  ['French', 'Peux-tu m\'expliquer comment fonctionne la photosynthèse ?', 'Fonctionnement de la photosynthèse'],
-  ['French', 'Calcule 15 % de 80 et explique le calcul.', 'Calcul de pourcentage'],
-  ['French', 'Écris un court poème sur la mer.', 'Poème sur la mer'],
-  ['French', 'Comment inverser une liste chaînée en Java ?', 'Inversion d\'une liste en Java']
-];
-
-/*
-    La demande d'un titre, avec les exemples comme échanges précédents, puis la question avec le nom
-    de sa langue quand on peut la reconnaître.  again demande d'autres mots que ceux de la question.
-*/
-function titleMessages(question, again) {
-  const code = textLanguage(question);
-  const name = code ? languageNames[code] : 'the language of the message';
-  const out = [{
-    role: 'system',
-    content: 'You give a short title to a discussion from its first message. The title names the topic in two to six '
-      + 'words, as a noun phrase, in the language given. It never answers the message and never copies it. '
-      + 'Answer with the title alone.'
-  }];
-  for (const [language, message, title] of titleExamples) {
-    out.push({ role: 'user', content: 'Language: ' + language + '\nMessage: ' + message },
-      { role: 'assistant', content: title });
-  }
-  out.push({
-    role: 'user',
-    content: 'Language: ' + name + '\nMessage: ' + question
-      + (again ? '\nThe title uses other words than the message: it names the kind of request.' : '')
-  });
-  return out;
-}
-
-// Les mots d'un texte tels que les titres sont comparés, repliés et coupés à leurs cinq premières lettres.
-function titleWords(text) {
-  return fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => w.slice(0, 5));
-}
-
-/*
-    Vrai quand un titre est vide, contient plus de dix mots, ou répète les premiers mots d'une
-    question de trois mots ou plus, sous d'autres formes ("Calculer 17,5 %" pour "Calcule 17,5 %").
-*/
-function poorTitle(title, question) {
-  const words = titleWords(title);
-  if (!words.length || words.length > 10) return true;
-  const asked = titleWords(question);
-  return asked.length >= 3 && words.join(' ') === asked.slice(0, words.length).join(' ');
-}
-
-/*
-    Le titre que le modèle d'arrière-plan écrit pour une question, redemandé une seconde fois avec
-    d'autres mots quand le premier ne fait que répéter la question.
+    Le titre que le modèle de fond écrit pour une question, demandé au service (Gulliver 7.35.0 : la demande, ses
+    exemples, le nettoyage du titre et sa vérification sont dans host/titles.mm ; la page les faisait jusque-là).
 */
 async function askTitle(question) {
-  const first = cleanTitle((await backgroundChat(titleMessages(question, false), 24)).text);
-  if (!poorTitle(first, question)) return first;
-  const second = cleanTitle((await backgroundChat(titleMessages(question, true), 24, null, 0.7)).text);
-  return poorTitle(second, question) && first ? first : second;
+  return (await api.postJSON('/gulliver/v1/title', { question })).title || '';
 }
 
 /*

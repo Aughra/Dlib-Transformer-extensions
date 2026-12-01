@@ -88,6 +88,12 @@
   "expect": "LES RÉGLAGES|LE MAC|CETTE DISCUSSION|EN SAVOIR PLUS true 2 true"
  },
  {
+  "name": "title written by the service",
+  "eval": "const q='Peux-tu m\\'expliquer comment fonctionne une pompe à chaleur ?'; const r=await fetch('/gulliver/v1/title',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})}); const j=await r.json(); const t=j.title||''; return r.status+' '+(t.length>0&&t.length<=70)+' '+(t!==q)+' '+!/[.!?]$/.test(t)",
+  "expect": "200 true true true",
+  "timeout": 120000
+ },
+ {
   "name": "carnet",
   "eval": "const r=await (await fetch('/gulliver/v1/carnet')).json(); const ok=await fetch('/gulliver/v1/carnet/file?path=CLAUDE.md'); return r.found+' '+(r.sections.length>=5)+' '+(r.blogs.length===2&&r.blogs[0].episodes.length>40)+' '+ok.status",
   "expect": "true true true 200"

@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.35.0 : le titre des discussions écrit par le service
+
+- **Quoi** : route `POST /gulliver/v1/title` ({question} → {title}) ; `host/titles.mm` reprend de la page `cleanTitle`, `poorTitle`, `titleWords`, `titleMessages` et `keepStart` (NSString et NSRegularExpression, longueurs en UTF-16 et espaces de JavaScript) ; `background_chat` dans `host/server.cpp` fait la requête que la page envoyait au modèle de fond. La page (`askTitle`) n'appelle plus que la route ; ses reprises (service qui démarre, modèle qui se charge) restent, la route rendant les mêmes codes et `Retry-After`.
+- **Fichiers** : `host/titles.h`, `host/titles.mm`, `host/server.cpp`, `tests/test_titles.cpp`, `CMakeLists.txt`, `tools/test_macos.sh`, `web/js/background.js`, `web/openapi.json`, `cloudflare/lib/routes.js`, `tools/page_test/scenarios/actions.json`, `web/changelog.md`, `common/version.h`, `docs/inventaire-javascript.md`, `docs/differences-mac-windows.md`.
+- **Pourquoi** : demande de l'humain (« oui, fais tout ») : morceaux 8 et 9 de l'inventaire du JavaScript ; les titres d'abord, le plus simple du morceau 8.
+- **Étapes** : comparaison aux fonctions de la page lancées par Node (blog, manuel, cas piégés : espaces Unicode, guillemets, identifiants, émojis, ligatures, textes longs) : 1 015 nettoyages, 1 293 vérifications, 1 482 coupes, 100 demandes, 0 différence ; `test_titles` vert ; `test_openapi` vert ; passerelle 6/6 ; banc de la page 162 contrôles, 0 échec (scénario neuf : titre court, différent de la question, écrit par le service d'essai).
+
+
 ## 2026-12-01 — Passage à gelflings annulé ; le dépôt gelflings passé en privé
 
 - **Quoi** : à la demande de l'humain (« non, enlève ce repo public »), le dépôt `Aughra/gelflings` a été passé en privé (le compte `gh` du Mac n'a pas le droit `delete_repo` : sa suppression revient à l'humain). Le Mac est revenu sur `Aughra/Dlib-Transformer-extensions` (`origin`), branche `main` d'avant ; le commit des licences et du passage (`e0076e5a`) est annulé : `LICENSE` redevient la Boost Software License de l'original, `LICENSE-BOOST.txt` et `LICENCES.md` retirés, CLAUDE.md et la reprise remis. Seul reste le retrait du fichier compilé `macos/site-docs/__pycache__/serve.cpython-314.pyc` (`__pycache__/` ignoré). Le tag `archive/fork-2026-12-01`, poussé sur ce dépôt, reste (il marque l'état d'avant).

@@ -7,7 +7,7 @@ Le détail de chaque changement se trouve ailleurs :
 - la liste par version dans les [notes de version de Gulliver](../dlib/dlib/external/gulliver/web/changelog.md) (« v. x.y.z ») ;
 - l'historique dans le [journal](../logs/journal-modifications.md).
 
-Base de comparaison : l'original au commit `184ea00` (Albireo 1.0.12, Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Gulliver 7.34.0, 1er décembre 2026. Ce que le fork change dans Pseudalis est dans [son propre tableau](pseudalis/differences-mac-windows.md).
+Base de comparaison : l'original au commit `184ea00` (Albireo 1.0.12, Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Gulliver 7.35.0, 1er décembre 2026. Ce que le fork change dans Pseudalis est dans [son propre tableau](pseudalis/differences-mac-windows.md).
 
 ## 1. Vitesse du moteur
 
@@ -114,6 +114,7 @@ Modèles mesurés : Qwen3-VL 2B Instruct (« 2B ») et Qwen3-VL 4B Thinking (« 
 | Vecteur de la question (recherche dans les documents) | La page calcule les vecteurs par `/v1/embeddings` et cherche elle-même, dans sa base du navigateur (IndexedDB) | Calculé par le service dans la recherche ; la page n’envoie que la question, et le service filtre aussi les extraits déjà donnés | Ne garder dans la page que l’affichage (chantier « Vider le JavaScript du navigateur ») ; un aller-retour de moins | — | v. 7.29.0 |
 | Recherche par les mots dans les documents joints en entier | Faite par la page (BM25 en JavaScript) | Faite par le service (`/gulliver/v1/texts/search`), à l’identique ; le calcul est retiré de la page | Ne garder dans la page que l’affichage ; même résultat vérifié contre la page | — | v. 7.30.0 |
 | Bloc des extraits de documents (`<excerpts>`) | Assemblé par la page | Mis en forme par le service (`/profile/search`, `block`), mêmes balises et mêmes protections ; retiré de la page | Premier pas vers le contexte assemblé par le service ; identique à la page sur 1 555 cas | — | v. 7.31.0 |
+| Titre des discussions | Écrit par la page, qui interroge le modèle de fond | Écrit par le service (`/gulliver/v1/title`, `host/titles.mm`) : même consigne, mêmes exemples, même nettoyage, retiré de la page | Morceau 8 de l'inventaire du JavaScript : le travail des modèles passe au service | Identique à la page sur 3 890 cas | v. 7.35.0 |
 | Accès depuis le réseau de la maison | — | Port 8444 en http, sans mot de passe pour le service (facultatif jusqu'à la 4.32.1, retiré en 5.0.0) ; tout appareil du Wi-Fi peut s'en servir, mais les données de chaque profil demandent son mot de passe depuis la 6.31.0, et les réglages et les modèles la session de l'administrateur depuis la 6.33.0 | Ouvrir Gulliver depuis le téléphone ou l'iPad ; demande de l'humain : « enlève les mots de passe partout » | v. 2.0.0, v. 5.0.0 |
 | Réglages du relais depuis le réseau | Réservés au Mac lui-même (garde « Mac seul », 403 `relay_mac_only` ailleurs ; reprise de l'original en 5.4.1) | Ouverts à tout appareil du Wi-Fi, le téléphone compris : la garde `from_this_mac` est retirée | L'humain pilote tout depuis le téléphone, jamais depuis le Mac (« tout est changeable par tél ») ; Wi-Fi personnel maîtrisé | v. 6.0.0 |
 | Installateur, icône de la barre des tâches, service Windows, mises à jour signées | Présents | Retirés | Propres à Windows | v. 2.0.0, 4.0.0 |

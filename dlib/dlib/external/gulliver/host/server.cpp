@@ -71,6 +71,7 @@
 #include "markdown.h"
 #include "content_guard.h"
 #include "spotlight.h"
+#include "titles.h"
 #include "text_search.h"
 #include "relay.h"
 #include "service.h"
@@ -1741,6 +1742,95 @@ namespace gulliver
         }
 
         /*
+            Une réponse entière du modèle de fond, pour le travail que le service fait lui-même (titres, 7.35.0) : la
+            requête que la page envoyait (backgroundChat de web/js/status.js : gulliver-background, sans raisonnement,
+            presence_penalty 0, température seulement quand elle est donnée), son texte rassemblé puis rogné comme
+            en JavaScript.  En cas d'échec, status et code disent quoi répondre au client : 503 pendant que le
+            service démarre ou que le modèle se charge (le client réessaie), 503 engine_busy, 404 sans modèle.
+        */
+        struct background_failure
+        {
+            int status = 500;
+            std::string code;
+            std::string message;
+        };
+
+        bool background_chat(service& svc, const json& messages, int max_tokens, double temperature, std::string& text,
+            background_failure& failure)
+        {
+            json body = json::object();
+            body["model"] = "gulliver-background";
+            body["reasoning"] = false;
+            body["max_tokens"] = static_cast<long long>(max_tokens);
+            body["messages"] = messages;
+            body["presence_penalty"] = 0LL;
+            if (temperature >= 0) body["temperature"] = temperature;
+            json request;
+            std::string model_name;
+            if (!engine_request(svc, body, request, failure.message, model_name))
+            {
+                const std::string phase = svc.starting_phase();
+                if (!phase.empty() || svc.model_loading("gulliver-background"))
+                {
+                    failure.status = 503;
+                    failure.code = phase.empty() ? "model_loading" : "starting";
+                }
+                else
+                {
+                    failure.status = model_name.empty() ? 404 : 400;
+                    failure.code = model_name.empty() ? "model_not_found" : "";
+                }
+                return false;
+            }
+            auto ch = std::make_shared<event_channel>();
+            uint64_t id = 0;
+            int code = GULLIVER_OK;
+            if (!svc.engine().submit(request, [ch](int kind, const std::string& data) { ch->push(kind, data); }, id,
+                    failure.message, &code))
+            {
+                failure.status = code == GULLIVER_E_BUSY ? 503 : 400;
+                failure.code = code == GULLIVER_E_BUSY ? "engine_busy" : "";
+                return false;
+            }
+            std::string out;
+            std::pair<int, std::string> e;
+            // Dix minutes au plus, comme backgroundTimeout de la page.
+            const auto limit = std::chrono::steady_clock::now() + std::chrono::minutes(10);
+            for (;;)
+            {
+                if (std::chrono::steady_clock::now() > limit)
+                {
+                    svc.engine().cancel(id);
+                    failure.status = 504;
+                    failure.code = "timeout";
+                    failure.message = "the background model did not answer in time";
+                    return false;
+                }
+                if (!ch->pop(e, 1000)) continue;
+                if (e.first == GULLIVER_EVENT_CONTENT) out += e.second;
+                else if (e.first == GULLIVER_EVENT_DONE || e.first == GULLIVER_EVENT_ERROR) break;
+            }
+            const json done = json::parse_or_null(e.second);
+            if (e.first == GULLIVER_EVENT_ERROR)
+            {
+                failure.status = 500;
+                failure.code = done["code"].as_string();
+                failure.message = done["message"].as_string();
+                return false;
+            }
+            svc.record_usage(static_cast<long>(done["usage"]["prompt_tokens"].as_int(0)),
+                static_cast<long>(done["usage"]["completion_tokens"].as_int(0)));
+            text = js_trim(out);
+            return true;
+        }
+
+        void send_background_failure(httplib::Response& res, const background_failure& f)
+        {
+            send_error(res, f.status, f.status == 400 ? "invalid_request_error" : "server_error", f.message, f.code);
+            if (f.status == 503) res.set_header("Retry-After", "5");
+        }
+
+        /*
             Les vecteurs de textes, tels que les calcule l'interface OpenAI : "input" un texte ou
             une liste de textes (ou de listes de tokens), "encoding_format" float ou base64, et
             "dimensions" pour les modèles qui gardent leur sens une fois raccourcis.  Les
@@ -2637,6 +2727,45 @@ namespace gulliver
             {html: [...]}, 64 textes et 8 Mo au plus (les documents du carnet passent aussi par là).  live pour une réponse en cours d'écriture.  Le HTML
             est sûr par construction ; la page le met tel quel dans le fil.
         */
+        /*
+            Le titre d'une discussion, écrit par le modèle de fond d'après sa première question (7.35.0, morceau 8 de
+            l'inventaire du JavaScript ; askTitle de web/js/background.js, retiré de la page) : {question} ->
+            {title}.  La demande et ses exemples, le nettoyage du titre et sa vérification sont ceux de la page
+            (host/titles.h) ; un titre qui répète la question est redemandé une fois, avec d'autres mots et une
+            température de 0,7.  Un titre vide laisse à la page le début de la question.
+        */
+        srv.Post("/gulliver/v1/title", [s](const httplib::Request& req, httplib::Response& res) {
+            json body;
+            if (!parse_body(req, res, body)) return;
+            const std::string question = body["question"].as_string();
+            if (question.empty() || question.size() > 64 * 1024)
+            {
+                send_error(res, 400, "invalid_request_error", "question must be a text of 1 to 65536 bytes", "", "question");
+                return;
+            }
+            std::string answer;
+            background_failure failure;
+            if (!background_chat(*s, title_messages(question, false), 24, -1, answer, failure))
+            {
+                send_background_failure(res, failure);
+                return;
+            }
+            const std::string first = clean_title(answer);
+            std::string title = first;
+            if (poor_title(first, question))
+            {
+                if (!background_chat(*s, title_messages(question, true), 24, 0.7, answer, failure))
+                {
+                    send_background_failure(res, failure);
+                    return;
+                }
+                const std::string second = clean_title(answer);
+                title = poor_title(second, question) && !first.empty() ? first : second;
+            }
+            json o = json::object();
+            o["title"] = title;
+            send_json(res, 200, o);
+        });
         srv.Post("/gulliver/v1/markdown", [](const httplib::Request& req, httplib::Response& res) {
             json body;
             if (!parse_body(req, res, body)) return;
