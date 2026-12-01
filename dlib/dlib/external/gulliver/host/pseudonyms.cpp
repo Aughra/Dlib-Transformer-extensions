@@ -291,8 +291,35 @@ namespace gulliver
         return found;
     }
 
+    void pseudalis_client::set_direct(direct_access d)
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        direct_ = std::move(d);
+    }
+
+    bool pseudalis_client::direct(direct_access& d)
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            d = direct_;
+        }
+        return d.available && d.anonymize && d.available();
+    }
+
     json pseudalis_client::status()
     {
+        direct_access d;
+        if (direct(d))
+        {
+            // Pseudalis ouvert dans le service (7.38.0) : trouvé, sans port à joindre.
+            json j = json::object();
+            j["found"] = true;
+            j["port"] = 0LL;
+            j["reason"] = std::string();
+            j["code"] = std::string();
+            j["inside"] = true;
+            return j;
+        }
         endpoint e;
         std::string reason;
         const bool found = reach(e, reason);
@@ -394,8 +421,10 @@ namespace gulliver
         // Des pseudonymes seuls, sans étiquettes (fork pour macOS, Pseudalis 3.1.0) : tags est toujours faux ici.
         (void)tags;
         values.clear();
+        direct_access d;
+        const bool inside = direct(d);
         endpoint e;
-        if (!reach(e, error))
+        if (!inside && !reach(e, error))
         {
             error = "the pseudonymization is unavailable: " + error;
             return false;
@@ -411,7 +440,15 @@ namespace gulliver
         body["text"] = text;
         body["session"] = true;
         json answer;
-        if (!post(e, "/v1/text/anonymize", body, cancel, answer, error)) return false;
+        if (inside)
+        {
+            // Le même travail que la route, sans HTTPS : Pseudalis ouvert dans le service (7.38.0).
+            std::string text_answer;
+            if (!d.anonymize(text, cancel, text_answer, error)) return false;
+            answer = json::parse_or_null(text_answer);
+        }
+        else if (!post(e, "/v1/text/anonymize", body, cancel, answer, error))
+            return false;
         out = answer["text"].as_string();
         if (!answer["values"].is_array())
         {

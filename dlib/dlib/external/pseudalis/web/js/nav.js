@@ -51,9 +51,16 @@
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply);
   apply();
 
+  // Ouverte dans Gulliver (3.10.0), la page y revient par sa racine, dans le même onglet.
+  if (location.pathname.indexOf('/pseudalis/') === 0) {
+    const back = document.getElementById('to-gulliver');
+    back.href = '/';
+    back.removeAttribute('target');
+    document.getElementById('app-switch').hidden = false;
+  }
   // Gulliver sur ce Mac : par localhost depuis le Mac lui-même, par son accès réseau depuis un autre appareil.
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  fetch('v1/info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (info) {
+  if (location.pathname.indexOf('/pseudalis/') !== 0) fetch('v1/info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (info) {
     const a = (info && info.gulliver) || {};
     if (!a.found || !a.port) return;
     let href = '';

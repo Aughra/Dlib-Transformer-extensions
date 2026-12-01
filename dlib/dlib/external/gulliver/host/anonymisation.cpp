@@ -89,6 +89,8 @@ namespace gulliver
     {
         std::unique_ptr<pseudalis::service> svc;
         std::shared_ptr<engine_describer> describer;
+        // Vrai d'open() à close() : les routes gardent le service fermé, sans plus s'en servir.
+        std::atomic<bool> open{ false };
         std::string reason = "the anonymisation is not open";
     };
 
@@ -126,18 +128,20 @@ namespace gulliver
         p_->svc = std::move(svc);
         p_->describer = describer;
         p_->reason.clear();
+        p_->open = true;
         return true;
     }
 
     void anonymisation::close()
     {
+        p_->open = false;
         if (p_->describer) p_->describer->stop();
         if (p_->svc) p_->svc->close();
     }
 
     bool anonymisation::is_open() const
     {
-        return p_->svc != nullptr;
+        return p_->open;
     }
 
     std::string anonymisation::reason() const
@@ -158,6 +162,40 @@ namespace gulliver
     bool anonymisation::body_refused(const httplib::Request& req, httplib::Response& res)
     {
         return p_->svc && pseudalis::body_refused(req, res, *p_->svc, prefix);
+    }
+
+    bool anonymisation::relay_text(const std::string& text, const std::function<bool()>& cancelled, std::string& answer,
+        std::string& error)
+    {
+        if (!p_->open)
+        {
+            error = "the anonymisation is not open";
+            return false;
+        }
+        pseudalis::service& svc = *p_->svc;
+        // Une place de travail, comme la route ; attendue tant que la réponse du relais n'est pas annulée.
+        while (!svc.work().acquire(std::chrono::milliseconds(250)))
+        {
+            if ((cancelled && cancelled()) || !p_->open)
+            {
+                error = "the pseudonymization was cancelled";
+                return false;
+            }
+        }
+        struct release_at_exit
+        {
+            pseudalis::work_slots& w;
+            ~release_at_exit() { w.release(); }
+        } release{ svc.work() };
+        pseudalis::json out;
+        pseudalis::user_error e;
+        if (!svc.text("anonymize_text", text, out, e, svc.settings().get().tags, pseudalis::json(), true))
+        {
+            error = "Pseudalis refuses the text: " + e.text.substr(0, 300);
+            return false;
+        }
+        answer = out.dump();
+        return true;
     }
 
     void anonymisation::install_routes(httplib::Server& srv)

@@ -517,6 +517,17 @@ namespace gulliver
             log_info("anonymisation: open, data in " + std::string(std::getenv("PSEUDALIS_HOME")));
         else
             log_info("anonymisation: not open: " + anonymisation_->reason());
+        // Les textes pseudonymisés du relais passent par elle quand elle est ouverte, sans HTTPS (7.38.0).
+        {
+            pseudalis_client::direct_access d;
+            anonymisation* a = anonymisation_.get();
+            d.available = [a]() { return a->is_open(); };
+            d.anonymize = [a](const std::string& text, cancellable* cancel, std::string& answer, std::string& error) {
+                return a->relay_text(text, [cancel]() { return cancel && cancel->cancelled(); }, answer, error);
+            };
+            std::lock_guard<std::mutex> lock(server_m_);
+            relay_->set_pseudalis_direct(std::move(d));
+        }
         install_routes(*server_, *this);
         start_lan_server(settings_->get());
         {

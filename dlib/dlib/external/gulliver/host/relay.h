@@ -165,6 +165,9 @@ namespace gulliver
         // Termine les réponses en cours et attend leurs threads ; submit() refuse ensuite.
         void stop();
 
+        // Pseudalis ouvert dans le service (7.38.0) : les textes pseudonymisés passent par lui, sans HTTPS.
+        void set_pseudalis_direct(pseudalis_client::direct_access d) { pseudalis_.set_direct(std::move(d)); }
+
         /*!
             ensures
                 - Demande au moteur externe de r ses modèles, ce qui dit si son adresse et son

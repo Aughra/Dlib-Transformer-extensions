@@ -235,9 +235,11 @@ export function buildLayout() {
 }
 
 /*
-    Le passage à Pseudalis (fork pour macOS) : un sélecteur « Gulliver | Pseudalis » sous le logo, montré seulement sur
-    le Mac lui-même (https://localhost), quand le service dit que Pseudalis y tourne (GET /gulliver/v1/pseudalis).
-    Pseudalis s'ouvre dans un autre onglet, à son adresse ; son propre sélecteur ramène ici.
+    Le passage à Pseudalis (fork pour macOS) : un sélecteur « Gulliver | Pseudalis » sous le logo, quand le service dit
+    que Pseudalis tourne (GET /gulliver/v1/pseudalis).  Ouvert dans ce service (7.38.0, « inside ») : sa page est
+    /pseudalis/, dans le même onglet, depuis le Mac ou, pour l'administrateur seul, depuis la maison (le service la
+    réserve ainsi) ; son propre sélecteur ramène ici.  Sinon, le service séparé, sur le Mac lui-même, dans un autre
+    onglet, à son adresse.
 */
 function appSwitch() {
   const box = h('div', { class: 'app-switch', hidden: true, role: 'group', 'aria-label': 'Application' },
@@ -245,6 +247,12 @@ function appSwitch() {
   // Sur le Mac, par localhost ; depuis un autre appareil, par l'accès réseau de Pseudalis quand il est ouvert.
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   fetch('/gulliver/v1/pseudalis', { cache: 'no-store' }).then((r) => r.json()).then((p) => {
+    const me = currentAccount();
+    if (p && p.inside && (local || (me && me.admin))) {
+      box.append(h('a', { href: '/pseudalis/', title: 'Protéger les données personnelles de vos documents' }, 'Pseudalis'));
+      box.hidden = false;
+      return;
+    }
     if (!p || !p.running || !p.port) return;
     const href = local ? 'https://localhost:' + p.port + '/'
       : p.lan && p.lan_port ? 'http://' + location.hostname + ':' + p.lan_port + '/' : '';

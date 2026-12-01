@@ -2,7 +2,7 @@
 
 *Un assistant de discussion qui tourne sur le Mac lui-même : les modèles, les documents et les conversations restent à la maison.*
 
-Version décrite : **Gulliver 7.37.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
+Version décrite : **Gulliver 7.38.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
 
 ---
 
@@ -56,10 +56,11 @@ GULLIVER_HOME=$PWD/build/gulliver-home PSEUDALIS_HOME=$PWD/build/pseudalis-home 
 
 ### L'anonymisation des documents (Pseudalis)
 
-Depuis la 7.37.0, Gulliver ouvre Pseudalis dans son propre service quand `PSEUDALIS_HOME` est donné : sa page est à l'adresse `/pseudalis/` du service (par exemple `https://localhost:18443/pseudalis/`), et elle protège ou restaure des documents, des textes et le dossier surveillé (lecteur), comme le faisait le service séparé de Pseudalis. Son moteur, `lib/libpseudalis-engine.dylib` à côté du programme, est bâti par la construction de Pseudalis (`cmake --build build/macos-pseudalis`), puis copié par celle de Gulliver.
+Depuis la 7.37.0, Gulliver ouvre Pseudalis dans son propre service quand `PSEUDALIS_HOME` est donné : sa page est à l'adresse `/pseudalis/` du service (par exemple `https://localhost:18443/pseudalis/`), et le sélecteur « Gulliver | Pseudalis », sous le logo, y mène dans le même onglet (7.38.0 ; depuis la maison, pour l'administrateur seul) ; celui de Pseudalis ramène à la discussion, et elle protège ou restaure des documents, des textes et le dossier surveillé (lecteur), comme le faisait le service séparé de Pseudalis. Son moteur, `lib/libpseudalis-engine.dylib` à côté du programme, est bâti par la construction de Pseudalis (`cmake --build build/macos-pseudalis`), puis copié par celle de Gulliver.
 
 - **Qui y a droit** : tout le monde depuis le Mac lui-même ; depuis le réseau de la maison, la session de l'administrateur seulement ; jamais par Internet. Le coffre garde les originaux de tous les documents, sans séparation par profil.
 - **Un seul programme à la fois** tient le dossier de Pseudalis. Tant que le service séparé de Pseudalis tourne, Gulliver démarre sans anonymisation, et son journal le dit (« anonymisation: not open: … already open in another program ») ; arrêter le service séparé puis redémarrer Gulliver la lui rend.
+- **Le relais pseudonymisé** (partie 4) passe alors par elle directement, sans connexion HTTPS (7.38.0).
 - **Les réglages de Pseudalis** qui redémarraient son service (lecteur, ordre des dates) redémarrent le service de Gulliver, modèles compris.
 
 ### Arrêter et redémarrer

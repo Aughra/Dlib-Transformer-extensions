@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <list>
 #include <map>
 #include <memory>
@@ -96,6 +97,20 @@ namespace gulliver
         bool protect(const std::string& text, bool tags, cancellable* cancel, std::string& out,
             std::vector<std::pair<std::string, std::string>>& values, std::string& error);
 
+        /*
+            Pseudalis ouvert dans le service de Gulliver (7.38.0) : available dit s'il l'est, anonymize protège un texte
+            comme /v1/text/anonymize avec "session": true et donne la réponse de Pseudalis en JSON (text, values).
+            Tant que available est vrai, protect() et status() passent par lui, sans HTTPS ; sinon, par le service
+            séparé de Pseudalis, comme avant.
+        */
+        struct direct_access
+        {
+            std::function<bool()> available;
+            std::function<bool(const std::string& text, cancellable* cancel, std::string& answer, std::string& error)>
+                anonymize;
+        };
+        void set_direct(direct_access d);
+
         // Le dossier de données de Pseudalis sur cet ordinateur, vide quand il n'en a pas.
         static std::string pseudalis_data_dir();
 
@@ -125,6 +140,9 @@ namespace gulliver
         bool found_ = false;
         endpoint endpoint_;
         std::string reason_;
+        direct_access direct_;
+        // L'accès direct, s'il est ouvert maintenant.
+        bool direct(direct_access& d);
     };
 
     class pseudonym_memory

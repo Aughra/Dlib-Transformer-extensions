@@ -2544,8 +2544,11 @@ namespace gulliver
             send_json(res, 200, o);
         });
         // Pseudalis sur ce Mac (fork pour macOS), pour passer d'une application à l'autre.
-        srv.Get("/gulliver/v1/pseudalis", [](const httplib::Request&, httplib::Response& res) {
-            send_json(res, 200, pseudalis_peer());
+        srv.Get("/gulliver/v1/pseudalis", [s](const httplib::Request& req, httplib::Response& res) {
+            json o = pseudalis_peer();
+            // Pseudalis ouvert dans ce service (7.38.0) : sa page est /pseudalis/, jamais par Internet.
+            o["inside"] = !is_remote(req) && s->anonymiser().is_open();
+            send_json(res, 200, o);
         });
         // Le carnet du portage (fork pour macOS, host/carnet.h) : son sommaire, puis un fichier de sa liste.
         srv.Get("/gulliver/v1/carnet", [](const httplib::Request&, httplib::Response& res) {

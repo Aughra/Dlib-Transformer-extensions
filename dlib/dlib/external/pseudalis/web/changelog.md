@@ -2,6 +2,14 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 3.10.0 — 1er décembre 2026
+
+### Interface
+
+- **La page de Pseudalis s'ouvre dans Gulliver.** Servie sous `/pseudalis/` par Gulliver, elle envoie la séance de Gulliver (`js/session.js`), que le service demande depuis la maison, et son sélecteur « Gulliver | Pseudalis » ramène à la page de Gulliver dans le même onglet. Servie par le service séparé, elle ne change pas.
+
+---
+
 ## 3.9.0 — 1er décembre 2026
 
 ### Plateforme

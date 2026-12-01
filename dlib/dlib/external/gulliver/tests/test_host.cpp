@@ -2999,6 +2999,38 @@ int main(int argc, char** argv)
                     && !s["reason"].as_string().empty();
             check(coherent, "the state of Pseudalis names by a code why it is not reached (" + s.dump() + ")");
         }
+        // Pseudalis ouvert dans le service (7.38.0) : le relais passe par lui, sans HTTPS, tant qu'il est ouvert.
+        {
+            gulliver::pseudalis_client client;
+            bool open = true;
+            std::string seen;
+            gulliver::pseudalis_client::direct_access d;
+            d.available = [&open]() { return open; };
+            d.anonymize = [&seen](const std::string& text, gulliver::cancellable*, std::string& answer, std::string&) {
+                seen = text;
+                answer = R"({"text":"Bonjour Xavier Lmno","values":[{"substitute":"Xavier Lmno","value":"Jean Dupont"},)"
+                         R"({"substitute":"absent","value":"rien"}]})";
+                return true;
+            };
+            client.set_direct(d);
+            std::string out, error;
+            std::vector<std::pair<std::string, std::string>> values;
+            const bool ok = client.protect("Bonjour Jean Dupont", false, nullptr, out, values, error);
+            check(ok && seen == "Bonjour Jean Dupont" && out == "Bonjour Xavier Lmno" && values.size() == 1
+                    && values[0].first == "Xavier Lmno" && values[0].second == "Jean Dupont"
+                    && client.status()["inside"].as_bool(false) && client.status()["found"].as_bool(false),
+                "the relay protects its texts through Pseudalis opened in the service, without HTTPS");
+            d.anonymize = [](const std::string&, gulliver::cancellable*, std::string&, std::string& e) {
+                e = "Pseudalis refuses the text: busy";
+                return false;
+            };
+            client.set_direct(d);
+            check(!client.protect("Bonjour Jean Dupont", false, nullptr, out, values, error)
+                    && error.find("refuses") != std::string::npos,
+                "a text that Pseudalis opened in the service refuses does not leave");
+            open = false;
+            check(!client.status()["inside"].as_bool(false), "once closed, the relay no longer goes through it");
+        }
         gulliver::relay_origin_for_tests("claude", "");
         gulliver::relay_origin_for_tests("ollama", "");
         relay_server.stop();

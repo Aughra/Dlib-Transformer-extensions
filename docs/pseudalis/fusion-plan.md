@@ -18,8 +18,8 @@ Décision de l'humain (2026-12-01) : une seule application, Gulliver, avec un bo
 | 1b (3.7.0) | Le moteur en bibliothèque à part, `bin/lib/libpseudalis-engine.dylib` | Test complet, 37 étapes |
 | 1c (3.8.0) | Le service de Pseudalis découpé : `open()` (clés, coffre, base, moteur, dossiers surveillés, tâches de fond) et `close()`, sans serveur ; le serveur HTTPS à part, pour le service séparé tant qu'il existe ; un verrou sur le dossier de données ; les descriptions d'images par une fonction donnée par l'hôte | Test complet, 37 étapes |
 | 1d (Gulliver 7.37.0, Pseudalis 3.9.0) | Gulliver ouvre Pseudalis dans son propre service quand `PSEUDALIS_HOME` est donné, et sert ses routes sous `/pseudalis/v1` et sa page sous `/pseudalis/` | Test complet de Pseudalis rejoué sur le service d'essai de Gulliver |
-| 1e | Le relais de Gulliver protège ses textes par appel direct (plus de HTTPS vers Pseudalis) ; les images décrites par le moteur de Gulliver directement | Tests du relais et `test_macos_copie.sh` |
-| 1f | Le bouton « Discussion / Anonymisation » dans la page de Gulliver ; la page de Pseudalis envoie la séance de Gulliver | Banc de la page |
+| 1e (Gulliver 7.38.0) | Le relais de Gulliver protège ses textes par appel direct (plus de HTTPS vers Pseudalis) ; les images décrites par le moteur de Gulliver directement | Tests du relais et `test_macos_copie.sh` |
+| 1f (Gulliver 7.38.0, Pseudalis 3.10.0) | Le sélecteur « Gulliver \| Pseudalis » (il existait pour le service séparé), mené à `/pseudalis/` dans le même onglet dans la page de Gulliver ; la page de Pseudalis envoie la séance de Gulliver | Banc de la page |
 | 1g | Le service séparé retiré (`main.cpp`, certificats, téléchargements, client de Gulliver) ; le code du service rangé dans `gulliver/anonymisation/` | Test complet, test de Gulliver ; vrai service basculé avec l'accord de l'humain |
 
 ## Décisions

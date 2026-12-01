@@ -66,6 +66,14 @@ namespace gulliver
         // Refuse (413, réponse écrite, true) un corps plus gros que ce que prend sa route de Pseudalis.
         bool body_refused(const httplib::Request& req, httplib::Response& res);
 
+        /*
+            Le texte d'une requête du relais, protégé comme /pseudalis/v1/text/anonymize avec "session": true
+            (pseudonymes de la clé de séance, valeurs rendues) : answer reçoit la réponse en JSON.  Attend une place de
+            travail de Pseudalis tant que cancelled ne dit pas d'arrêter.  false avec la raison sinon.
+        */
+        bool relay_text(const std::string& text, const std::function<bool()>& cancelled, std::string& answer,
+            std::string& error);
+
     private:
         struct impl;
         std::unique_ptr<impl> p_;
