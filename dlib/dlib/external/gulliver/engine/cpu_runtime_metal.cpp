@@ -217,7 +217,7 @@ namespace gulliver
         else if (gemma4 && cfg_.head_dim_swa != 256 && cfg_.head_dim_swa != hd)
             why = "sliding window heads of " + std::to_string(cfg_.head_dim_swa) + " values";
         // Les regroupements que les noyaux ne prennent pas passent par une tête de requête par groupe (regroup(),
-        // metal_device.mm) ; les têtes doivent seulement se partager exactement.
+        // metal_device.cpp) ; les têtes doivent seulement se partager exactement.
         else if ([&]() {
                      for (long li = 0; li < cfg_.n_layers; ++li)
                          if (cfg_.n_heads % cfg_.layer_kv_heads(li) != 0) return true;

@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 7.44.1 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 7.45.0 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -79,7 +79,7 @@ target_link_libraries(gulliver_httplib INTERFACE Threads::Threads
 # pilote ne connaît pas ces options (7.39.0).
 set(GULLIVER_WARNINGS "$<$<COMPILE_LANGUAGE:C,CXX,OBJCXX>:-Wall;-Wextra;-Wno-unused-parameter;-Wno-missing-field-initializers>")
 # Les produits des longues passes passent par Accelerate (engine/qkernels_accelerate.inc) ; le
-# GPU par Metal (engine/metal_device.mm).
+# GPU par Metal (engine/metal_device.cpp, et ses appels à Metal en Swift, engine/metal_device.swift, depuis 7.45.0).
 link_libraries("-framework Accelerate" "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation"
    "-framework ImageIO" "-framework CoreGraphics" "-framework CoreFoundation" "-framework Security" "-framework Network")
 
@@ -97,8 +97,22 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/engine/metal_kernels_nax.metal" GULLIVER_
 set(GULLIVER_METAL_NAX_SOURCE "${GULLIVER_METAL_FORMATS}${GULLIVER_METAL_NAX_MAIN}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/engine/metal_kernels_nax.metal")
 configure_file(engine/metal_kernels_nax.inc.in ${CMAKE_BINARY_DIR}/generated/metal_kernels_nax.inc @ONLY)
-set_source_files_properties(engine/metal_device.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc"
-   INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/generated")
+set_source_files_properties(engine/metal_device.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/generated")
+
+# Les appels à Metal du moteur, en Swift (7.45.0, à la place de metal_device.mm) : une bibliothèque à part de celle du
+# service, pour que la bibliothèque du moteur ne prenne rien du service (PDFKit, Network...).  Les programmes qui la
+# prennent sont liés par le C++, avec le Swift de macOS.
+# Sans la vérification d'exclusivité de Swift : chaque objet de commandes ne sert qu'à un fil à la fois, comme avant en
+# Objective-C++, et cette vérification coûtait 0,5 % à la lecture d'un modèle à experts (mesure croisée du 2026-12-01).
+execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE GULLIVER_SDK OUTPUT_STRIP_TRAILING_WHITESPACE)
+add_library(gulliver_engine_swift STATIC engine/metal_device.swift)
+set_target_properties(gulliver_engine_swift PROPERTIES Swift_MODULE_NAME GulliverEngineSwift POSITION_INDEPENDENT_CODE ON)
+target_compile_options(gulliver_engine_swift PRIVATE -warnings-as-errors -enforce-exclusivity=unchecked)
+target_link_options(gulliver_engine_swift INTERFACE "-L${GULLIVER_SDK}/usr/lib/swift" "-L/usr/lib/swift")
+function(gulliver_engine_uses_swift target)
+   target_link_libraries(${target} PRIVATE gulliver_engine_swift)
+   set_target_properties(${target} PROPERTIES LINKER_LANGUAGE CXX)
+endfunction()
 
 # zlib, celle de macOS (SDK), pour les programmes et les décodeurs d'images du moteur.
 find_package(ZLIB REQUIRED)
@@ -114,7 +128,7 @@ set(GULLIVER_ENGINE_SOURCES
    engine/engine.cpp
    engine/engine_api.cpp
    engine/image_input.cpp
-   engine/metal_device.mm
+   engine/metal_device.cpp
    engine/model_config.cpp
    engine/model_file.cpp
    engine/sampler.cpp
@@ -134,6 +148,7 @@ function(gulliver_engine variant)
    target_compile_definitions(${target} PRIVATE GULLIVER_ENGINE_BUILD GULLIVER_ENGINE_VARIANT="${variant}")
    target_compile_options(${target} PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(${target} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+   gulliver_engine_uses_swift(${target})
    set_target_properties(${target} PROPERTIES
       C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
       LIBRARY_OUTPUT_DIRECTORY ${GULLIVER_ENGINE_DIR})
@@ -166,7 +181,6 @@ if (GULLIVER_PROGRAMS)
    # Les interfaces C qu'aucun en-tête public ne déclare (host/swift_c/module.modulemap).
    target_compile_options(gulliver_swift PRIVATE -I ${CMAKE_CURRENT_SOURCE_DIR}/host/swift_c)
    target_compile_options(gulliver_swift PRIVATE -warnings-as-errors)
-   execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE GULLIVER_SDK OUTPUT_STRIP_TRAILING_WHITESPACE)
    target_link_options(gulliver_swift INTERFACE "-L${GULLIVER_SDK}/usr/lib/swift" "-L/usr/lib/swift")
    function(gulliver_uses_swift target)
       target_link_libraries(${target} PRIVATE gulliver_swift)
@@ -424,17 +438,19 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
          add_executable(${t} tests/${t}.cpp)
          target_link_libraries(${t} PRIVATE gulliver_common)
       else()
-         add_executable(${t} tests/${t}.cpp engine/cpu_runtime.cpp engine/cpu_runtime_metal.cpp engine/metal_device.mm
+         add_executable(${t} tests/${t}.cpp engine/cpu_runtime.cpp engine/cpu_runtime_metal.cpp engine/metal_device.cpp
             engine/model_config.cpp engine/model_file.cpp $<TARGET_OBJECTS:gulliver-kernels> common/system_info.cpp)
          target_link_libraries(${t} PRIVATE Threads::Threads)
+         gulliver_engine_uses_swift(${t})
       endif()
       gulliver_output_dir(${t} ${CMAKE_BINARY_DIR}/tests)
    endforeach()
    # Les noyaux Metal comparés au processeur, sur des données aléatoires (portage macOS).
-   add_executable(test_metal tests/test_metal.cpp engine/metal_device.mm $<TARGET_OBJECTS:gulliver-kernels>
+   add_executable(test_metal tests/test_metal.cpp engine/metal_device.cpp $<TARGET_OBJECTS:gulliver-kernels>
       common/system_info.cpp)
    target_compile_options(test_metal PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(test_metal PRIVATE Threads::Threads)
+   gulliver_engine_uses_swift(test_metal)
    gulliver_output_dir(test_metal ${CMAKE_BINARY_DIR}/tests)
    # L'empreinte SHA-256 du moteur (CommonCrypto) et celle des images (fork pour macOS).
    add_executable(test_image_input tests/test_image_input.cpp engine/image_input.cpp)

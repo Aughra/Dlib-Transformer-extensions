@@ -1,6 +1,6 @@
 // Noyaux Metal du portage macOS : le GPU du Mac lit les poids GGUF là où se trouve le fichier
 // (la mémoire est partagée avec le processeur) et calcule les passes de la génération.
-// macOS compile ce source quand le moteur ouvre le GPU (metal_device.mm) : aucun compilateur
+// macOS compile ce source quand le moteur ouvre le GPU (metal_device.swift) : aucun compilateur
 // Metal n'est nécessaire pour construire le moteur.  CMakeLists.txt l'embarque dans le moteur
 // sous forme de chaîne.
 //

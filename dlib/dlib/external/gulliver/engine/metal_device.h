@@ -50,8 +50,8 @@ namespace gulliver
                 de metal_kernels.metal, que macOS compile à l'ouverture du périphérique.
                 Le GPU partage la mémoire du processeur : il lit les poids dans le mappage du
                 fichier de modèle et les clés et valeurs dans la région de leur pool, là où
-                ils se trouvent, sans copie.  L'interface est en C++ simple, pour que seul
-                metal_device.mm voie de l'Objective-C.
+                ils se trouvent, sans copie.  L'interface est en C++ simple : metal_device.cpp
+                choisit les noyaux, et seul metal_device.swift parle à Metal (7.45.0).
         !*/
     public:
         /*!

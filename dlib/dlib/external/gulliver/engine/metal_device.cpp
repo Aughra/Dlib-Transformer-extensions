@@ -1,12 +1,10 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-// Le GPU du Mac via Metal (portage macOS).  Compilé avec le comptage automatique des références.
+// Le GPU du Mac via Metal (portage macOS) : le choix des noyaux, leurs arguments et leurs grilles.  Les appels à Metal
+// sont en Swift depuis Gulliver 7.45.0 (metal_device.swift ; avant : metal_device.mm), par leurs fonctions C, un geste
+// à la fois (choisir un noyau, poser un tampon ou des octets, lancer une grille).
 
 #include "metal_device.h"
-
-#import <Foundation/Foundation.h>
-#import <Metal/Metal.h>
-#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 
 #include <algorithm>
 #include <cmath>
@@ -17,10 +15,52 @@
 #include <map>
 #include <vector>
 #include <unistd.h>
-#include <vector>
+
+extern "C"
+{
+    void* gulliver_mtl_open(const char* source, const char* nax_source, const char* const* names, long count,
+        const char* const* nax_names, long nax_count, char** why, long* why_size);
+    void gulliver_mtl_release(void* gpu);
+    char* gulliver_mtl_text(void* gpu, long which, long* size);
+    uint64_t gulliver_mtl_number(void* gpu, long which);
+    void* gulliver_mtl_allocate(void* gpu, long bytes, void** contents);
+    void* gulliver_mtl_wrap(void* gpu, void* data, long bytes);
+    void gulliver_mtl_buffer_release(void* buffer);
+    void* gulliver_mtl_begin(void* gpu);
+    void gulliver_mtl_commands_release(void* commands);
+    void gulliver_mtl_use(void* commands, long k, bool nax, const char* name);
+    void gulliver_mtl_bind(void* commands, void* buffer, long offset, long index);
+    void gulliver_mtl_args(void* commands, const void* bytes, long length, long index);
+    void gulliver_mtl_groups(void* commands, long x, long y, long z, long threads);
+    void gulliver_mtl_groups_indirect(void* commands, void* buffer, long offset, long threads);
+    void gulliver_mtl_grid(void* commands, long x, long y, long z);
+    void gulliver_mtl_close(void* commands);
+    void gulliver_mtl_gemm(void* commands, void* x, long x_offset, long rows, long inner, long x_stride, void* w,
+        long w_offset, long cols, long w_stride, void* y, long y_offset, long y_stride, float alpha, float beta,
+        bool half);
+    void gulliver_mtl_flush(void* commands);
+    char* gulliver_mtl_finish(void* commands, long* size);
+    double gulliver_mtl_gpu_milliseconds(void* commands);
+    bool gulliver_mtl_describe(char** name, long* name_size, uint64_t* memory, uint64_t* max_buffer, bool* unified);
+}
 
 namespace gulliver
 {
+    namespace
+    {
+        // Un texte rendu par Swift (malloc), copié puis libéré.
+        std::string take(char* p, long n)
+        {
+            std::string s;
+            if (p)
+            {
+                s.assign(p, static_cast<size_t>(n));
+                std::free(p);
+            }
+            return s;
+        }
+    }
+
 
     namespace
     {
@@ -248,83 +288,49 @@ namespace gulliver
 
     struct metal_buffer::impl
     {
-        id<MTLBuffer> buffer = nil;
+        void* buffer = nullptr;   // le MTLBuffer, retenu par Swift
+        ~impl()
+        {
+            if (buffer) gulliver_mtl_buffer_release(buffer);
+        }
+    };
+
+    // Le nombre des noyaux des accélérateurs ; empty() comme la liste qu'il remplace.
+    struct nax_count
+    {
+        size_t n = 0;
+        bool empty() const { return n == 0; }
     };
 
     struct metal_device::impl
     {
-        id<MTLDevice> device = nil;
-        id<MTLCommandQueue> queue = nil;
-        id<MTLLibrary> library = nil;
-        std::vector<id<MTLComputePipelineState>> pipelines;
+        void* gpu = nullptr;      // le périphérique, sa file et ses noyaux, tenus par Swift
         std::string name;
-        /* Les noyaux des accélérateurs neuronaux (attention_nax), vides quand le GPU n'en a pas : M5 (génération 17 de
+        uint64_t max_buffer = 0, working_set = 0;
+        int kernels = 0;
+        /* Les noyaux des accélérateurs neuronaux (attention_nax), aucun quand le GPU n'en a pas : M5 (génération 17 de
            l'architecture, 18 pour les puces « p », la règle de MLX) et macOS 26.2 ou plus ; GULLIVER_NO_NAX les coupe
            pour les mesures. */
-        std::vector<id<MTLComputePipelineState>> nax;
+        nax_count nax;
         std::string nax_note;
+        ~impl()
+        {
+            if (gpu) gulliver_mtl_release(gpu);
+        }
     };
 
     struct metal_device::commands::impl
     {
         metal_device::impl* device = nullptr;
-        id<MTLCommandBuffer> buffer = nil;
-        id<MTLComputeCommandEncoder> encoder = nil;
-        // Les tampons déjà envoyés par flush(), dans l'ordre.
-        std::vector<id<MTLCommandBuffer>> sent;
+        void* cmds = nullptr;     // le tampon de commandes, l'encodeur et le relevé par noyau, tenus par Swift
         // Les produits groupés des experts sur les accélérateurs (moe_group() le décide pour matmul_id()).
         bool mm_nax = false;
         unsigned mm_tt = 64;
 
         // Les noyaux vont à un encodeur de calcul, que ferme un produit de Metal Performance Shaders.
-        /* GULLIVER_GPU_PROFILE : pour les mesures du chantier Vitesse, chaque noyau dans un encodeur à lui, horodaté par
-           le GPU au début et à la fin (compteurs aux limites de passe) ; finish() additionne le temps par noyau et en
-           donne le tableau toutes les N passes (la valeur de la variable, 64 si elle n'en est pas une), dans la sortie
-           d'erreur.  Les encodeurs séparés ralentissent un peu le
-           tout : la répartition compte, pas le total. */
-        static bool profiling()
-        {
-            static const bool p = std::getenv("GULLIVER_GPU_PROFILE") != nullptr;
-            return p;
-        }
-        id<MTLCounterSampleBuffer> samples = nil;
-        std::vector<const char*> sampled;
-        void profiled_encoder(const char* name)
-        {
-            close();
-            if (!samples)
-            {
-                for (id<MTLCounterSet> set in device->device.counterSets)
-                    if ([set.name isEqualToString:MTLCommonCounterSetTimestamp])
-                    {
-                        MTLCounterSampleBufferDescriptor* d = [MTLCounterSampleBufferDescriptor new];
-                        d.counterSet = set;
-                        d.storageMode = MTLStorageModeShared;
-                        d.sampleCount = 2048;
-                        NSError* e = nil;
-                        samples = [device->device newCounterSampleBufferWithDescriptor:d error:&e];
-                        if (!samples)
-                            std::fprintf(stderr, "gpu profile: %s\n", e ? e.localizedDescription.UTF8String : "no sample buffer");
-                    }
-            }
-            if (!samples || sampled.size() >= 1024)
-            {
-                encoder = [buffer computeCommandEncoder];
-                return;
-            }
-            MTLComputePassDescriptor* d = [MTLComputePassDescriptor computePassDescriptor];
-            d.sampleBufferAttachments[0].sampleBuffer = samples;
-            d.sampleBufferAttachments[0].startOfEncoderSampleIndex = 2 * sampled.size();
-            d.sampleBufferAttachments[0].endOfEncoderSampleIndex = 2 * sampled.size() + 1;
-            encoder = [buffer computeCommandEncoderWithDescriptor:d];
-            encoder.label = [NSString stringWithUTF8String:name];
-            sampled.push_back(name);
-        }
         void use(int k)
         {
-            if (profiling()) profiled_encoder(kernel_names[k]);
-            else if (!encoder) encoder = [buffer computeCommandEncoder];
-            [encoder setComputePipelineState:device->pipelines[static_cast<size_t>(k)]];
+            gulliver_mtl_use(cmds, k, false, kernel_names[k]);
         }
         /* Le noyau mv_nax des petits lots (metal_kernels_nax.metal) pour un produit de plusieurs tokens, ou -1 : sur
            les accélérateurs, quand les lignes de chaque matrice sont un multiple de 32 et les colonnes de 64.
@@ -345,78 +351,32 @@ namespace gulliver
         }
         void use_nax(int k)
         {
-            if (profiling()) profiled_encoder(nax_attention_names[k]);
-            else if (!encoder) encoder = [buffer computeCommandEncoder];
-            [encoder setComputePipelineState:device->nax[static_cast<size_t>(k)]];
-        }
-        void report_profile()
-        {
-            if (!samples || sampled.empty())
-            {
-                static bool told = false;
-                if (!told) std::fprintf(stderr, "gpu profile: no samples (%s)\n", samples ? "nothing sampled" : "no sample buffer");
-                told = true;
-                return;
-            }
-            NSData* data = [samples resolveCounterRange:NSMakeRange(0, 2 * sampled.size())];
-            if (!data) { std::fprintf(stderr, "gpu profile: the samples do not resolve\n"); return; }
-            const MTLCounterResultTimestamp* t = (const MTLCounterResultTimestamp*)data.bytes;
-            static std::map<std::string, std::pair<double, long>> total;
-            static int passes = 0;
-            for (size_t i = 0; i < sampled.size(); ++i)
-            {
-                const uint64_t a = t[2 * i].timestamp, b = t[2 * i + 1].timestamp;
-                if (a == MTLCounterErrorValue || b == MTLCounterErrorValue || b < a) continue;
-                auto& e = total[sampled[i]];
-                e.first += double(b - a);
-                e.second += 1;
-            }
-            sampled.clear();
-            static const int period = [] {
-                const int v = std::atoi(std::getenv("GULLIVER_GPU_PROFILE"));
-                return v > 0 ? v : 64;
-            }();
-            if (++passes < period) return;
-            std::vector<std::pair<double, std::string>> rows;
-            double sum = 0;
-            for (const auto& e : total)
-            {
-                rows.push_back({ e.second.first, e.first + " x" + std::to_string(e.second.second / passes) });
-                sum += e.second.first;
-            }
-            std::sort(rows.rbegin(), rows.rend());
-            std::fprintf(stderr, "gpu profile over %d passes (timestamp units per pass, share):\n", passes);
-            for (const auto& e : rows)
-                std::fprintf(stderr, "  %-34s %10.0f  %5.1f %%\n", e.second.c_str(), e.first / passes, 100.0 * e.first / sum);
-            total.clear();
-            passes = 0;
+            gulliver_mtl_use(cmds, k, true, nax_attention_names[k]);
         }
         void close()
         {
-            if (encoder) [encoder endEncoding];
-            encoder = nil;
+            gulliver_mtl_close(cmds);
         }
         void bind(metal_view v, unsigned index)
         {
-            [encoder setBuffer:v.buffer->impl_->buffer offset:v.offset atIndex:index];
+            gulliver_mtl_bind(cmds, v.buffer->impl_->buffer, static_cast<long>(v.offset), index);
         }
         template <typename T>
-        void args(const T& a, unsigned index) { [encoder setBytes:&a length:sizeof(T) atIndex:index]; }
+        void args(const T& a, unsigned index) { gulliver_mtl_args(cmds, &a, sizeof(T), index); }
         void groups(unsigned x, unsigned y, unsigned z, unsigned threads)
         {
-            [encoder dispatchThreadgroups:MTLSizeMake(x, y, z) threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
+            gulliver_mtl_groups(cmds, x, y, z, threads);
         }
         // Un lancement dont les nombres de threadgroups sont dans indirect, à l'octet offset, écrits par un noyau
         // précédent de la même commande.
         void groups_indirect(metal_view indirect, size_t offset, unsigned threads)
         {
-            [encoder dispatchThreadgroupsWithIndirectBuffer:indirect.buffer->impl_->buffer
-                indirectBufferOffset:indirect.offset + offset threadsPerThreadgroup:MTLSizeMake(threads, 1, 1)];
+            gulliver_mtl_groups_indirect(cmds, indirect.buffer->impl_->buffer, static_cast<long>(indirect.offset + offset),
+                threads);
         }
         void grid(unsigned x, unsigned y, unsigned z)
         {
-            const NSUInteger w = std::min<NSUInteger>(x, 256);
-            [encoder dispatchThreads:MTLSizeMake(x, y, z) threadsPerThreadgroup:MTLSizeMake(w, 1, 1)];
+            gulliver_mtl_grid(cmds, x, y, z);
         }
     };
 
@@ -426,99 +386,46 @@ namespace gulliver
 
     std::unique_ptr<metal_device> metal_device::open(std::string& why)
     {
-        @autoreleasepool
+        static_assert(sizeof(kernel_names) / sizeof(kernel_names[0]) == k_count, "a kernel without its name");
+        std::unique_ptr<metal_device> d(new metal_device);
+        impl& m = *d->impl_;
+        char* reason = nullptr;
+        long size = 0;
+        m.gpu = gulliver_mtl_open(metal_source, metal_nax_source, kernel_names, k_count, nax_attention_names,
+            static_cast<long>(sizeof(nax_attention_names) / sizeof(nax_attention_names[0])), &reason, &size);
+        if (!m.gpu)
         {
-            std::unique_ptr<metal_device> d(new metal_device);
-            impl& m = *d->impl_;
-            m.device = MTLCreateSystemDefaultDevice();
-            if (!m.device)
-            {
-                why = "no GPU that Metal reaches";
-                return nullptr;
-            }
-            m.name = m.device.name.UTF8String;
-            m.queue = [m.device newCommandQueue];
-            NSError* error = nil;
-            MTLCompileOptions* options = [MTLCompileOptions new];
-            m.library = [m.device newLibraryWithSource:[NSString stringWithUTF8String:metal_source]
-                options:options error:&error];
-            if (!m.library)
-            {
-                why = std::string("the Metal kernels do not compile: ")
-                    + (error ? error.localizedDescription.UTF8String : "unknown error");
-                return nullptr;
-            }
-            static_assert(sizeof(kernel_names) / sizeof(kernel_names[0]) == k_count, "a kernel without its name");
-            for (const char* k : kernel_names)
-            {
-                id<MTLFunction> f = [m.library newFunctionWithName:[NSString stringWithUTF8String:k]];
-                id<MTLComputePipelineState> p = f ? [m.device newComputePipelineStateWithFunction:f error:&error] : nil;
-                if (!p)
-                {
-                    why = std::string("the Metal kernel ") + k + " cannot be prepared"
-                        + (error ? std::string(": ") + error.localizedDescription.UTF8String : std::string());
-                    return nullptr;
-                }
-                m.pipelines.push_back(p);
-            }
-            auto open_nax = [](metal_device::impl& m)
-            {
-                if (std::getenv("GULLIVER_NO_NAX")) { m.nax_note = "neural accelerators off (GULLIVER_NO_NAX)"; return; }
-                if (@available(macOS 26.2, *))
-                {
-                    const std::string arch = m.device.architecture.name.UTF8String;   // « applegpu_g17s »
-                    const size_t g = arch.find("_g");
-                    const int gen = g == std::string::npos ? 0 : std::atoi(arch.c_str() + g + 2);
-                    const bool p_chip = !arch.empty() && arch.back() == 'p';
-                    if (gen < (p_chip ? 18 : 17)) { m.nax_note = "no neural accelerators (" + arch + ")"; return; }
-                    NSError* error = nil;
-                    MTLCompileOptions* options = [MTLCompileOptions new];
-                    options.languageVersion = MTLLanguageVersion4_0;
-                    id<MTLLibrary> lib = [m.device newLibraryWithSource:[NSString stringWithUTF8String:metal_nax_source]
-                        options:options error:&error];
-                    if (!lib)
-                    {
-                        m.nax_note = std::string("neural accelerator kernels do not compile: ")
-                            + (error ? error.localizedDescription.UTF8String : "unknown error");
-                        return;
-                    }
-                    std::vector<id<MTLComputePipelineState>> p;
-                    for (const char* k : nax_attention_names)
-                    {
-                        id<MTLFunction> f = [lib newFunctionWithName:[NSString stringWithUTF8String:k]];
-                        id<MTLComputePipelineState> s = f ? [m.device newComputePipelineStateWithFunction:f error:&error] : nil;
-                        if (!s) { m.nax_note = std::string("the kernel ") + k + " cannot be prepared"; return; }
-                        p.push_back(s);
-                    }
-                    m.nax = std::move(p);
-                    m.nax_note = "neural accelerators (" + arch + ")";
-                }
-                else
-                    m.nax_note = "no neural accelerators (macOS before 26.2)";
-            };
-            open_nax(m);
-            return d;
+            why = take(reason, size);
+            return nullptr;
         }
+        m.name = take(gulliver_mtl_text(m.gpu, 0, &size), size);
+        m.nax_note = take(gulliver_mtl_text(m.gpu, 1, &size), size);
+        m.max_buffer = gulliver_mtl_number(m.gpu, 0);
+        m.working_set = gulliver_mtl_number(m.gpu, 1);
+        m.kernels = static_cast<int>(gulliver_mtl_number(m.gpu, 2));
+        m.nax.n = static_cast<size_t>(gulliver_mtl_number(m.gpu, 3));
+        return d;
     }
 
     const std::string& metal_device::name() const { return impl_->name; }
 
-    uint64_t metal_device::max_buffer_bytes() const { return impl_->device.maxBufferLength; }
+    uint64_t metal_device::max_buffer_bytes() const { return impl_->max_buffer; }
 
-    uint64_t metal_device::working_set_bytes() const { return impl_->device.recommendedMaxWorkingSetSize; }
+    uint64_t metal_device::working_set_bytes() const { return impl_->working_set; }
 
-    int metal_device::kernel_count() const { return static_cast<int>(impl_->pipelines.size()); }
+    int metal_device::kernel_count() const { return impl_->kernels; }
 
     metal_buffer metal_device::allocate(size_t bytes)
     {
         metal_buffer b;
-        id<MTLBuffer> buffer = [impl_->device newBufferWithLength:std::max<size_t>(bytes, 16)
-            options:MTLResourceStorageModeShared];
+        const size_t length = std::max<size_t>(bytes, 16);
+        void* contents = nullptr;
+        void* buffer = gulliver_mtl_allocate(impl_->gpu, static_cast<long>(length), &contents);
         if (!buffer) return b;
-        std::memset(buffer.contents, 0, buffer.length);
+        std::memset(contents, 0, length);
         b.impl_ = std::make_shared<metal_buffer::impl>();
         b.impl_->buffer = buffer;
-        b.contents_ = buffer.contents;
+        b.contents_ = contents;
         b.bytes_ = bytes;
         return b;
     }
@@ -530,9 +437,8 @@ namespace gulliver
         const uintptr_t p = reinterpret_cast<uintptr_t>(data);
         const uintptr_t first = p / page * page;
         const uintptr_t end = (p + bytes + page - 1) / page * page;
-        if (end - first > impl_->device.maxBufferLength) return b;
-        id<MTLBuffer> buffer = [impl_->device newBufferWithBytesNoCopy:reinterpret_cast<void*>(first)
-            length:end - first options:MTLResourceStorageModeShared deallocator:nil];
+        if (end - first > impl_->max_buffer) return b;
+        void* buffer = gulliver_mtl_wrap(impl_->gpu, reinterpret_cast<void*>(first), static_cast<long>(end - first));
         if (!buffer) return b;
         offset = p - first;
         b.impl_ = std::make_shared<metal_buffer::impl>();
@@ -550,14 +456,13 @@ namespace gulliver
     metal_device::commands::commands(metal_device& device) : impl_(new impl)
     {
         impl_->device = device.impl_.get();
-        impl_->buffer = [impl_->device->queue commandBuffer];
-        impl_->encoder = [impl_->buffer computeCommandEncoder];
+        impl_->cmds = gulliver_mtl_begin(impl_->device->gpu);
     }
 
     metal_device::commands::~commands()
     {
-        // Les commandes jamais terminées sont abandonnées : leur encodeur doit se terminer avant de disparaître.
-        impl_->close();
+        // Les commandes jamais terminées sont abandonnées : leur encodeur se termine avant de disparaître (Swift).
+        gulliver_mtl_commands_release(impl_->cmds);
     }
 
     bool metal_device::commands::dequantize(gulliver::ggml_type type, metal_view W, long rows, long cols, metal_view out,
@@ -588,35 +493,18 @@ namespace gulliver
         unsigned cols, unsigned w_stride, metal_view Y, unsigned y_stride, float alpha, float beta)
     {
         if (rows == 0 || cols == 0) return;
-        impl_->close();
-        id<MTLDevice> device = impl_->device->device;
-        auto matrix = [](metal_view v, unsigned r, unsigned c, unsigned stride) {
-            MPSMatrixDescriptor* d = [MPSMatrixDescriptor matrixDescriptorWithRows:r columns:c
-                rowBytes:stride * sizeof(float) dataType:MPSDataTypeFloat32];
-            return [[MPSMatrix alloc] initWithBuffer:v.buffer->impl_->buffer offset:v.offset descriptor:d];
-        };
-        MPSMatrixMultiplication* mm = [[MPSMatrixMultiplication alloc] initWithDevice:device transposeLeft:NO
-            transposeRight:YES resultRows:rows resultColumns:cols interiorColumns:inner alpha:alpha beta:beta];
-        [mm encodeToCommandBuffer:impl_->buffer leftMatrix:matrix(X, rows, inner, x_stride)
-            rightMatrix:matrix(Wf, cols, inner, w_stride) resultMatrix:matrix(Y, rows, cols, y_stride)];
+        gulliver_mtl_gemm(impl_->cmds, X.buffer->impl_->buffer, static_cast<long>(X.offset), rows, inner, x_stride,
+            Wf.buffer->impl_->buffer, static_cast<long>(Wf.offset), cols, w_stride, Y.buffer->impl_->buffer,
+            static_cast<long>(Y.offset), y_stride, alpha, beta, false);
     }
 
     void metal_device::commands::gemm_half(metal_view X, unsigned rows, unsigned inner, unsigned x_stride, metal_view Wh,
         unsigned cols, unsigned w_stride, metal_view Y, unsigned y_stride, float alpha, float beta)
     {
         if (rows == 0 || cols == 0) return;
-        impl_->close();
-        id<MTLDevice> device = impl_->device->device;
-        auto matrix = [](metal_view v, unsigned r, unsigned c, unsigned stride, MPSDataType t, size_t bytes) {
-            MPSMatrixDescriptor* d = [MPSMatrixDescriptor matrixDescriptorWithRows:r columns:c
-                rowBytes:stride * bytes dataType:t];
-            return [[MPSMatrix alloc] initWithBuffer:v.buffer->impl_->buffer offset:v.offset descriptor:d];
-        };
-        MPSMatrixMultiplication* mm = [[MPSMatrixMultiplication alloc] initWithDevice:device transposeLeft:NO
-            transposeRight:YES resultRows:rows resultColumns:cols interiorColumns:inner alpha:alpha beta:beta];
-        [mm encodeToCommandBuffer:impl_->buffer leftMatrix:matrix(X, rows, inner, x_stride, MPSDataTypeFloat16, 2)
-            rightMatrix:matrix(Wh, cols, inner, w_stride, MPSDataTypeFloat16, 2)
-            resultMatrix:matrix(Y, rows, cols, y_stride, MPSDataTypeFloat32, 4)];
+        gulliver_mtl_gemm(impl_->cmds, X.buffer->impl_->buffer, static_cast<long>(X.offset), rows, inner, x_stride,
+            Wh.buffer->impl_->buffer, static_cast<long>(Wh.offset), cols, w_stride, Y.buffer->impl_->buffer,
+            static_cast<long>(Y.offset), y_stride, alpha, beta, true);
     }
 
     void metal_device::commands::to_half(metal_view x, unsigned rows, unsigned cols, unsigned x_stride, metal_view y,
@@ -1365,50 +1253,37 @@ namespace gulliver
 
     void metal_device::commands::flush()
     {
-        // Le relevé par noyau (GULLIVER_GPU_PROFILE) lit ses horodatages dans un seul tampon.
-        if (impl::profiling()) return;
-        impl_->close();
-        [impl_->buffer commit];
-        impl_->sent.push_back(impl_->buffer);
-        impl_->buffer = [impl_->device->queue commandBuffer];
-        impl_->encoder = [impl_->buffer computeCommandEncoder];
+        // Le relevé par noyau (GULLIVER_GPU_PROFILE) lit ses horodatages dans un seul tampon : Swift n'envoie rien.
+        gulliver_mtl_flush(impl_->cmds);
     }
 
     void metal_device::commands::finish()
     {
-        impl_->close();
-        [impl_->buffer commit];
-        [impl_->buffer waitUntilCompleted];
-        if (impl::profiling()) impl_->report_profile();
-        // Les tampons envoyés plus tôt se sont exécutés avant le dernier.
-        impl_->sent.push_back(impl_->buffer);
-        for (id<MTLCommandBuffer> b : impl_->sent)
-            if (b.status == MTLCommandBufferStatusError)
-                throw std::runtime_error(std::string("the GPU failed the commands: ")
-                    + (b.error ? b.error.localizedDescription.UTF8String : "unknown error"));
+        long size = 0;
+        char* error = gulliver_mtl_finish(impl_->cmds, &size);
+        if (error) throw std::runtime_error(take(error, size));
     }
 
     double metal_device::commands::gpu_milliseconds() const
     {
-        const id<MTLCommandBuffer> first = impl_->sent.empty() ? impl_->buffer : impl_->sent.front();
-        return (impl_->buffer.GPUEndTime - first.GPUStartTime) * 1000.0;
+        return gulliver_mtl_gpu_milliseconds(impl_->cmds);
     }
 
     json metal_describe()
     {
-        @autoreleasepool
-        {
-            id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-            if (!device) return json();
-            json d = json::object();
-            d["type"] = "gpu";
-            d["name"] = device.name.UTF8String;
-            d["api"] = "Metal";
-            d["memory"] = static_cast<unsigned long long>(device.recommendedMaxWorkingSetSize);
-            d["max_buffer"] = static_cast<unsigned long long>(device.maxBufferLength);
-            d["unified_memory"] = static_cast<bool>(device.hasUnifiedMemory);
-            return d;
-        }
+        char* name = nullptr;
+        long size = 0;
+        uint64_t memory = 0, max_buffer = 0;
+        bool unified = false;
+        if (!gulliver_mtl_describe(&name, &size, &memory, &max_buffer, &unified)) return json();
+        json d = json::object();
+        d["type"] = "gpu";
+        d["name"] = take(name, size);
+        d["api"] = "Metal";
+        d["memory"] = static_cast<unsigned long long>(memory);
+        d["max_buffer"] = static_cast<unsigned long long>(max_buffer);
+        d["unified_memory"] = unified;
+        return d;
     }
 
 }

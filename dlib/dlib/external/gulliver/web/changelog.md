@@ -2,6 +2,23 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.45.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Le moteur GPU parle à Metal en Swift.** Les appels à Metal du moteur passent de `engine/metal_device.mm` à `engine/metal_device.swift` : ouverture et noyaux, tampons, gestes de l'encodeur, produits MPS, envoi des commandes, relevé par noyau. Ils sont rangés dans une bibliothèque Swift à part de celle du service. Le choix des noyaux, leurs arguments et leurs grilles restent en C++ (`engine/metal_device.cpp`), sans changement.
+
+### Performances
+
+- **Aucune perte.** La perplexité sur le GPU est identique au chiffre près sur Qwen3.5 4B (11,5002), Qwen3-VL 4B (15,3686) et Qwen 3.6 11B-A3B (31,0860). En mesures alternées puis croisées avec la version Objective-C++ :
+  - l'écriture est la même (72,7 à 72,8 et 90,7 à 90,9 tokens/s) ;
+  - la lecture d'un long prompt aussi (2 517 contre 2 502 tokens/s) ;
+  - le modèle à experts lit 1 217,5 tokens/s contre 1 216,9, et écrit 74,8 contre 74,7.
+
+  Pour ce dernier, la vérification d'exclusivité de Swift a été coupée : elle lui coûtait 0,5 % à la lecture.
+
+---
+
 ## 7.44.1 — 1er décembre 2026
 
 ### Plateforme
