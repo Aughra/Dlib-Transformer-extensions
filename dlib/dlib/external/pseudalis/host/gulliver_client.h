@@ -8,10 +8,11 @@
 #include <string>
 
 #include "../common/json.h"
+#include "describer.h"
 
 namespace pseudalis
 {
-    class gulliver_client
+    class gulliver_client : public picture_describer
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
@@ -37,12 +38,12 @@ namespace pseudalis
         gulliver_client();
 
         // {"enabled", "found", "port", "model", "reason"}
-        json status();
-        void set_enabled(bool on);
+        json status() override;
+        void set_enabled(bool on) override;
 
         // La description, ou une chaîne vide avec la raison dans error.
         std::string describe(const std::string& bytes, const std::string& media_type, const std::string& language,
-            std::string& error);
+            std::string& error) override;
 
         // Le dossier de données de Gulliver sur cet ordinateur, vide quand il n'en a pas.
         static std::string gulliver_data_dir();

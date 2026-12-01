@@ -217,6 +217,11 @@
      "desc": "Ce que chaque version apporte."
     },
     {
+     "path": "docs/pseudalis/fusion-plan.md",
+     "title": "Fusion de Pseudalis dans Gulliver",
+     "desc": "Le plan : une seule application, puis Pseudalis sans dlib."
+    },
+    {
      "path": "docs/pseudalis/notes-pour-l-auteur.md",
      "title": "Notes pour l'auteur (Pseudalis)",
      "desc": "Ce que le portage révèle sur Pseudalis."

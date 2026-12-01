@@ -91,6 +91,7 @@ Quand Gulliver tourne et que l'un de ses modèles lit les images, Pseudalis lui 
 | `drive/`, `refused/` | Le lecteur et ses fichiers refusés |
 | `certificates/` | L'autorité locale et le certificat du serveur |
 | `logs/` | Le journal du service |
+| `service.lock` | Le verrou du programme qui tient le dossier (3.8.0) : un second service sur le même dossier est refusé, « the data folder … is already open in another program » |
 
 Un `admin.token` laissé par une version antérieure n'est plus lu.
 

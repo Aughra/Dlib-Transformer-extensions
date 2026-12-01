@@ -30,6 +30,7 @@
 #include "../common/log.h"
 #include "../common/platform.h"
 #include "../common/version.h"
+#include "gulliver_client.h"
 #include "service.h"
 
 namespace
@@ -60,6 +61,8 @@ namespace
         while (!stop_requested)
         {
             pseudalis::service svc;
+            // Le service séparé joint Gulliver par son interface pour décrire les images.
+            svc.set_describer(std::make_shared<pseudalis::gulliver_client>());
             {
                 std::lock_guard<std::mutex> lock(current_m);
                 current = &svc;

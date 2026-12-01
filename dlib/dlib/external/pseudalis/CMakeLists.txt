@@ -11,7 +11,7 @@
 # l'application web.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 3.7.0 LANGUAGES C CXX)
+project(pseudalis VERSION 3.8.0 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -106,11 +106,11 @@ set_target_properties(pseudalis-engine PROPERTIES CXX_VISIBILITY_PRESET hidden C
 # Le service, qui charge le moteur.
 set(PSEUDALIS_SERVICE_SOURCES common/engine_loader.cpp host/main.cpp host/service.cpp host/server.cpp
    host/settings.cpp host/store.cpp host/vault.cpp host/keys.cpp host/gulliver_client.cpp
-   host/http_fetch.cpp host/crypto.cpp host/certificates.cpp
+   host/http_fetch.cpp host/proxy.cpp host/crypto.cpp host/certificates.cpp host/standalone.cpp
    # Les lecteurs : deux dossiers du dossier de données, surveillés par le service.
    host/drive_folders.cpp)
 add_executable(pseudalis-service ${PSEUDALIS_SERVICE_SOURCES})
-target_include_directories(pseudalis-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(pseudalis-service PRIVATE ${CMAKE_BINARY_DIR}/generated ${PSEUDALIS_DLIB_DIR}/external/httplib)
 target_link_libraries(pseudalis-service PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib "-framework Security")
 target_compile_options(pseudalis-service PRIVATE ${PSEUDALIS_WARNINGS})
 add_dependencies(pseudalis-service pseudalis-engine)

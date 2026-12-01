@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Pseudalis 3.8.0 : le service s'ouvre sans serveur (fusion dans Gulliver, phase 1, étape 1c)
+
+- **Quoi** : `service::open()` / `close()` (dossier, verrou `service.lock` par `flock`, clés, coffre, base, moteur, lecteur, tâches de fond) ; `service::run()` du service séparé déplacé dans `host/standalone.cpp` (serveur HTTPS, réseau de la maison, certificats, téléchargements), arrêté par un crochet (`set_stop_hook`) ; `install_guards()` (Host, origine, en-têtes, erreurs) séparé de `install_routes(srv, svc, prefix, web)` ; `body_refused()` pour la taille des corps ; interface `picture_describer` (`host/describer.h`), que `gulliver_client` implémente ; `host/proxy.{h,cpp}` sorti de `http_fetch.cpp` ; `server.cpp` inclut `<httplib.h>` (celui de l'hôte).
+- **Fichiers** : `dlib/dlib/external/pseudalis/{CMakeLists.txt,common/version.h,host/{service.h,service.cpp,server.cpp,standalone.cpp,describer.h,gulliver_client.h,main.cpp,http_fetch.h,http_fetch.cpp,proxy.h,proxy.cpp},web/{changelog.md,openapi.json}}` ; `docs/pseudalis/{guide.md,differences-mac-windows.md,fusion-plan.md}`, `logs/reprise.md`.
+- **Pourquoi** : Gulliver doit pouvoir ouvrir Pseudalis dans son propre service et poser ses routes sur son serveur ; le verrou empêche le service séparé et Gulliver de traiter ensemble les mêmes dossiers surveillés. Plan écrit dans `docs/pseudalis/fusion-plan.md`.
+- **Étapes** : construction sans avertissement ; test complet 37 étapes sur 37 ; essai du verrou dans le bloc-notes (second service refusé avec le message, premier intact).
+
 ## 2026-12-01 — Pseudalis 3.7.0 : le moteur en bibliothèque à part (fusion dans Gulliver, phase 1)
 
 - **Quoi** : le moteur se construit en `bin/lib/libpseudalis-engine.dylib` (cible `pseudalis-engine`, symboles cachés sauf les 12 fonctions `psd_*`) ; `engine_library::load(path, error)` l'ouvre par `dlopen` (RTLD_LOCAL) et vérifie la version de son interface ; `default_path()` : `PSEUDALIS_ENGINE`, sinon `lib/` à côté du programme. Le mode intégré (`PSEUDALIS_ENGINE_STATIC`) reste pour qui compile le moteur (tests).

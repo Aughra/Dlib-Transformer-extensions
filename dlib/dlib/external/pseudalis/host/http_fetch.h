@@ -42,9 +42,6 @@ namespace pseudalis
     !*/
     void set_http_proxy(const std::string& setting);
 
-    // Si une valeur du réglage "proxy" est valide.
-    bool valid_proxy_setting(const std::string& setting);
-
     /*!
         ensures
             - Arrête les clients déjà enregistrés et empêche les suivants de se connecter.

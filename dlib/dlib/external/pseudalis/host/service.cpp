@@ -1,6 +1,5 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#include <dlib/external/httplib/httplib.h>
 
 #include "service.h"
 
@@ -10,14 +9,16 @@
 #include <cstdlib>
 #include <set>
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 
 #include "../common/log.h"
 #include "../common/platform.h"
 #include "../common/version.h"
-#include "certificates.h"
 #include "crypto.h"
 #include "drive.h"
-#include "http_fetch.h"
 #include "keys.h"
 
 namespace pseudalis
@@ -75,8 +76,7 @@ namespace pseudalis
 
     service::~service()
     {
-        stop();
-        if (background_.joinable()) background_.join();
+        close();
         wipe(master_);
     }
 
@@ -85,40 +85,14 @@ namespace pseudalis
         stopping_ = true;
         wake_.notify_all();
         std::lock_guard<std::mutex> lock(server_m_);
-        if (server_) server_->stop();
-        if (lan_server_) lan_server_->stop();
+        if (stop_hook_) stop_hook_();
     }
 
-    /*
-        Le serveur du réseau de la maison (fork pour macOS) : en HTTP simple sur chaque adresse du Mac, au port
-        lan_port, sans mot de passe.  Un port qui ne s'ouvre pas laisse le service au Mac seul, avec un avertissement.
-    */
-    void service::start_lan_server(const host_settings& st)
+    void service::set_stop_hook(std::function<void()> hook)
     {
-        if (!st.lan) return;
-        std::unique_ptr<httplib::Server> lan(new httplib::Server);
-        lan->set_payload_max_length(static_cast<size_t>(2048 + 1) << 20);
-        lan->set_keep_alive_timeout(1);
-        lan->set_keep_alive_max_count(20);
-        lan->set_read_timeout(30);
-        lan->set_write_timeout(60);
-        lan->new_task_queue = []() { return new httplib::ThreadPool(4, 16, 32); };
-        lan->set_socket_options([](socket_t sock) { httplib::set_socket_opt(sock, SOL_SOCKET, SO_REUSEADDR, 1); });
-        if (!lan->bind_to_port("0.0.0.0", st.lan_port))
-        {
-            log_warning("server: the network access cannot open the port " + std::to_string(st.lan_port));
-            return;
-        }
-        install_routes(*lan, *this, st.lan_port);
-        {
-            std::lock_guard<std::mutex> lock(server_m_);
-            if (stopping_) return;
-            lan_server_ = std::move(lan);
-        }
-        log_warning("server: the network access has no password: every device of the network may use the service, "
-                    "at http://<address of the Mac>:" + std::to_string(st.lan_port) + "/");
-        httplib::Server* server = lan_server_.get();
-        lan_thread_ = std::thread([server]() { server->listen_after_bind(); });
+        std::lock_guard<std::mutex> lock(server_m_);
+        stop_hook_ = std::move(hook);
+        if (stopping_ && stop_hook_) stop_hook_();
     }
 
     void service::request_restart()
@@ -216,17 +190,35 @@ namespace pseudalis
         return true;
     }
 
-    bool service::run(std::string& error)
+    bool service::open(std::string& error)
+    {
+        const bool ok = open_parts(error);
+        if (!ok) close();
+        return ok;
+    }
+
+    bool service::open_parts(std::string& error)
     {
         started_ = now_unix();
-        // Une exécution précédente de ce processus a annulé les téléchargements en s'arrêtant.
-        http_restore();
         program_dir_ = executable_dir();
         data_dir_ = pseudalis::data_dir();
         std::string e;
         if (!secure_folder(data_dir_, e))
         {
             error = "the data folder " + data_dir_ + " cannot be prepared: " + e;
+            return false;
+        }
+        /*
+            Un seul programme à la fois sur un dossier de données (Pseudalis 3.8.0) : le service séparé et
+            Gulliver traiteraient sinon ensemble les mêmes dossiers surveillés.  Le verrou part avec le
+            descripteur, à la fermeture ou à la fin du processus.
+        */
+        lock_fd_ = ::open(join_path(data_dir_, "service.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (lock_fd_ < 0 || flock(lock_fd_, LOCK_EX | LOCK_NB) != 0)
+        {
+            if (lock_fd_ >= 0) ::close(lock_fd_);
+            lock_fd_ = -1;
+            error = "the data folder " + data_dir_ + " is already open in another program";
             return false;
         }
         make_dirs(join_path(data_dir_, "logs"));
@@ -286,13 +278,7 @@ namespace pseudalis
             work_.init(std::max(2, slots));
         }
 
-        // Les certificats du serveur local, et la confiance accordée à une nouvelle autorité.
-        const std::string cert_dir = join_path(data_dir_, "certificates");
-        bool renewed = false;
-        if (!ensure_certificates(cert_dir, renewed, error)) return false;
-
-        set_http_proxy(st.proxy);
-        gulliver_.set_enabled(st.gulliver != "off");
+        describer_->set_enabled(st.gulliver != "off");
 
         // Le lecteur.
         drive_.reset(new drive_host(*this));
@@ -303,68 +289,6 @@ namespace pseudalis
             else log_warning("drive: " + de);
         }
 
-        // Le serveur.
-        std::string cert_pem, key_pem;
-        if (!read_file(certificate_paths(cert_dir).server_cert, cert_pem) || !read_server_key(cert_dir, key_pem))
-        {
-            wipe_secret(key_pem);
-            error = "the certificate or the key of the local server cannot be read in " + cert_dir;
-            return false;
-        }
-        {
-            std::lock_guard<std::mutex> lock(server_m_);
-            if (stopping_)
-            {
-                wipe_secret(key_pem);
-                return true;
-            }
-            httplib::SSLServer::PemMemory pem = {};
-            pem.cert_pem = cert_pem.c_str();
-            pem.cert_pem_len = cert_pem.size();
-            pem.key_pem = key_pem.c_str();
-            pem.key_pem_len = key_pem.size();
-            server_.reset(new httplib::SSLServer(pem));
-        }
-        wipe_secret(key_pem);
-        if (!server_->is_valid())
-        {
-            error = "the TLS configuration of the server failed";
-            return false;
-        }
-        // Au plus la borne des fichiers des réglages (les routes vérifient la borne actuelle) ; une
-        // connexion inactive depuis une seconde part, pour que les sondages des icônes ne retiennent
-        // aucun worker.
-        server_->set_payload_max_length(static_cast<size_t>(2048 + 1) << 20);
-        server_->set_keep_alive_timeout(1);
-        server_->set_keep_alive_max_count(20);
-        server_->set_read_timeout(30);
-        server_->set_write_timeout(60);
-        server_->new_task_queue = []() { return new httplib::ThreadPool(8, 32, 64); };
-        // Permet de reprendre rapidement le port après l'arrêt de l'instance précédente.
-        server_->set_socket_options([](socket_t sock) {
-            httplib::set_socket_opt(sock, SOL_SOCKET, SO_REUSEADDR, 1);
-        });
-        // L'exécution précédente, ou le processus précédent, peut encore être en train de libérer le
-        // port : retenté pendant dix secondes.
-        bool bound = false;
-        for (int attempt = 0; attempt < 40 && !bound && !stopping_; ++attempt)
-        {
-            if (attempt > 0) std::this_thread::sleep_for(std::chrono::milliseconds(250));
-            bound = server_->bind_to_port("127.0.0.1", port_);
-        }
-        if (!bound)
-        {
-            error = "the port " + std::to_string(port_) + " is in use or cannot be opened";
-            if (drive_) drive_->stop();
-            return false;
-        }
-        install_routes(*server_, *this);
-        {
-            std::lock_guard<std::mutex> lock(server_m_);
-            if (stopping_) server_->stop();
-        }
-        log_info("server: https://localhost:" + std::to_string(port_) + "/");
-        start_lan_server(st);
         background_ = std::thread([this]() {
             try
             {
@@ -375,20 +299,20 @@ namespace pseudalis
                 log_error("service: the background tasks stopped: " + std::string(x.what()));
             }
         });
-        server_->listen_after_bind();
-        {
-            std::lock_guard<std::mutex> lock(server_m_);
-            if (lan_server_) lan_server_->stop();
-        }
-        if (lan_thread_.joinable()) lan_thread_.join();
-        lan_server_.reset();
+        return true;
+    }
 
+    void service::close()
+    {
         stop();
-        http_cancel_all("the service stops");
         if (background_.joinable()) background_.join();
         if (drive_) drive_->stop();
-        log_info("service: stopped");
-        return true;
+        if (lock_fd_ >= 0)
+        {
+            ::close(lock_fd_);
+            lock_fd_ = -1;
+            log_info("service: closed");
+        }
     }
 
     void service::background_loop()
@@ -472,7 +396,7 @@ namespace pseudalis
             history["limit"] = history_limit_;
             j["history"] = history;
         }
-        j["gulliver"] = gulliver_.status();
+        j["gulliver"] = describer_->status();
         return j;
     }
 
@@ -519,7 +443,7 @@ namespace pseudalis
             if (known && !rec.description.empty() && vault_->get(rec.description, description)) return description;
             if (st.gulliver != "off" && !stopping_ && std::chrono::steady_clock::now() < describe_until)
             {
-                description = gulliver_.describe(p.bytes, p.media_type, lang, why);
+                description = describer_->describe(p.bytes, p.media_type, lang, why);
                 if (description.empty()) log_info("pictures: " + p.id + " without description: " + why);
             }
             if (!record) return description;

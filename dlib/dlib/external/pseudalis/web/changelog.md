@@ -2,6 +2,20 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 3.8.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Le service s'ouvre sans serveur.** Le service se découpe en deux. D'un côté, ce qui ouvre le dossier de données, les clés, le coffre, la base, le moteur et le lecteur, et démarre les tâches de fond. De l'autre, le serveur HTTPS du service séparé (`host/standalone.cpp`). Les routes de l'interface s'installent sous un préfixe, sur le serveur de l'hôte. Gulliver pourra ainsi héberger Pseudalis dans son propre service, sans compiler les certificats ni les téléchargements.
+- Les descriptions d'images passent par une interface que l'hôte fournit. Le service séparé joint toujours Gulliver par son interface pour cela.
+- L'analyse de l'adresse d'un proxy est sortie des téléchargements (`host/proxy.cpp`), sans changement.
+
+### Sécurité
+
+- **Un seul programme à la fois sur un dossier de données.** Un verrou (`service.lock`) refuse un second service sur le même dossier, avec le message « the data folder … is already open in another program ». Deux programmes ne peuvent donc plus traiter ensemble les mêmes fichiers du lecteur. Vérifié : le second service est refusé, le premier continue.
+
+---
+
 ## 3.7.0 — 1er décembre 2026
 
 ### Plateforme

@@ -19,7 +19,8 @@
     pour qu'aucun site web ne puisse piloter le service par le navigateur.
 */
 
-#include <dlib/external/httplib/httplib.h>
+// cpp-httplib : celui de dlib pour le service séparé, celui de Gulliver quand Gulliver compile ce fichier.
+#include <httplib.h>
 
 #include <algorithm>
 #include <cctype>
@@ -30,7 +31,7 @@
 #include "../common/version.h"
 #include "crypto.h"
 #include "drive.h"
-#include "http_fetch.h"
+#include "proxy.h"
 #include "service.h"
 
 namespace pseudalis
@@ -256,7 +257,25 @@ namespace pseudalis
         }
     }
 
-    void install_routes(httplib::Server& srv, service& svc, int lan_port)
+    bool body_refused(const httplib::Request& req, httplib::Response& res, service& svc, const std::string& prefix)
+    {
+        /*
+            Un corps plus gros que ce que prend sa route est refusé avant d'être lu : les
+            fichiers jusqu'à la taille des réglages, un corps JSON jusqu'à 16 Mo.
+        */
+        const unsigned long long length = std::strtoull(req.get_header_value("Content-Length").c_str(), nullptr, 10);
+        const bool file_route = req.path == prefix + "/v1/anonymize" || req.path == prefix + "/v1/restore";
+        const unsigned long long limit = file_route
+            ? (static_cast<unsigned long long>(svc.settings().get().max_file_mb) + 1) << 20 : 16ull << 20;
+        if (length <= limit) return false;
+        user_error e;
+        e.set("the request is larger than the service takes", "file_too_large").arg("mb", std::to_string(limit >> 20));
+        res.set_header("Connection", "close");
+        send_error(res, 413, e);
+        return true;
+    }
+
+    void install_guards(httplib::Server& srv, service& svc, int lan_port)
     {
         const int port = svc.port();
         service* s = &svc;
@@ -281,24 +300,7 @@ namespace pseudalis
                 if (!origin.empty() && !is_local_origin(origin, port))
                     return refuse(403, "cross-origin requests are refused");
             }
-            /*
-                Un corps plus gros que ce que prend sa route est refusé avant d'être lu : les
-                fichiers jusqu'à la taille des réglages, un corps JSON jusqu'à 16 Mo.
-            */
-            const unsigned long long length =
-                std::strtoull(req.get_header_value("Content-Length").c_str(), nullptr, 10);
-            const bool file_route = req.path == "/v1/anonymize" || req.path == "/v1/restore";
-            const unsigned long long limit = file_route
-                ? (static_cast<unsigned long long>(s->settings().get().max_file_mb) + 1) << 20 : 16ull << 20;
-            if (length > limit)
-            {
-                user_error e;
-                e.set("the request is larger than the service takes", "file_too_large")
-                    .arg("mb", std::to_string(limit >> 20));
-                res.set_header("Connection", "close");
-                send_error(res, 413, e);
-                return httplib::Server::HandlerResponse::Handled;
-            }
+            if (body_refused(req, res, *s, std::string())) return httplib::Server::HandlerResponse::Handled;
             return httplib::Server::HandlerResponse::Unhandled;
         });
         srv.set_post_routing_handler([](const httplib::Request& req, httplib::Response& res) {
@@ -333,6 +335,11 @@ namespace pseudalis
             log_error("http: " + req.method + " " + req.path + ": " + what);
             send_error(res, 500, "the service could not process the request", "server_error");
         });
+    }
+
+    void install_routes(httplib::Server& srv, service& svc, const std::string& prefix, bool web)
+    {
+        service* s = &svc;
 
         /*
             L'administration (fork pour macOS) : ses routes sont ouvertes sur le Mac, sans jeton, comme celles
@@ -341,20 +348,20 @@ namespace pseudalis
         */
         auto admin = [](const httplib::Request&, httplib::Response&) { return true; };
 
-        srv.Get("/v1/health", [](const httplib::Request&, httplib::Response& res) {
+        srv.Get(prefix + "/v1/health", [](const httplib::Request&, httplib::Response& res) {
             json j = json::object();
             j["status"] = "ok";
             j["version"] = PSEUDALIS_VERSION;
             send_json(res, 200, j);
         });
-        srv.Get("/v1/info", [s](const httplib::Request&, httplib::Response& res) {
+        srv.Get(prefix + "/v1/info", [s](const httplib::Request&, httplib::Response& res) {
             json j = s->status();
             j.erase("updates");
             send_json(res, 200, j);
         });
 
         // Fichiers.
-        srv.Post("/v1/anonymize", [s](const httplib::Request& req, httplib::Response& res,
+        srv.Post(prefix + "/v1/anonymize", [s](const httplib::Request& req, httplib::Response& res,
                                       const httplib::ContentReader& reader) {
             work_slot slot(s->work());
             if (!busy_refused(slot, res)) return;
@@ -384,7 +391,7 @@ namespace pseudalis
             meta["report"] = r.report;
             send_file(req, res, r.bytes, r.name, meta);
         });
-        srv.Post("/v1/restore", [s](const httplib::Request& req, httplib::Response& res,
+        srv.Post(prefix + "/v1/restore", [s](const httplib::Request& req, httplib::Response& res,
                                     const httplib::ContentReader& reader) {
             work_slot slot(s->work());
             if (!busy_refused(slot, res)) return;
@@ -412,7 +419,7 @@ namespace pseudalis
             meta["report"] = r.report;
             send_file(req, res, r.bytes, r.name, meta);
         });
-        srv.Get("/v1/lookup", [s](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + "/v1/lookup", [s](const httplib::Request& req, httplib::Response& res) {
             file_record r;
             json j = json::object();
             const bool known = s->db().find_by_output(lower(req.get_param_value("sha256")), r) ||
@@ -440,7 +447,7 @@ namespace pseudalis
             }
             send_json(res, 200, j);
         });
-        srv.Post(R"(/v1/records/(\d+)/location)", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Post(prefix + R"(/v1/records/(\d+)/location)", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json body;
             if (!parse_body(req, res, body)) return;
@@ -483,9 +490,9 @@ namespace pseudalis
                 send_json(res, 200, out);
             };
         };
-        srv.Post("/v1/text/anonymize", text_route("anonymize_text"));
-        srv.Post("/v1/text/restore", text_route("restore_text"));
-        srv.Post("/v1/text/detect", text_route("detect"));
+        srv.Post(prefix + "/v1/text/anonymize", text_route("anonymize_text"));
+        srv.Post(prefix + "/v1/text/restore", text_route("restore_text"));
+        srv.Post(prefix + "/v1/text/detect", text_route("detect"));
 
         /*
             Noms : le nom d'un dossier, ou n'importe quel nom, ses valeurs écrites comme des
@@ -525,29 +532,29 @@ namespace pseudalis
                 send_json(res, 200, j);
             };
         };
-        srv.Post("/v1/names/anonymize", name_route(true));
-        srv.Post("/v1/names/restore", name_route(false));
+        srv.Post(prefix + "/v1/names/anonymize", name_route(true));
+        srv.Post(prefix + "/v1/names/restore", name_route(false));
 
         // Le lecteur, ses événements, Gulliver.
-        srv.Get("/v1/drive", [s](const httplib::Request&, httplib::Response& res) {
+        srv.Get(prefix + "/v1/drive", [s](const httplib::Request&, httplib::Response& res) {
             send_json(res, 200, s->drive_status());
         });
-        srv.Get("/v1/events", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + "/v1/events", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json j = json::object();
             j["events"] = s->db().events(std::atoll(req.get_param_value("since").c_str()));
             send_json(res, 200, j);
         });
         // Le débit du moteur, lu en direct par l'application (fork pour macOS).
-        srv.Get("/v1/speed", [s](const httplib::Request&, httplib::Response& res) {
+        srv.Get(prefix + "/v1/speed", [s](const httplib::Request&, httplib::Response& res) {
             send_json(res, 200, s->speed());
         });
-        srv.Get("/v1/gulliver", [s](const httplib::Request&, httplib::Response& res) {
+        srv.Get(prefix + "/v1/gulliver", [s](const httplib::Request&, httplib::Response& res) {
             send_json(res, 200, s->gulliver().status());
         });
 
         // Administration.
-        srv.Get("/v1/records", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + "/v1/records", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             const long long limit = std::max(1LL, std::min(1000LL, std::atoll(req.get_param_value("limit").c_str())));
             const long long offset = std::max(0LL, std::atoll(req.get_param_value("offset").c_str()));
@@ -561,7 +568,7 @@ namespace pseudalis
             j["total"] = s->db().count_files(req.get_param_value("source"));
             send_json(res, 200, j);
         });
-        srv.Get(R"(/v1/records/(\d+)/original)", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + R"(/v1/records/(\d+)/original)", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             file_record r;
             restore_result out;
@@ -576,7 +583,7 @@ namespace pseudalis
             meta["record"] = r.id;
             send_file(req, res, out.bytes, out.name, meta);
         });
-        srv.Delete(R"(/v1/records/(\d+))", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Delete(prefix + R"(/v1/records/(\d+))", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             if (!s->forget(std::atoll(req.matches[1].str().c_str()), "forgotten"))
             {
@@ -585,11 +592,11 @@ namespace pseudalis
             }
             send_json(res, 200, json::object());
         });
-        srv.Get("/v1/settings", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + "/v1/settings", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             send_json(res, 200, s->settings().get().to_json());
         });
-        srv.Put("/v1/settings", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Put(prefix + "/v1/settings", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json parsed;
             if (!parse_body(req, res, parsed)) return;
@@ -715,7 +722,7 @@ namespace pseudalis
             }
         });
         // Les termes imposés, que le moteur lit avant toute autre chose d'un texte.
-        srv.Get("/v1/terms", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + "/v1/terms", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json j = json::object();
             j["terms"] = s->terms();
@@ -726,7 +733,7 @@ namespace pseudalis
             j["types"] = types;
             send_json(res, 200, j);
         });
-        srv.Put("/v1/terms", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Put(prefix + "/v1/terms", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json parsed;
             if (!parse_body(req, res, parsed)) return;
@@ -742,7 +749,7 @@ namespace pseudalis
             send_json(res, 200, j);
         });
         // Les colonnes imposées, dont les valeurs prennent leurs substituts dans les fichiers CSV à en-tête.
-        srv.Get("/v1/columns", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + "/v1/columns", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json j = json::object();
             j["columns"] = s->columns();
@@ -753,7 +760,7 @@ namespace pseudalis
             j["types"] = types;
             send_json(res, 200, j);
         });
-        srv.Put("/v1/columns", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Put(prefix + "/v1/columns", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json parsed;
             if (!parse_body(req, res, parsed)) return;
@@ -768,13 +775,13 @@ namespace pseudalis
             j["columns"] = s->columns();
             send_json(res, 200, j);
         });
-        srv.Post("/v1/restart", [s, admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Post(prefix + "/v1/restart", [s, admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             send_json(res, 200, json::object());
             s->request_restart();
         });
         // Plus d'export ni d'import de la clé (fork pour macOS, 3.0.0) : les pseudonymes ne reviennent pas.
-        srv.Get("/v1/logs", [admin](const httplib::Request& req, httplib::Response& res) {
+        srv.Get(prefix + "/v1/logs", [admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json lines = json::array();
             for (const std::string& l : log_file::instance().recent()) lines.push_back(l);
@@ -784,11 +791,13 @@ namespace pseudalis
         });
 
         // L'application web et la documentation.
-        const std::string web = join_path(svc.program_dir(), "web");
-        if (!srv.set_mount_point("/", web)) log_warning("http: no web folder at " + web);
+        if (!web) return;
+        const std::string folder = join_path(svc.program_dir(), "web");
+        if (!srv.set_mount_point(prefix.empty() ? "/" : prefix, folder)) log_warning("http: no web folder at " + folder);
         srv.set_file_request_handler([](const httplib::Request&, httplib::Response& res) {
             res.set_header("Cache-Control", "no-cache");
         });
-        srv.Get("/docs", [](const httplib::Request&, httplib::Response& res) { res.set_redirect("/docs/"); });
+        const std::string docs = prefix + "/docs/";
+        srv.Get(prefix + "/docs", [docs](const httplib::Request&, httplib::Response& res) { res.set_redirect(docs); });
     }
 }
