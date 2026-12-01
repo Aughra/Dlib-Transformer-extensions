@@ -1,6 +1,6 @@
 # Sonde Metal : le GPU du Mac lit-il les poids plus vite que le processeur ?
 
-Petit programme propre au fork, hors du moteur. Il enveloppe en place, sans copie (`newBufferWithBytesNoCopy`), les matrices Q4_K et Q6_K d'un modèle GGUF projeté en mémoire. Il les fait lire au GPU par des noyaux Metal (compilés par macOS au lancement, sans outil de plus), puis il mesure :
+Petit programme propre au fork, hors du moteur. En Swift depuis le 1er décembre 2026 (avant : `probe.mm` et `nax_probe.mm`, en Objective-C++) : Swift pilote Metal, et ce qui vient du moteur de Gulliver (le modèle, l'exactitude, le processeur) ou des générateurs du C++ reste en C++ (`probe_engine.cpp`, `nax_data.cpp`), pour garder les mêmes nombres. La version Swift donne la même exactitude et les mêmes temps que l'ancienne, en mesures alternées ; l'ancienne ne se construisait plus depuis que Gulliver a quitté dlib (elle nommait `dlib::ggml_type`). Il enveloppe en place, sans copie (`newBufferWithBytesNoCopy`), les matrices Q4_K et Q6_K d'un modèle GGUF projeté en mémoire. Il les fait lire au GPU par des noyaux Metal (compilés par macOS au lancement, sans outil de plus), puis il mesure :
 
 - l'exactitude, contre un produit en double précision des lignes décompressées (64 lignes par matrice) ;
 - le temps pour lire tous les poids une fois (un token) : en une commande, en une commande attendue par couche, en une commande attendue par produit ;
@@ -14,9 +14,12 @@ Depuis la racine du dépôt :
 
 ```sh
 E=dlib/dlib/external/gulliver
-clang++ -std=c++17 -O2 -fobjc-arc -Idlib -o build/metal-sonde macos/metal-sonde/probe.mm \
-  $E/engine/qkernels.cpp $E/engine/model_file.cpp $E/common/system_info.cpp \
-  -framework Metal -framework Foundation -framework Accelerate
+mkdir -p build/metal-sonde.o
+for f in macos/metal-sonde/probe_engine.cpp $E/engine/qkernels.cpp $E/engine/model_file.cpp $E/common/system_info.cpp; do
+  clang++ -std=c++23 -O2 -Idlib -c "$f" -o "build/metal-sonde.o/$(basename "$f" .cpp).o"
+done
+swiftc -O -import-objc-header macos/metal-sonde/probe_engine.h -o build/metal-sonde macos/metal-sonde/probe.swift \
+  build/metal-sonde.o/*.o -lc++ -framework Accelerate
 Q4=mv3_q4_K ROWS=4 SGS=4 build/metal-sonde macos/metal-sonde/kernels.metal <modèle.gguf> 8
 ```
 
@@ -61,8 +64,9 @@ GPU de 10 cœurs, `lowpowermode 0`, charge 3 à 4. Meilleurs noyaux : `mv3_q4_K`
 `nax_probe.mm` et `nax_kernels.metal` comparent un même produit de matrices en demi-précision, C = A · Bᵀ (A : M × K, B : N × K comme des poids), par MPS (`MPSMatrixMultiplication`, ce que Gulliver utilise pour les prompts), par un noyau `simdgroup_matrix` et par un noyau sur les accélérateurs du M5 (`MetalPerformancePrimitives`, `matmul2d` en fragments 16 × 16, disposition reprise de MLX). Les deux noyaux sont naïfs (lectures directes dans la mémoire du GPU, sans mémoire de threadgroup).
 
 ```sh
-clang++ -std=c++17 -O2 -fobjc-arc -o build/nax-sonde macos/metal-sonde/nax_probe.mm \
-  -framework Metal -framework MetalPerformanceShaders -framework Foundation
+clang++ -std=c++23 -O2 -c -o build/nax_data.o macos/metal-sonde/nax_data.cpp
+swiftc -O -import-objc-header macos/metal-sonde/nax_data.h -o build/nax-sonde macos/metal-sonde/nax_probe.swift \
+  build/nax_data.o -lc++
 build/nax-sonde macos/metal-sonde/nax_kernels.metal 512 9728 2560 20
 ```
 

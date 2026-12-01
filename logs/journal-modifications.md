@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — La sonde Metal en Swift
+
+- **Quoi** : `macos/metal-sonde/probe.mm` remplacé par `probe.swift` (Metal : bibliothèque compilée au lancement, tampons sans copie, passes, plafond, aller-retour, commandes par couche et par produit) et `probe_engine.{h,cpp}` (modèle projeté, matrices rangées par couche, vecteur d'entrée et exactitude par `mt19937`, processeur par `qk_matmul`, repris du moteur de Gulliver) ; `nax_probe.mm` remplacé par `nax_probe.swift` (MPS, `simdgroup_matrix`, accélérateurs) et `nax_data.{h,cpp}` (données et tirages par les générateurs du C++). README : nouvelles commandes de construction. L'ancienne sonde des poids ne se construisait plus (elle nommait `dlib::ggml_type`, devenu `gulliver::ggml_type`) : la version Swift la répare.
+- **Fichiers** : `macos/metal-sonde/{probe.swift,probe_engine.h,probe_engine.cpp,nax_probe.swift,nax_data.h,nax_data.cpp,README.md}`, `probe.mm` et `nax_probe.mm` retirés ; `logs/reprise.md`.
+- **Pourquoi** : tout l'Objective-C en Swift (demande de l'humain, 2026-12-01).
+- **Étapes** : sonde des accélérateurs (512 × 9 728 × 2 560, 20 essais), ancienne et nouvelle en alternance A, B, A, B : lignes d'exactitude identiques (2,69e-06, 5,24e-06, 2,69e-06), temps dans le bruit (MPS 0,807 à 0,820 ms contre 0,809 à 0,820 ; accélérateurs 1,799 à 1,807 contre 1,802 à 1,841) ; sonde des poids sur CyberSecQwen 4B (253 matrices, 2 375 Mo, `mv3_q4_K`, `ROWS=4`, `SGS=4`, 18 threads), ancienne corrigée d'une ligne dans le bloc-notes et nouvelle en alternance : exactitude identique (GPU 4,82e-08, processeur 9,50e-04), temps dans le bruit (une commande 10,79 à 10,84 ms contre 10,86 ; une commande par produit 45,70 à 45,81 ms contre 45,55 à 45,75 ; processeur 13,00 à 13,02 ms contre 13,14 à 13,39).
+
 ## 2026-12-01 — Gulliver 7.44.1 : l'outil de température en Swift
 
 - **Quoi** : `macos/temperature/temperature.m` remplacé par `macos/temperature/temperature.swift` (même sortie ; interface interne d'IOHID par le module `GulliverPrivateIOKit` de `host/swift_c`) ; la commande qui le construit quand il manque passe de `clang -fobjc-arc …` à `swiftc -O -I …/host/swift_c …` dans `tools/surveillant.h`, `tools/bench_modeles.sh` et `tools/bench_moteurs.sh` ; `build/temperature` remplacé d'un coup (`mv`), le surveillant en marche lisant le nouvel outil à sa lecture suivante.
