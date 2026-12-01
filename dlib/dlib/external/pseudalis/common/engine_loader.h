@@ -21,8 +21,10 @@ namespace pseudalis
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
-                Le moteur du service, compilé dans le programme (PSEUDALIS_ENGINE_STATIC) : les
-                fonctions de engine_api.h, que load() récupère, telles que le service les appelle.
+                Le moteur du service : les fonctions de engine_api.h, que load() récupère dans la
+                bibliothèque libpseudalis-engine.dylib (Pseudalis 3.7.0), ou dans le programme
+                lui-même quand il compile le moteur (PSEUDALIS_ENGINE_STATIC, les tests).  La
+                bibliothèque porte dlib ; le programme qui la charge n'en compile rien.
         !*/
     public:
         engine_library() {}
@@ -30,8 +32,11 @@ namespace pseudalis
         engine_library(const engine_library&) = delete;
         engine_library& operator=(const engine_library&) = delete;
 
-        // Récupère les fonctions du moteur compilé dans le programme.
-        bool load();
+        // La bibliothèque du moteur : PSEUDALIS_ENGINE, sinon lib/libpseudalis-engine.dylib à côté du programme.
+        static std::string default_path();
+        // Charge la bibliothèque et récupère ses fonctions ; false avec la raison quand elle manque, ne se
+        // charge pas, ou n'a pas l'interface de cette version.
+        bool load(const std::string& path, std::string& error);
         bool loaded() const { return create != nullptr; }
         const std::string& path() const { return path_; }
 

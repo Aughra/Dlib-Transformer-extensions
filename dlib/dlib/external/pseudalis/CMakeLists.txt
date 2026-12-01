@@ -6,12 +6,12 @@
 #
 #   cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja -DCMAKE_BUILD_TYPE=Release
 #
-# Chaque programme arrive dans <build>/bin : le service, avec son moteur intégré
-# (PSEUDALIS_ENGINE_STATIC) et ses lecteurs sous forme de dossiers du dossier de données, et
+# Chaque programme arrive dans <build>/bin : le service, son moteur dans <build>/bin/lib
+# (libpseudalis-engine.dylib), ses lecteurs sous forme de dossiers du dossier de données, et
 # l'application web.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 3.6.0 LANGUAGES C CXX)
+project(pseudalis VERSION 3.7.0 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -93,17 +93,27 @@ target_include_directories(pseudalis_common PUBLIC ${PSEUDALIS_INCLUDE_DIR})
 target_compile_options(pseudalis_common PRIVATE ${PSEUDALIS_WARNINGS})
 target_link_libraries(pseudalis_common PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
-# Le service, avec le moteur intégré.
+# Le moteur, en bibliothèque à part (3.7.0) : lib/libpseudalis-engine.dylib à côté des programmes.  Il porte
+# dlib ; ses symboles restent cachés, sauf les fonctions psd_* de engine_api.h.  Le service la charge au
+# démarrage, et Gulliver la chargera de la même façon, sans compiler une ligne de dlib.
+add_library(pseudalis-engine SHARED ${PSEUDALIS_ENGINE_SOURCES})
+target_include_directories(pseudalis-engine PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
+target_compile_definitions(pseudalis-engine PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
+target_link_libraries(pseudalis-engine PRIVATE Threads::Threads)
+set_target_properties(pseudalis-engine PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden
+   VISIBILITY_INLINES_HIDDEN ON LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/lib)
+
+# Le service, qui charge le moteur.
 set(PSEUDALIS_SERVICE_SOURCES common/engine_loader.cpp host/main.cpp host/service.cpp host/server.cpp
    host/settings.cpp host/store.cpp host/vault.cpp host/keys.cpp host/gulliver_client.cpp
    host/http_fetch.cpp host/crypto.cpp host/certificates.cpp
    # Les lecteurs : deux dossiers du dossier de données, surveillés par le service.
-   host/drive_folders.cpp ${PSEUDALIS_ENGINE_SOURCES})
+   host/drive_folders.cpp)
 add_executable(pseudalis-service ${PSEUDALIS_SERVICE_SOURCES})
 target_include_directories(pseudalis-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(pseudalis-service PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib "-framework Security")
-target_compile_definitions(pseudalis-service PRIVATE PSEUDALIS_ENGINE_STATIC ${PSEUDALIS_ENGINE_DEFINITIONS})
 target_compile_options(pseudalis-service PRIVATE ${PSEUDALIS_WARNINGS})
+add_dependencies(pseudalis-service pseudalis-engine)
 
 # L'application web et la documentation de l'interface, à côté du service.  Swagger UI, la feuille de
 # style, le thème et la traduction de la documentation sont dans web/docs, copie propre à Pseudalis

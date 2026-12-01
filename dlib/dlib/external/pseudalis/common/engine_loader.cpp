@@ -4,7 +4,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
+#include <type_traits>
+
+#include <dlfcn.h>
 
 #include "build_stamp.h"
 #include "platform.h"
@@ -73,10 +77,24 @@ namespace pseudalis
         }
     }
 
-    engine_library::~engine_library() {}
-
-    bool engine_library::load()
+    engine_library::~engine_library()
     {
+        // La bibliothèque reste chargée jusqu'à la fin du programme : un moteur encore détruit par un autre
+        // thread pourrait sinon appeler du code déchargé.  dlclose n'est donc jamais appelé.
+    }
+
+    std::string engine_library::default_path()
+    {
+        // PSEUDALIS_ENGINE désigne une autre bibliothèque (les tests) ; sinon celle du dossier lib à côté du programme.
+        const char* env = std::getenv("PSEUDALIS_ENGINE");
+        if (env && *env) return env;
+        return join_path(join_path(executable_dir(), "lib"), "libpseudalis-engine.dylib");
+    }
+
+    bool engine_library::load(const std::string& path, std::string& error)
+    {
+#ifdef PSEUDALIS_ENGINE_STATIC
+        (void)error;
         api_version = psd_api_version;
         variant = psd_variant;
         build = psd_build;
@@ -89,8 +107,44 @@ namespace pseudalis
         set_columns = psd_set_columns;
         alloc = psd_alloc;
         free_buffer = psd_free;
-        path_ = "(built in)";
+        path_ = path.empty() ? "(built in)" : path;
         return true;
+#else
+        // RTLD_LOCAL : les symboles de dlib que porte le moteur ne se mêlent pas à ceux du programme.
+        void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!h)
+        {
+            const char* why = dlerror();
+            error = "the engine library cannot be loaded (" + path + "): " + (why ? why : "unknown error");
+            return false;
+        }
+        bool all = true;
+        const auto get = [&](auto& fn, const char* name) {
+            fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(dlsym(h, name));
+            all = all && fn != nullptr;
+        };
+        get(api_version, "psd_api_version");
+        get(variant, "psd_variant");
+        get(build, "psd_build");
+        get(models, "psd_models");
+        get(create, "psd_create");
+        get(destroy, "psd_destroy");
+        get(process, "psd_process");
+        get(key_fingerprint, "psd_key_fingerprint");
+        get(set_terms, "psd_set_terms");
+        get(set_columns, "psd_set_columns");
+        get(alloc, "psd_alloc");
+        get(free_buffer, "psd_free");
+        if (!all || api_version() != PSEUDALIS_ENGINE_API_VERSION)
+        {
+            error = "the engine library " + path + " is not an engine of this version (interface " +
+                    std::to_string(PSEUDALIS_ENGINE_API_VERSION) + " expected)";
+            create = nullptr;
+            return false;
+        }
+        path_ = path;
+        return true;
+#endif
     }
 
     engine_client::engine_client(const std::shared_ptr<engine_library>& lib, const std::string& key,

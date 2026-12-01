@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Pseudalis 3.7.0 : le moteur en bibliothèque à part (fusion dans Gulliver, phase 1)
+
+- **Quoi** : le moteur se construit en `bin/lib/libpseudalis-engine.dylib` (cible `pseudalis-engine`, symboles cachés sauf les 12 fonctions `psd_*`) ; `engine_library::load(path, error)` l'ouvre par `dlopen` (RTLD_LOCAL) et vérifie la version de son interface ; `default_path()` : `PSEUDALIS_ENGINE`, sinon `lib/` à côté du programme. Le mode intégré (`PSEUDALIS_ENGINE_STATIC`) reste pour qui compile le moteur (tests).
+- **Fichiers** : `dlib/dlib/external/pseudalis/{CMakeLists.txt,common/engine_loader.{h,cpp},common/version.h,host/service.cpp,web/{changelog.md,openapi.json}}` ; `docs/pseudalis/{guide.md,differences-mac-windows.md}`, `docs/memo-portage-macos-arm64.md`, `logs/reprise.md`.
+- **Pourquoi** : Gulliver chargera ce moteur sans compiler dlib (fusion décidée par l'humain).
+- **Étapes** : construction sans avertissement ; `nm -gU` : 12 symboles exportés ; test complet `PSEUDALIS_TEST_PORT=18474 tools/test_macos.sh` : 37 étapes sur 37. Le vrai service de Pseudalis tourne encore sur son ancien programme (3.4.1) ; relancé, il prendra la bibliothèque.
+
 ## 2026-12-01 — Pseudalis 3.6.0 : les outils de texte et le base64 sans dlib (fusion dans Gulliver, phase 1)
 
 - **Quoi** : les termes et colonnes imposés lisent `common/unicode_text.h`, copie de `dlib/privacy/unicode_text.h` (code identique, commentaires en français, espace de noms `pseudalis::unicode`) ; `base64_encode` de `host/crypto.cpp` écrit sans Mbed TLS, `base64_decode` (jamais appelé) retiré ; test `test_unicode` (chaque caractère d'Unicode, 200 000 textes au hasard : 17 197 568 comparaisons, 0 différence) ; `test_crypto` compare aussi le base64 à Mbed TLS (12 000 comparaisons, 0 différence, clés de la vraie clé maîtresse identiques).

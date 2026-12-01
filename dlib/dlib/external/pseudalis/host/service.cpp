@@ -160,7 +160,7 @@ namespace pseudalis
     bool service::start_engine(std::string& error)
     {
         library_ = std::make_shared<engine_library>();
-        if (!library_->load()) return false;
+        if (!library_->load(engine_library::default_path(), error)) return false;
         json options = json::object();
         options["date_order"] = settings_->get().date_order;
         const key_set keys = derive_keys(master_);

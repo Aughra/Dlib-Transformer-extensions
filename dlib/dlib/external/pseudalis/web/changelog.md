@@ -2,6 +2,14 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 3.7.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Le moteur devient une bibliothèque à part.** La détection et le remplacement des données personnelles sont construits dans `bin/lib/libpseudalis-engine.dylib`, que le service charge au démarrage, au lieu d'être compilés dans le service. La bibliothèque porte dlib et n'expose que les 12 fonctions de son interface (`psd_*`) ; elle est refusée quand son interface n'est pas celle de la version. La variable `PSEUDALIS_ENGINE` en désigne une autre. Gulliver pourra charger ce moteur de la même façon, sans compiler dlib. Le test complet passe (37 étapes sur 37).
+
+---
+
 ## 3.6.0 — 1er décembre 2026
 
 ### Plateforme

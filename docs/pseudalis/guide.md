@@ -12,7 +12,7 @@ cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja \
 cmake --build build/macos-pseudalis
 ```
 
-La construction donne `build/macos-pseudalis/bin/pseudalis-service`, l'application web à côté de lui (`bin/web`, avec la page de l'interface `bin/web/docs`, dont Swagger UI, la feuille de style, le thème et la traduction sont dans `web/docs`, copie propre à Pseudalis depuis 3.3.1 ; la construction ne lit rien dans le dossier de Gulliver), et les tests `test_engine`, `test_host`, `test_crypto` et `test_unicode` (comparaisons avec les fonctions de dlib que Pseudalis remplace). Elle ne doit produire aucun avertissement.
+La construction donne `build/macos-pseudalis/bin/pseudalis-service`, son moteur `bin/lib/libpseudalis-engine.dylib` (bibliothèque chargée au démarrage depuis 3.7.0, qui porte dlib et n’expose que les 12 fonctions `psd_*` ; la variable `PSEUDALIS_ENGINE` en désigne une autre), l'application web à côté de lui (`bin/web`, avec la page de l'interface `bin/web/docs`, dont Swagger UI, la feuille de style, le thème et la traduction sont dans `web/docs`, copie propre à Pseudalis depuis 3.3.1 ; la construction ne lit rien dans le dossier de Gulliver), et les tests `test_engine`, `test_host`, `test_crypto` et `test_unicode` (comparaisons avec les fonctions de dlib que Pseudalis remplace). Elle ne doit produire aucun avertissement.
 
 La version se change par `build/macos-pseudalis/tools/bump_version patch|minor|major` (en C++ depuis 3.4.0) (`common/version.h`, `project()` du `CMakeLists.txt`, `web/openapi.json`) ; chaque version a sa section dans les notes de version.
 
