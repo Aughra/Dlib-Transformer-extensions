@@ -319,8 +319,8 @@ namespace gulliver::essai
         {
             const std::string tool = join_path(c_.root, "build/temperature");
             if (access(tool.c_str(), X_OK) != 0)
-                output_of({"clang", "-fobjc-arc", "-framework", "Foundation", "-framework", "IOKit", "-o", tool,
-                    join_path(c_.root, "macos/temperature/temperature.m")}, 120);
+                output_of({"swiftc", "-O", "-I", join_path(c_.root, "dlib/dlib/external/gulliver/host/swift_c"), "-o",
+                    tool, join_path(c_.root, "macos/temperature/temperature.swift")}, 120);
             std::optional<double> temp, cpu;
             for (const std::string& line : lines_of(output_of({tool}, 30)))
             {

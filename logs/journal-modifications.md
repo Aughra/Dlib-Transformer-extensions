@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.44.1 : l'outil de température en Swift
+
+- **Quoi** : `macos/temperature/temperature.m` remplacé par `macos/temperature/temperature.swift` (même sortie ; interface interne d'IOHID par le module `GulliverPrivateIOKit` de `host/swift_c`) ; la commande qui le construit quand il manque passe de `clang -fobjc-arc …` à `swiftc -O -I …/host/swift_c …` dans `tools/surveillant.h`, `tools/bench_modeles.sh` et `tools/bench_moteurs.sh` ; `build/temperature` remplacé d'un coup (`mv`), le surveillant en marche lisant le nouvel outil à sa lecture suivante.
+- **Fichiers** : `macos/temperature/{temperature.swift,README.md}`, `temperature.m` retiré ; `dlib/dlib/external/gulliver/{tools/{surveillant.h,bench_modeles.sh,bench_moteurs.sh},common/version.h,CMakeLists.txt,web/{changelog.md,openapi.json}}` ; `logs/reprise.md`.
+- **Pourquoi** : tout l'Objective-C en Swift (demande de l'humain, 2026-12-01).
+- **Étapes** : ancien et nouvel outil lancés en alternance (A, B, A, B) : mêmes lignes, même format, 42 sondes, état « normal », températures et charge sur la même courbe ; `test_surveillant` : 0 échec. Une erreur en chemin, corrigée : un premier remplacement par `perl -pi` avec « | » pour délimiteur a écrit la commande en tête de chaque ligne des deux scripts de mesure ; ils ont été remis depuis le dépôt (aucun autre changement en cours) puis modifiés d'une seule ligne chacun.
+
 ## 2026-12-01 — Gulliver 7.44.0 : l'épreuve et l'outil des débordements en Swift
 
 - **Quoi** : `bench/epreuve_core.mm` remplacé par `bench/epreuve_core.swift` (strip de Python, réponse finale, texte simplifié, nombres, motifs ancrés, mots entiers ; fonctions C `gulliver_epreuve_*`) et `bench/epreuve_core.cpp` (questions, blocs, note) ; module C `GulliverICU` ajouté à `host/swift_c/module.modulemap` (`icu.h` : `u_isUWhiteSpace`, `u_charDigitValue`, `u_charType` d'icucore, les mêmes tables qu'avant) ; `tools/debordements.mm` remplacé par `tools/debordements.swift` (programme `@main`, `XMLDocument`, noms comparés octet pour octet, tri stable).

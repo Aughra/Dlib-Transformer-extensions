@@ -78,7 +78,7 @@ mlx() {  # $1 nom, $2 dossier, $3 taille
 LOAD_START=$(sysctl -n vm.loadavg)
 # La température de la puce (macos/temperature, construit s'il manque), au début et à la fin.
 TEMP_TOOL=$ROOT/build/temperature
-[ -x "$TEMP_TOOL" ] || clang -fobjc-arc -framework Foundation -framework IOKit -o "$TEMP_TOOL" "$ROOT/macos/temperature/temperature.m" 2>/dev/null
+[ -x "$TEMP_TOOL" ] || swiftc -O -I "$ROOT/dlib/dlib/external/gulliver/host/swift_c" -o "$TEMP_TOOL" "$ROOT/macos/temperature/temperature.swift" 2>/dev/null
 chip_temp() { [ -x "$TEMP_TOOL" ] && "$TEMP_TOOL" | sed -n 's/^puce : \([0-9.]*\) °C au plus.*/\1 °C/p' | sed 's/\./,/'; }
 TEMP_START=$(chip_temp)
 for ((r = 1; r <= ROUNDS; ++r)); do

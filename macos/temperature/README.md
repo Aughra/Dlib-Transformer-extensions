@@ -3,7 +3,7 @@
 Un petit outil qui lit, sans mot de passe administrateur, l'état thermique de macOS et les sondes de température de la puce (la plus chaude et la moyenne des sondes `PMU tdie`). Il sert aux mesures de vitesse : `tools/bench_moteurs.sh` de Gulliver note la température au début et à la fin de chaque campagne quand l'outil est construit.
 
 ```
-clang -fobjc-arc -framework Foundation -framework IOKit -o build/temperature macos/temperature/temperature.m
+swiftc -O -I dlib/dlib/external/gulliver/host/swift_c -o build/temperature macos/temperature/temperature.swift
 build/temperature
 ```
 
@@ -16,6 +16,8 @@ Sortie :
 puce : 24.6 °C au plus, 23.2 °C en moyenne (42 sondes)
 charge : processeur 4 %, GPU 13 %
 ```
+
+L'outil est écrit en Swift depuis le 1er décembre 2026 (avant : `temperature.m`, en Objective-C) ; il déclare l'interface interne d'Apple par le module `GulliverPrivateIOKit` de Gulliver (`dlib/dlib/external/gulliver/host/swift_c`).
 
 Les sondes passent par `IOHIDEventSystemClient`, une interface interne d'Apple (non documentée, employée par des utilitaires comme Stats) : elle peut changer avec une version de macOS. `powermetrics`, l'outil officiel, demande les droits d'administrateur et ne donne sur les puces Apple qu'un niveau de pression thermique.
 

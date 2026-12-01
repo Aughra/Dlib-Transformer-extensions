@@ -96,7 +96,7 @@ measure() {  # $1 id, $2 nom, $3 fichier, $4 images, $5 taille, $6 q8|f16
 
 LOAD_START=$(sysctl -n vm.loadavg)
 TEMP_TOOL=$ROOT/build/temperature
-[ -x "$TEMP_TOOL" ] || clang -fobjc-arc -framework Foundation -framework IOKit -o "$TEMP_TOOL" "$ROOT/macos/temperature/temperature.m" 2>/dev/null
+[ -x "$TEMP_TOOL" ] || swiftc -O -I "$ROOT/dlib/dlib/external/gulliver/host/swift_c" -o "$TEMP_TOOL" "$ROOT/macos/temperature/temperature.swift" 2>/dev/null
 chip_temp() { [ -x "$TEMP_TOOL" ] && "$TEMP_TOOL" | sed -n 's/^puce : \([0-9.]*\) °C au plus.*/\1 °C/p' | sed 's/\./,/'; }
 TEMP_START=$(chip_temp)
 # La température, le processeur et le GPU toutes les 20 secondes pendant la mesure : « température processeur GPU ».
