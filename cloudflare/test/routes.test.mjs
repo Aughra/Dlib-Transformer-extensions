@@ -49,6 +49,14 @@ test('les fichiers de la page ne sont pas l’interface', () => {
   for (const p of ['/v1/models', '/gulliver/v1/status']) assert.equal(isApiPath(p), true, p);
 });
 
+test('l\u2019anonymisation de Pseudalis reste au Mac et à la maison', () => {
+  for (const p of ['/pseudalis', '/pseudalis/', '/pseudalis/index.html', '/pseudalis/v1/info', '/pseudalis/v1/anonymize']) {
+    assert.equal(isApiPath(p), true, p);
+    for (const m of ['GET', 'POST', 'PUT', 'DELETE']) assert.equal(allowed(m, p), null, m + ' ' + p);
+  }
+  assert.equal(isApiPath('/pseudalisx'), false);
+});
+
 test("chaque route de l'interface du service est classée", () => {
   // Toute route d'openapi.json doit être soit permise, soit refusée en connaissance de cause : la liste
   // ci-dessous est celle des routes refusées. Une route nouvelle du service fait échouer ce test.

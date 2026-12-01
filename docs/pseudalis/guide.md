@@ -78,6 +78,14 @@ curl --cacert build/pseudalis-home/certificates/pseudalis-authority.crt \
 
 ## Avec Gulliver
 
+**Pseudalis dans Gulliver (3.9.0, Gulliver 7.37.0).** Gulliver lancé avec `PSEUDALIS_HOME` ouvre ce dossier dans son propre service : la page est à `/pseudalis/` de l'adresse de Gulliver, l'interface sous `/pseudalis/v1/…`, et le moteur est `lib/libpseudalis-engine.dylib` à côté du programme de Gulliver (copié de `build/macos-pseudalis/bin/lib` par la construction de Gulliver : construire Pseudalis d'abord). Les images y sont décrites par le moteur de Gulliver lui-même. Un seul programme à la fois tient le dossier : tant que le service séparé tourne, Gulliver démarre sans anonymisation (journal : « anonymisation: not open »). Le test complet se rejoue sur Gulliver :
+
+```sh
+PSEUDALIS_TEST_PORT=18474 PSEUDALIS_TEST_GULLIVER=$PWD/build/macos-gulliver bash dlib/dlib/external/pseudalis/tools/test_macos.sh
+```
+
+Le service séparé, décrit ci-dessous, reste jusqu'à la fin de la fusion (`docs/pseudalis/fusion-plan.md`).
+
 Quand Gulliver tourne et que l'un de ses modèles lit les images, Pseudalis lui envoie chaque image d'un document et en écrit une description factuelle, qui ne nomme personne (réglage « description des images », `gulliver`). Il trouve Gulliver par `GULLIVER_HOME`, le port de son `settings.json` et son autorité locale (`GET /v1/gulliver` dit ce qu'il a trouvé). Gulliver trouve Pseudalis de la même façon par `PSEUDALIS_HOME` (`GET /gulliver/v1/pseudalis`), pour son sélecteur.
 
 ## Le dossier de données

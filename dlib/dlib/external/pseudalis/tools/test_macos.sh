@@ -6,6 +6,7 @@
 # lecteur fonctionne comme un dossier sans lettre, et affiche un résumé, une ligne par étape.
 #
 #   bash dlib/dlib/external/pseudalis/tools/test_macos.sh [build folder]
+#   PSEUDALIS_TEST_GULLIVER=build/macos-gulliver bash …   les mêmes étapes sur Pseudalis ouvert dans Gulliver
 #
 # Dossier de build par défaut : build/macos-pseudalis à la racine du dépôt.  Les tests du moteur et
 # de l'hôte passent d'abord ; le service tourne ensuite dans un dossier de données à lui, sur le port
@@ -61,14 +62,31 @@ mkdir -p "$HOME_DIR"
 cat > "$HOME_DIR/settings.json" <<EOF
 {"port": $PORT, "drive_letter": "A", "gulliver": "off"}
 EOF
-PSEUDALIS_HOME=$HOME_DIR "$BUILD/bin/pseudalis-service" --console > "$WORK/service.log" 2>&1 &
-SERVICE=$!
-CA=$HOME_DIR/certificates/pseudalis-authority.crt
-URL=https://localhost:$PORT
-api() { curl -sS --cacert "$CA" "$@"; }
+if [ -n "${PSEUDALIS_TEST_GULLIVER:-}" ]; then
+  # Les mêmes étapes sur Gulliver, qui ouvre Pseudalis dans son propre service (fusion, Gulliver 7.37.0) :
+  # PSEUDALIS_TEST_GULLIVER désigne la construction de Gulliver ; son service d'essai, hors ligne, a son
+  # propre dossier de données, et sert Pseudalis sous /pseudalis.  Son certificat est vérifié par -k : le
+  # portier TLS de Gulliver tient son identité dans le trousseau, pas dans un fichier.
+  GULLIVER_DIR=$WORK/gulliver-home
+  mkdir -p "$GULLIVER_DIR"
+  echo "{\"port\": $PORT, \"offline\": true, \"default_model\": false}" > "$GULLIVER_DIR/settings.json"
+  GULLIVER_HOME=$GULLIVER_DIR PSEUDALIS_HOME=$HOME_DIR "$PSEUDALIS_TEST_GULLIVER/bin/gulliver-service" --console \
+    > "$WORK/service.log" 2>&1 &
+  SERVICE=$!
+  URL=https://localhost:$PORT/pseudalis
+  api() { curl -sS -k "$@"; }
+  ready_file=$HOME_DIR/service.lock
+else
+  PSEUDALIS_HOME=$HOME_DIR "$BUILD/bin/pseudalis-service" --console > "$WORK/service.log" 2>&1 &
+  SERVICE=$!
+  CA=$HOME_DIR/certificates/pseudalis-authority.crt
+  URL=https://localhost:$PORT
+  api() { curl -sS --cacert "$CA" "$@"; }
+  ready_file=$CA
+fi
 ready=0
 for _ in $(seq 1 60); do
-  if [ -f "$CA" ] && api "$URL/v1/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi
+  if [ -f "$ready_file" ] && api "$URL/v1/health" 2>/dev/null | grep -q '"ok"'; then ready=1; break; fi
   sleep 1
 done
 if [ $ready -eq 1 ]; then

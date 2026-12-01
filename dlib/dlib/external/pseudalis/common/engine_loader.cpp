@@ -10,7 +10,6 @@
 
 #include <dlfcn.h>
 
-#include "build_stamp.h"
 #include "platform.h"
 #include "version.h"
 

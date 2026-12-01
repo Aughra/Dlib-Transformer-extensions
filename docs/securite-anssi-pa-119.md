@@ -1,6 +1,6 @@
 # Gulliver et le guide RAG de l'ANSSI (ANSSI-PA-119)
 
-**Version décrite : Gulliver 7.31.1 (2026-11-29).**
+**Version décrite : Gulliver 7.37.0 (2026-12-01).**
 
 Ce document confronte Gulliver au guide de l'ANSSI *Recommandations de sécurité pour un système d'IA générative à enrichissement contextuel (RAG)*, ANSSI-PA-119, version 1.0 du 13/10/2026. Ce guide est publié sous la Licence Ouverte v2.0 (Etalab), et on le cite ici avec sa source et sa date, comme cette licence le demande. Le guide demande lui-même (R1) une analyse de risque, puis la liste des recommandations retenues, des alternatives et des risques résiduels acceptés : c'est l'objet de ce document. Il suit le code, et se relit à chaque évolution de la recherche dans les documents, du moteur, des accès ou de l'hébergement.
 
@@ -90,6 +90,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 
 - **Points d'entrée** : les routes `/v1/…` et `/gulliver/v1/…` du service (décrites dans `web/openapi.json`), le dossier des documents (Finder) et le dossier d'import des modèles.
 - **Administration** : réglages, modèles, journal, redémarrage et gestion des profils ne s'ouvrent qu'au Mac lui-même, ou à la session de l'administrateur depuis la maison. La passerelle les refuse toujours, et le service aussi (en-tête `X-Gulliver-Remote`).
+- **Anonymisation (Pseudalis, 7.37.0)** : ouverte dans le service sous `/pseudalis`, avec la même règle que l'administration : libre au Mac, à la seule session de l'administrateur depuis la maison, refusée par Internet, page comprise (le service et la passerelle la refusent). Son coffre garde les originaux de tous les documents, sans séparation par profil. Son dossier de données (`PSEUDALIS_HOME`) n'est ouvert que s'il est donné, et par un seul programme à la fois (verrou).
 - **Sources extérieures** : les pages web n'entrent que par `fetch_page` et `web_search`, comme données de l'outil. Elles ne sont jamais indexées dans la bibliothèque.
 
 ---
@@ -104,7 +105,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 | R2 Réponses non fiables | ✅ | Le Markdown des réponses est rendu par le service (`host/markdown.cpp`). Tout HTML d'un modèle s'affiche comme du texte. Un lien ne prend que http, https, mailto ou une adresse de la page, et s'ouvre sans transmettre la page. Une image d'une autre origine devient un lien : elle n'est jamais chargée, ce qui coupe l'exfiltration par image du cas EchoLeak (annexe B du guide). La page a une politique de contenu stricte (`img-src 'self' data: blob:`, `connect-src 'self'`, `frame-ancestors 'none'`). |
 | R3 Sorties qui déclenchent des actions | ✅ | Les outils sont une liste fermée, avec des arguments décrits et vérifiés (`web/js/tools.js`, `web/js/web.js`). Aucun n'écrit dans le système. `run_javascript` tourne dans un cadre isolé, sans réseau, pendant 15 s au plus. |
 | R3+ Approbation des actions sensibles | ⚪ | Aucune action sensible ni irréversible n'est confiée au modèle. Le fichier que crée `create_file` est proposé au téléchargement, et l'utilisateur décide. |
-| R4 Périmètre informationnel | ✅ | Chaque profil a sa bibliothèque. Le dossier commun ne contient que ce qu'un profil y dépose sciemment (case « Document commun »). Les discussions privées ne font aucune recherche. Pour des données personnelles à protéger, l'outil voisin Pseudalis les pseudonymise. |
+| R4 Périmètre informationnel | ✅ | Chaque profil a sa bibliothèque. Le dossier commun ne contient que ce qu'un profil y dépose sciemment (case « Document commun »). Les discussions privées ne font aucune recherche. Pour des données personnelles à protéger, Pseudalis, ouvert dans Gulliver depuis la 7.37.0 (`/pseudalis`, réservé à l'administrateur hors du Mac, refusé par Internet), les pseudonymise. |
 | R5 Évaluer et tester | ✅ | Plusieurs tests, sur le Mac : `test_rag` (C++ depuis 7.22.0) (rappel et rang de la recherche), `tests/test_comptes` (C++ depuis 7.18.0) (droits entre profils, quarantaine, injection d'une consigne, historique), `tests/test_host.cpp` (contrôle d'entrée, Markdown) et l'épreuve des modèles du lundi. |
 | R5+ Évaluations automatisées | 🟡 | Les tests se lancent à la main à chaque changement, et la mesure du lundi est planifiée. Pas de chaîne CI : le forfait GitHub Actions est réservé, et c'est une décision de l'humain. |
 
@@ -145,7 +146,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 | Réc. | Statut | Dans Gulliver |
 |---|---|---|
 | R22 Minimiser les données ingérées | 🟡 | Seul ce que l'utilisateur dépose ou joint est indexé. Les discussions privées ne sont pas gardées. |
-| R23 Anonymiser, pseudonymiser | 🟡 | Pseudalis, à côté, pseudonymise un document avant qu'on le confie à Gulliver. |
+| R23 Anonymiser, pseudonymiser | 🟡 | Pseudalis, ouvert dans le service de Gulliver depuis la 7.37.0 (page `/pseudalis/`), pseudonymise un document avant qu'on le confie à Gulliver ; la bibliothèque ne le fait pas encore d'elle-même. |
 | R24 Cycle de vie des données personnelles | ✅ | Supprimer un document efface aussi ses passages et ses vecteurs. Supprimer un profil efface son dossier, sa bibliothèque et son historique. Un fichier changé est réindexé, sans ses anciens passages. C'est vérifié par `tests/test_comptes` (C++ depuis 7.18.0). |
 | R25 Filtrer les documents | ✅ | **Contrôle d'entrée (`host/content_guard.cpp`)**. Il retire les caractères invisibles : contrôle, largeur nulle, sens d'écriture, étiquettes U+E0000, sélecteurs étendus. Il repère trois signes : un texte caché, une demande d'ignorer les consignes (en français et en anglais) et le balisage d'une discussion (`<|im_start|>`, `</excerpt>`…). Il s'applique à la bibliothèque, aux documents joints (la page prévient d'un signe), à l'indexation des pièces jointes et, depuis la 7.28.0, au titre et au texte des pages web que lit le modèle (route `/gulliver/v1/web/guard` : caractères invisibles retirés, et un avertissement avant le texte quand un signe est trouvé ; sans réponse du contrôle, la page n'est pas donnée au modèle). |
 | R25+ Quarantaine | ✅ | Deux cas mettent un document de la bibliothèque en quarantaine : un signe trouvé à l'entrée, ou un document commun déposé par un profil qui n'est pas administrateur. Ses passages sont prêts, mais aucune recherche ne les lit avant qu'on le valide. Le propriétaire valide le sien ; seul l'administrateur valide un commun, et seulement depuis le Mac ou la maison. La validation vaut pour l'empreinte du fichier : changé, il se valide de nouveau. |

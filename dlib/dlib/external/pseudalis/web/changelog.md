@@ -2,6 +2,18 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 3.9.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Pseudalis s'ouvre dans Gulliver.** Le service de Pseudalis (dossier de données, moteur, coffre, lecteur, routes) est maintenant aussi compilé dans le service de Gulliver 7.37.0, qui le sert sous `/pseudalis`. Le test complet passe, 37 étapes sur 37, sur le service séparé comme sur Gulliver : `PSEUDALIS_TEST_GULLIVER=<construction de Gulliver>` rejoue ses étapes sur un service d'essai de Gulliver.
+
+### Sécurité
+
+- La base demande l'effacement sûr (`PRAGMA secure_delete`) : les pages libérées sont écrasées. Le service séparé l'avait déjà par sa copie de SQLite ; Gulliver se sert de celui de macOS, qui ne l'a pas par défaut.
+
+---
+
 ## 3.8.0 — 1er décembre 2026
 
 ### Plateforme

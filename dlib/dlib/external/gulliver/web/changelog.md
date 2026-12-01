@@ -2,6 +2,21 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.37.0 — 1er décembre 2026
+
+### Plateforme
+
+- **L'anonymisation de Pseudalis est ouverte dans le service de Gulliver.** Lancé avec `PSEUDALIS_HOME`, le service ouvre ce dossier de données (clés, coffre des originaux, base, lecteur). Il charge le moteur de Pseudalis, `lib/libpseudalis-engine.dylib` à côté du programme, par `dlopen`, et sert l'interface de Pseudalis sous `/pseudalis/v1/…` et sa page sous `/pseudalis/`, sur le même port que la discussion. Gulliver ne compile aucune ligne de dlib : le moteur est bâti par la construction de Pseudalis, et Gulliver le copie quand elle l'a fait. Les 37 étapes du test complet de Pseudalis passent sur le service d'essai de Gulliver (`PSEUDALIS_TEST_GULLIVER`). Première étape de la fusion des deux applications (`docs/pseudalis/fusion-plan.md`) ; le bouton pour passer de la discussion à l'anonymisation suivra.
+- Sans `PSEUDALIS_HOME`, ou quand le dossier est tenu par le service séparé de Pseudalis, Gulliver démarre sans anonymisation : le journal dit pourquoi, et les routes `/pseudalis/v1/…` répondent 503 (`anonymisation_unavailable`). Aucun dossier n'est créé ; le service d'essai et les tests ne touchent jamais aux vraies données.
+- Les images des documents sont décrites par le moteur de Gulliver lui-même, avec la consigne de Pseudalis (une ou deux phrases, sans nom ni numéro), sans passer par son interface.
+- Un réglage de Pseudalis qui redémarrait son service (lecteur, ordre des dates) redémarre le service de Gulliver.
+
+### Sécurité
+
+- L'anonymisation suit la règle des réglages du service : libre depuis le Mac, réservée à la session de l'administrateur depuis le réseau de la maison, refusée par Internet, page comprise (le service et la passerelle de Cloudflare la refusent tous deux). Le coffre garde les originaux de tous les documents, sans séparation par profil.
+
+---
+
 ## 7.36.0 — 1er décembre 2026
 
 ### Plateforme

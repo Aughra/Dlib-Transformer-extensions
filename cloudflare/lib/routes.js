@@ -37,9 +37,12 @@ const ALLOWED = [
   [['GET'], /^\/gulliver\/v1\/models\/advice$/, 'lecture'],
 ];
 
-// Une requête vers l'interface du service ? (les autres chemins sont les fichiers de la page)
+// Une requête vers l'interface du service ? (les autres chemins sont les fichiers de la page)  L'anonymisation de
+// Pseudalis (/pseudalis, Gulliver 7.37.0) en fait partie : absente de la liste, elle est refusée, page comprise,
+// comme le service la refuse à la passerelle (documents et coffre des originaux restent au Mac et à la maison).
 export function isApiPath(path) {
-  return path === '/v1' || path.startsWith('/v1/') || path === '/gulliver/v1' || path.startsWith('/gulliver/v1/');
+  return path === '/v1' || path.startsWith('/v1/') || path === '/gulliver/v1' || path.startsWith('/gulliver/v1/')
+    || path === '/pseudalis' || path.startsWith('/pseudalis/');
 }
 
 // La raison de laisser passer, ou null pour refuser. HEAD suit GET. Un chemin à « .. », à « // », à barre

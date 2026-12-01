@@ -2,7 +2,7 @@
 
 Un tableau par thème. Chaque ligne dit ce que fait l'original (Pseudalis pour Windows, de Cydral), ce que fait le fork sur Mac, pourquoi, et le gain mesuré quand il y en a un. Le détail se trouve dans les [notes de version de Pseudalis](../../dlib/dlib/external/pseudalis/web/changelog.md) (« v. x.y.z »), les [notes pour l'auteur de Pseudalis](notes-pour-l-auteur.md) et le [journal](../../logs/journal-modifications.md). Ce qui touche dlib et Gulliver est dans le [tableau général](../differences-mac-windows.md).
 
-Base de comparaison : l'original au commit `184ea00` (Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Pseudalis 3.8.0, 1er décembre 2026.
+Base de comparaison : l'original au commit `184ea00` (Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Pseudalis 3.9.0, 1er décembre 2026.
 
 ## 1. Système
 
@@ -11,6 +11,7 @@ Base de comparaison : l'original au commit `184ea00` (Pseudalis 1.0.5), dernièr
 | Plateforme | Windows 11, avec des variantes Linux de développement | macOS sur puce Apple seulement ; le code de Windows, de Linux et des x86 est retiré | Le but du fork | — | v. 1.0.5 (fork) |
 | Moteur | Bibliothèques de moteur chargées à l'exécution (variantes, dont AVX2) | Une seule bibliothèque, `bin/lib/libpseudalis-engine.dylib`, chargée au démarrage (compilée dans le service de 1.0.5 à 3.6.0) | Une seule puce visée ; puis Gulliver charge le moteur sans compiler dlib | — | v. 1.0.5 (fork), 3.7.0 |
 | Chiffrement | Fonctions de dlib (`dlib/crypto`) | CommonCrypto et Security de macOS, octets identiques (`tests/test_crypto`) | Pseudalis sans dlib, puis dans Gulliver | — | v. 3.5.0 |
+| Hôte | Un service à lui, sur son port, avec son serveur HTTPS | Ouvert aussi dans le service de Gulliver (`/pseudalis`), le service séparé restant jusqu'à la fin de la fusion ; un verrou (`service.lock`) réserve le dossier de données à un seul programme | Une seule application (décision de l'humain, 2026-12-01) | — | v. 3.8.0, 3.9.0 |
 | Lecteur | Un dossier des données, montré par Windows sous une lettre | Le même dossier (`drive`), ouvert dans le Finder | macOS n'a pas de lettres de lecteur | — | v. 1.0.5 (fork) |
 | Icône, Explorateur, installateur, mises à jour | Icône de la zone de notification, commandes de l'Explorateur, installateur signé, flux de mises à jour | Retirés ; le service se lance en ligne de commande | Propres à Windows | — | v. 1.0.5 (fork) |
 | Contrôles de dossiers | Complets sous Windows ; « toujours oui » ailleurs | Propriétaire, droits POSIX et ACL de macOS | Sécurité (notes générales, entrée 21) | — | v. 1.0.5 (fork) |

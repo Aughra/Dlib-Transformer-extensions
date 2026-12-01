@@ -117,6 +117,8 @@ cmake --build build/macos-pseudalis --parallel 3 -- -k 0
 
 `-- -k 0` fait continuer Ninja après une erreur, pour relever toutes les erreurs d'un seul passage.
 
+**Pseudalis dans Gulliver (Gulliver 7.37.0, Pseudalis 3.9.0).** Construire Pseudalis avant Gulliver : son moteur est une bibliothèque, `build/macos-pseudalis/bin/lib/libpseudalis-engine.dylib` (dlib à l'intérieur, 12 fonctions `psd_*` exportées), que la construction de Gulliver copie dans `build/macos-gulliver/bin/lib/` (cible `gulliver-pseudalis-files`, qui copie aussi la page dans `bin/web/pseudalis`). Gulliver compile le code du service de Pseudalis (`pseudalis/host`, bibliothèque `gulliver_pseudalis`) avec son cpp-httplib et le SQLite de macOS, et ne compile rien de dlib ; seul `host/anonymisation.cpp` l'inclut. Le chemin du moteur se change par `-DGULLIVER_PSEUDALIS_ENGINE=…` à la construction, ou `PSEUDALIS_ENGINE` au lancement.
+
 **Lecture des PDF (PDFKit et CoreGraphics, depuis la 7.3.0).** Depuis la 6.3.0, Gulliver lit le texte des documents côté service. Depuis la 7.3.0, le texte des PDF est lu par **PDFKit**, le cadriciel de macOS (`host/doc_extract_pdf.mm`), et les pages d'un PDF numérisé sont dessinées en JPEG par **CoreGraphics** (`host/pdf_render.cpp`, route `POST /gulliver/v1/extract/pages`) ; PDFium (binaire non versionné, `tools/fetch_pdfium.sh`) est retiré, et depuis la 7.3.1 le navigateur n'embarque plus `pdf.js`. Rien à récupérer avant le build : le système fournit tout. Les autres formats (Word, Excel, PowerPoint, OpenDocument, RTF, HTML) sont lus par le lecteur ZIP de Gulliver (`host/zip_reader.h`) et la lecture du XML, sans dépendance ajoutée.
 
 ### Nettoyage « du pur Apple » (2026-11-11)

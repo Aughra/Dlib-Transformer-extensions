@@ -5,6 +5,7 @@
 #include <httplib.h>
 
 #include "service.h"
+#include "anonymisation.h"
 
 #include <algorithm>
 #include <cctype>
@@ -503,6 +504,19 @@ namespace gulliver
         {
             log_warning(std::string("server: the port served on cannot be recorded: ") + e.what());
         }
+        // L'anonymisation de Pseudalis, avant les routes qui la servent (7.37.0) : sans PSEUDALIS_HOME, ou quand son
+        // dossier ou son moteur ne s'ouvre pas, Gulliver continue sans elle, et ses routes disent pourquoi.
+        anonymisation_.reset(new anonymisation());
+        if (anonymisation_->open(
+                [this](const std::string& data_url, const std::string& system, const std::atomic<bool>& cancelled,
+                    std::string& description, std::string& error) {
+                    return describe_image(data_url, cancelled, description, error, system);
+                },
+                [this]() { return image_model(); },
+                [this]() { request_restart(); }))
+            log_info("anonymisation: open, data in " + std::string(std::getenv("PSEUDALIS_HOME")));
+        else
+            log_info("anonymisation: not open: " + anonymisation_->reason());
         install_routes(*server_, *this);
         start_lan_server(settings_->get());
         {
@@ -546,6 +560,7 @@ namespace gulliver
         if (background_.joinable()) background_.join();
         if (library_.joinable()) library_.join();
         if (lan_thread_.joinable()) lan_thread_.join();
+        if (anonymisation_) anonymisation_->close();
         std::unique_ptr<model_manager> models;
         {
             std::lock_guard<std::mutex> lock(server_m_);
@@ -979,7 +994,7 @@ namespace gulliver
     }
 
     bool service::describe_image(const std::string& data_url, const std::atomic<bool>& cancelled,
-        std::string& description, std::string& error)
+        std::string& description, std::string& error, const std::string& system_text)
     {
         const std::string model = image_model();
         if (model.empty())
@@ -995,7 +1010,8 @@ namespace gulliver
         json messages = json::array();
         json system = json::object();
         system["role"] = "system";
-        system["content"] = "You describe pictures for another assistant, which cannot see them, so that it can "
+        system["content"] = !system_text.empty() ? system_text
+            : "You describe pictures for another assistant, which cannot see them, so that it can "
             "answer questions about them. Write in English what the picture shows and its kind (photograph, diagram, "
             "chart, table, screenshot, scanned page, form...), then the text it shows, copied in full, its numbers "
             "and its layout. Write the description alone.";

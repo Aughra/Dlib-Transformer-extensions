@@ -9,7 +9,7 @@
 # est copiée dans <build>/bin/web.
 
 cmake_minimum_required(VERSION 3.16)
-project(gulliver VERSION 7.36.0 LANGUAGES C CXX OBJCXX)
+project(gulliver VERSION 7.37.0 LANGUAGES C CXX OBJCXX)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
 # le texte de common/version.h, que donnent le service et le moteur, et la description de
@@ -152,8 +152,33 @@ if (GULLIVER_PROGRAMS)
    target_compile_options(gulliver_common PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(gulliver_common PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
+   # L'anonymisation de Pseudalis, ouverte dans le service (7.37.0, fusion, docs/pseudalis/fusion-plan.md) : le code
+   # de son service, compilé ici avec le cpp-httplib et le SQLite de Gulliver ; son moteur reste une bibliothèque
+   # chargée par dlopen (lib/libpseudalis-engine.dylib), bâtie par la construction de Pseudalis : rien de dlib n'est
+   # compilé.  Seul host/anonymisation.cpp inclut ce code.
+   get_filename_component(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../pseudalis" ABSOLUTE)
+   add_library(gulliver_pseudalis STATIC
+      ${GULLIVER_PSEUDALIS_DIR}/common/engine_loader.cpp ${GULLIVER_PSEUDALIS_DIR}/common/log.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/common/platform.cpp ${GULLIVER_PSEUDALIS_DIR}/host/service.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/server.cpp ${GULLIVER_PSEUDALIS_DIR}/host/settings.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/store.cpp ${GULLIVER_PSEUDALIS_DIR}/host/vault.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/keys.cpp ${GULLIVER_PSEUDALIS_DIR}/host/crypto.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/drive_folders.cpp ${GULLIVER_PSEUDALIS_DIR}/host/proxy.cpp)
+   target_compile_options(gulliver_pseudalis PRIVATE ${GULLIVER_WARNINGS})
+   target_link_libraries(gulliver_pseudalis PUBLIC gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
+      "-framework Security")
+   # Sa page, servie sous /pseudalis/, et son moteur, copié de la construction de Pseudalis quand elle l'a bâti
+   # (sinon, ou avec PSEUDALIS_ENGINE, Gulliver dit au démarrage pourquoi l'anonymisation n'est pas ouverte).
+   set(GULLIVER_PSEUDALIS_ENGINE "${CMAKE_BINARY_DIR}/../macos-pseudalis/bin/lib/libpseudalis-engine.dylib"
+      CACHE FILEPATH "The engine library of Pseudalis, copied next to the service")
+   add_custom_target(gulliver-pseudalis-files ALL
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${GULLIVER_PSEUDALIS_DIR}/web ${CMAKE_BINARY_DIR}/bin/web/pseudalis
+      COMMAND ${CMAKE_COMMAND} -DSOURCE=${GULLIVER_PSEUDALIS_ENGINE} -DDEST=${CMAKE_BINARY_DIR}/bin/lib
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/copy_if_present.cmake
+      COMMENT "Copying the page and the engine of Pseudalis")
+
    # Le service.
-   add_executable(gulliver-service host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
+   add_executable(gulliver-service host/anonymisation.cpp host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
       host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.mm host/memory.mm host/tls_gate.mm
@@ -169,7 +194,7 @@ if (GULLIVER_PROGRAMS)
    # embarquer (PDFium abandonnée en 7.3.0).
    # La recherche par les mots dans les documents donnés (host/text_search.cpp) lit les catégories Unicode par
    # l'ICU de macOS.
-   target_link_libraries(gulliver-service PRIVATE gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
+   target_link_libraries(gulliver-service PRIVATE gulliver_pseudalis gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
       "-framework CoreFoundation" icucore "-framework IOKit" "-framework PDFKit" "-framework Quartz")
    target_compile_options(gulliver-service PRIVATE ${GULLIVER_WARNINGS})
 
@@ -226,6 +251,7 @@ if (GULLIVER_PROGRAMS)
       COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/web ${CMAKE_BINARY_DIR}/bin/web
       COMMENT "Copying the web application")
    add_dependencies(gulliver-service gulliver-web)
+   add_dependencies(gulliver-service gulliver-pseudalis-files)
 
    # Les textes des licences des composants du service, que montre la page « Composants et licences »
    # (fork pour macOS : l'installateur Windows de l'original les assemblait, cmake/payload.cmake).

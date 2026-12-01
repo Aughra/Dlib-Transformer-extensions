@@ -530,6 +530,18 @@ texts_search() {
   echo "the passage found, the other document left, bad body $bad"
 }
 
+# L'anonymisation de Pseudalis (7.37.0) : sans PSEUDALIS_HOME, le service d'essai ne l'ouvre pas, ne crée aucun dossier,
+# et ses routes disent pourquoi (503) ; sa page est là, et la passerelle (X-Gulliver-Remote) la refuse (403).
+anonymisation_closed() {
+  local info page remote
+  info=$(curl -sk --max-time 5 https://localhost:$PORT/pseudalis/v1/info)
+  page=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://localhost:$PORT/pseudalis/)
+  remote=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' -H 'X-Gulliver-Remote: 1' https://localhost:$PORT/pseudalis/)
+  printf '%s' "$info" | grep -q '"code":"anonymisation_unavailable"' || { echo "info: $info"; return 1; }
+  grep -q 'anonymisation: not open: PSEUDALIS_HOME is not set' "$WORK/service.log" || { echo "no log line"; return 1; }
+  echo "closed without PSEUDALIS_HOME, page $page, remote $remote"
+}
+
 # Le contrôle d'entrée du texte d'une page web (7.28.0) : caractères invisibles retirés, signes d'injection donnés,
 # texte sans signe rendu tel quel ; un corps sans liste refusé (400).
 web_guard() {
@@ -577,7 +589,9 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
   /usr/bin/openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/catalog-key.pem" 2> /dev/null
   /usr/bin/openssl ec -in "$WORK/catalog-key.pem" -pubout -out "$WORK/catalog-key.pub" 2> /dev/null
   chmod 600 "$WORK/catalog-key.pem"
-  GULLIVER_TEST_CATALOG_KEY=$WORK/catalog-key.pub GULLIVER_HOME=$HOME_DIR "$SERVICE" --console > "$WORK/service.log" 2>&1 &
+  # Sans PSEUDALIS_HOME, même hérité du shell : le service d'essai ne touche jamais aux données de Pseudalis.
+  env -u PSEUDALIS_HOME GULLIVER_TEST_CATALOG_KEY=$WORK/catalog-key.pub GULLIVER_HOME=$HOME_DIR "$SERVICE" --console \
+    > "$WORK/service.log" 2>&1 &
   PID=$!
   START=$(now)
   for i in $(seq 1 300); do
@@ -596,6 +610,7 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
     step "service web guard" "signs given, invisible removed, clean text kept, bad body 400" web_guard
     step "service texts search" "the passage found, the other document left, bad body 400" texts_search
     step "relay settings from anywhere on the Wi-Fi" 'web 200, lan 200, test 200, mac 200' relay_guard
+    step "anonymisation closed" 'closed without PSEUDALIS_HOME, page 200, remote 403' anonymisation_closed
     # Un modèle de l'utilisateur n'est pas lu par son chemin : l'application web l'envoie.
     step "service import refusal" '"code":"import_use_upload"' curl -sk --max-time 30 -X POST \
       -H "Content-Type: application/json" -d "{\"path\": \"$MODEL\"}" \

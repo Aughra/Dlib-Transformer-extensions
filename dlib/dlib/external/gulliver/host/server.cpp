@@ -75,6 +75,7 @@
 #include "titles.h"
 #include "memory.h"
 #include "text_search.h"
+#include "anonymisation.h"
 #include "relay.h"
 #include "service.h"
 #include "web_access.h"
@@ -2234,13 +2235,33 @@ namespace gulliver
         service* s = &svc;
 
         // Les corps que les routes acceptent ; l'accès réseau est ouvert, sans mot de passe (fork pour macOS).
-        srv.set_pre_routing_handler([](const httplib::Request& req, httplib::Response& res) {
+        srv.set_pre_routing_handler([s](const httplib::Request& req, httplib::Response& res) {
             auto refuse = [&](int status, const char* message) {
                 res.status = status;
                 res.set_header("Connection", "close");
                 res.set_content(message, "text/plain");
                 return httplib::Server::HandlerResponse::Handled;
             };
+            /*
+                L'anonymisation de Pseudalis (7.37.0) : ses routes changent des documents et lisent le coffre des
+                originaux de tous, sans séparation par profil.  Elles suivent donc la règle des réglages
+                (require_manager) : libres depuis le Mac, à l'administrateur depuis le réseau de la maison, jamais par
+                la passerelle de Cloudflare, ni pour sa page.  Leurs corps sont ceux de Pseudalis (fichiers envoyés en
+                multipart, jusqu'à la taille de ses réglages), vérifiés par lui.
+            */
+            if (anonymisation::is_route(req.path))
+            {
+                if (is_remote(req))
+                {
+                    send_error(res, 403, "invalid_request_error", "the anonymisation is not served through the Internet",
+                        "admin_required");
+                    return httplib::Server::HandlerResponse::Handled;
+                }
+                if (anonymisation::is_api(req.path)
+                    && (!require_manager(*s, req, res) || s->anonymiser().body_refused(req, res)))
+                    return httplib::Server::HandlerResponse::Handled;
+                return httplib::Server::HandlerResponse::Unhandled;
+            }
             // Les méthodes qui n'envoient pas de données ne prennent aucun corps, qu'httplib lirait en
             // entier avant que leurs gestionnaires tournent.  Tout autre corps est du JSON de longueur
             // connue, de 64 Mo au plus, hormis les modèles envoyés à leur propre route.
@@ -2313,7 +2334,8 @@ namespace gulliver
                     "media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' "
                     "data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; "
                     "form-action 'none'");
-            if (req.path.compare(0, 4, "/v1/") == 0 || req.path.compare(0, 11, "/gulliver/v1") == 0)
+            if (req.path.compare(0, 4, "/v1/") == 0 || req.path.compare(0, 11, "/gulliver/v1") == 0
+                || anonymisation::is_api(req.path))
                 res.set_header("Cache-Control", "no-store");
         });
         srv.set_exception_handler([](const httplib::Request& req, httplib::Response& res, std::exception_ptr ep) {
@@ -2332,6 +2354,9 @@ namespace gulliver
             log_error("http: " + req.method + " " + req.path + ": " + what);
             send_error(res, 500, "server_error", what);
         });
+
+        // L'anonymisation de Pseudalis, sous /pseudalis (7.37.0, host/anonymisation.h).
+        s->anonymiser().install_routes(srv);
 
         // Interface compatible OpenAI.
         srv.Get("/v1/models", [s](const httplib::Request&, httplib::Response& res) {
