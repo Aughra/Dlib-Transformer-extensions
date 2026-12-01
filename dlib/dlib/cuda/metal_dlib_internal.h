@@ -3,16 +3,36 @@
 #ifndef DLIB_METAL_DLIB_INTERNAL_H_
 #define DLIB_METAL_DLIB_INTERNAL_H_
 
-// Shared by the Objective-C++ files of the Metal backend only; not part of the interface.
-
-#ifndef __OBJC__
-#error "metal_dlib_internal.h is for the Objective-C++ files of the Metal backend"
-#endif
-
-#import <Metal/Metal.h>
+// Shared by the files of the Metal backend only; not part of the interface.  Metal itself is
+// reached through the C functions of metal_dlib.swift (2026-12-01, which replaced the
+// Objective-C++ of metal_dlib.mm and metal_kernels.mm).
 
 #include "metal_dlib.h"
+
+#include <cstddef>
+#include <cstdint>
 #include <string>
+
+extern "C"
+{
+    // Every text these functions give back is malloc'ed, with its length in size.
+    char* dlib_mtl_problem(long* size);
+    char* dlib_mtl_device_name(long* size);
+    uint64_t dlib_mtl_number(long which);
+    void* dlib_mtl_allocate(long bytes, void** contents);
+    void dlib_mtl_release_object(void* object);
+    long dlib_mtl_synchronize(char** problem, long* size);
+    long dlib_mtl_blit(void* source, long source_offset, void* dest, long dest_offset, long bytes, char** problem,
+        long* size);
+    void* dlib_mtl_pipeline(const char* source, const char* name, long* group_most, long* code, char** problem,
+        long* size);
+    long dlib_mtl_run(void* pipeline, void* const* buffers, const long* offsets, long count, const void* params,
+        long params_size, long threads, long group_width, char** problem, long* size);
+    long dlib_mtl_gemm(bool trans_lhs, bool trans_rhs, long dest_rows, long dest_cols, long inner, float alpha,
+        float beta, long lhs_rows, long lhs_cols, long rhs_rows, long rhs_cols, long count, void* const* lhs,
+        const long* lhs_offsets, void* const* rhs, const long* rhs_offsets, void* const* dest,
+        const long* dest_offsets, char** problem, long* size);
+}
 
 namespace dlib
 {
@@ -20,7 +40,7 @@ namespace dlib
     {
         struct buffer_view
         {
-            id<MTLBuffer> buffer = nil;
+            void* buffer = nullptr;   // the MTLBuffer, held by metal_dlib.swift
             size_t offset = 0;        // in bytes, from the start of the buffer
         };
 
@@ -37,23 +57,20 @@ namespace dlib
                 - metal_error when the range is not inside a buffer made by allocate().
         !*/
 
-        id<MTLDevice> ready_device (
-        );
-        id<MTLCommandQueue> ready_queue (
+        void check_ready (
         );
         /*!
-            ensures
-                - return the device and the queue of the process.
             throws
                 - metal_error when no Metal device is available.
         !*/
 
-        std::string command_problem (
-            id<MTLCommandBuffer> cmd
+        std::string take_text (
+            char* p,
+            long size
         );
         /*!
             ensures
-                - returns the error of a command buffer that did not complete, in words.
+                - returns the text given back by metal_dlib.swift and frees it.
         !*/
     }
 }

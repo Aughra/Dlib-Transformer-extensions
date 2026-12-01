@@ -744,12 +744,17 @@ if (NOT TARGET dlib)
          if (NOT APPLE)
             message(FATAL_ERROR "DLIB_USE_METAL needs macOS: Metal exists only on Apple systems.")
          endif()
-         # The Objective-C++ files of the backend: the device and its buffers, and the
-         # kernels.  They are built with automatic reference counting, and dlib links the
-         # Metal, Metal Performance Shaders (matrix products) and Foundation frameworks.
-         enable_language(OBJCXX)
-         set(source_files ${source_files} cuda/metal_dlib.mm cuda/metal_kernels.mm)
-         set_source_files_properties(cuda/metal_dlib.mm cuda/metal_kernels.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+         # The files of the backend: the device and its buffers, and the kernels, in C++, and
+         # what talks to Metal in Swift (cuda/metal_dlib.swift, which replaced the
+         # Objective-C++ of metal_dlib.mm and metal_kernels.mm on 2026-12-01).  dlib links the
+         # Metal, Metal Performance Shaders (matrix products) and Foundation frameworks, and the
+         # Swift of macOS (/usr/lib/swift), which the Swift objects name themselves.  The
+         # programs that use dlib keep the C++ linker: Swift does not impose its own on them.
+         enable_language(Swift)
+         set(CMAKE_Swift_LINKER_PREFERENCE_PROPAGATES 0)
+         set(source_files ${source_files} cuda/metal_dlib.cpp cuda/metal_kernels.cpp cuda/metal_dlib.swift)
+         execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE dlib_macos_sdk OUTPUT_STRIP_TRAILING_WHITESPACE)
+         list (APPEND dlib_needed_public_ldflags "-L${dlib_macos_sdk}/usr/lib/swift" "-L/usr/lib/swift")
          list (APPEND dlib_needed_private_libraries "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation")
          message(STATUS "Enabling the Metal backend of dlib tensors.")
       endif()

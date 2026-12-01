@@ -1,21 +1,17 @@
 // Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
 
-// The Objective-C++ side of metal_dlib.h, compiled only when dlib is built with
-// DLIB_USE_METAL.  It needs automatic reference counting (-fobjc-arc), which the CMake
-// file of dlib sets for this file.
+// The C++ side of metal_dlib.h, compiled only when dlib is built with DLIB_USE_METAL: the map
+// from a host pointer to its Metal buffer, the checks and the messages.  Metal itself is reached
+// through metal_dlib.swift (2026-12-01; before, this file was the Objective-C++ metal_dlib.mm).
 
 #ifndef DLIB_USE_METAL
-#error "metal_dlib.mm is compiled only in a build with DLIB_USE_METAL"
+#error "metal_dlib.cpp is compiled only in a build with DLIB_USE_METAL"
 #endif
-#if !__has_feature(objc_arc)
-#error "metal_dlib.mm needs automatic reference counting (-fobjc-arc)"
-#endif
-
-#import <Foundation/Foundation.h>
 
 #include "metal_dlib_internal.h"
 
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -28,20 +24,19 @@ namespace dlib
         {
             struct buffer_entry
             {
-                id<MTLBuffer> buffer;
+                void* buffer;
                 size_t bytes;
             };
 
             /*
-                The one Metal device of the process, its command queue, and the buffers made
-                by allocate(), indexed by the address of their contents so that a host
-                pointer leads back to its buffer.  Created on first use and never destroyed:
-                tensors released during the static destruction of the program still find it.
+                The reason Metal cannot be used, if any, and the buffers made by allocate(),
+                indexed by the address of their contents so that a host pointer leads back to
+                its buffer.  The device and its queue live in metal_dlib.swift.  Created on first
+                use and never destroyed: tensors released during the static destruction of the
+                program still find it.
             */
             struct context
             {
-                id<MTLDevice> device = nil;
-                id<MTLCommandQueue> queue = nil;
                 std::string problem;
 
                 std::mutex lock;
@@ -54,20 +49,8 @@ namespace dlib
                 static context* const ctx = []
                 {
                     context* c = new context;
-                    @autoreleasepool
-                    {
-                        c->device = MTLCreateSystemDefaultDevice();
-                        if (c->device == nil)
-                        {
-                            c->problem = "no Metal device was found on this system";
-                        }
-                        else
-                        {
-                            c->queue = [c->device newCommandQueue];
-                            if (c->queue == nil)
-                                c->problem = "the Metal device did not create a command queue";
-                        }
-                    }
+                    long size = 0;
+                    c->problem = take_text(dlib_mtl_problem(&size), size);
                     return c;
                 }();
                 return *ctx;
@@ -89,29 +72,30 @@ namespace dlib
                 context& c = get_context();
                 std::lock_guard<std::mutex> guard(c.lock);
                 // Erasing the entry drops the last strong reference to the MTLBuffer.
-                @autoreleasepool
-                {
-                    c.buffers.erase(reinterpret_cast<const char*>(p));
-                }
+                auto i = c.buffers.find(reinterpret_cast<const char*>(p));
+                if (i == c.buffers.end())
+                    return;
+                dlib_mtl_release_object(i->second.buffer);
+                c.buffers.erase(i);
             }
-
         }
 
-        std::string command_problem (
-            id<MTLCommandBuffer> cmd
+        std::string take_text (
+            char* p,
+            long size
         )
         {
-            NSError* e = cmd.error;
-            if (e == nil)
-                return "status " + std::to_string((long)cmd.status);
-            return std::string([[e localizedDescription] UTF8String]);
+            std::string s;
+            if (p)
+            {
+                s.assign(p, static_cast<size_t>(size));
+                std::free(p);
+            }
+            return s;
         }
 
-        id<MTLDevice> ready_device (
-        ) { return ready_context().device; }
-
-        id<MTLCommandQueue> ready_queue (
-        ) { return ready_context().queue; }
+        void check_ready (
+        ) { ready_context(); }
 
     // ------------------------------------------------------------------------------------
 
@@ -127,13 +111,8 @@ namespace dlib
         std::string device_name (
         )
         {
-            context& c = get_context();
-            if (c.device == nil)
-                return std::string();
-            @autoreleasepool
-            {
-                return std::string([[c.device name] UTF8String]);
-            }
+            long size = 0;
+            return take_text(dlib_mtl_device_name(&size), size);
         }
 
         std::shared_ptr<float> allocate (
@@ -147,25 +126,21 @@ namespace dlib
                 throw metal_error("Metal backend of dlib: a buffer of " + std::to_string(n) +
                     " floats does not fit in memory addresses.");
             const size_t bytes = n*sizeof(float);
-            if (bytes > (size_t)c.device.maxBufferLength)
+            const size_t most = (size_t)dlib_mtl_number(0);
+            if (bytes > most)
                 throw metal_error("Metal backend of dlib: a buffer of " + std::to_string(bytes) +
-                    " bytes exceeds the largest buffer of the device (" +
-                    std::to_string((size_t)c.device.maxBufferLength) + " bytes).");
+                    " bytes exceeds the largest buffer of the device (" + std::to_string(most) + " bytes).");
 
-            /* Both calls stay inside the pool: contents leaves an autoreleased reference to
-               the buffer, which, without a pool to drain it, would keep the buffer and its
-               memory alive after the tensor has released it. */
-            id<MTLBuffer> buffer = nil;
-            float* p = nullptr;
-            @autoreleasepool
+            void* contents = nullptr;
+            void* buffer = dlib_mtl_allocate((long)bytes, &contents);
+            float* p = static_cast<float*>(contents);
+            if (buffer == nullptr || p == nullptr)
             {
-                buffer = [c.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
-                if (buffer != nil)
-                    p = static_cast<float*>([buffer contents]);
-            }
-            if (buffer == nil || p == nullptr)
+                if (buffer != nullptr)
+                    dlib_mtl_release_object(buffer);
                 throw metal_error("Metal backend of dlib: the device refused a shared buffer of " +
                     std::to_string(bytes) + " bytes.");
+            }
 
             {
                 std::lock_guard<std::mutex> guard(c.lock);
@@ -177,17 +152,15 @@ namespace dlib
         void synchronize (
         )
         {
-            context& c = ready_context();
-            @autoreleasepool
-            {
-                id<MTLCommandBuffer> cmd = [c.queue commandBuffer];
-                if (cmd == nil)
-                    throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
-                [cmd commit];
-                [cmd waitUntilCompleted];
-                if (cmd.status != MTLCommandBufferStatusCompleted)
-                    throw metal_error("Metal backend of dlib: synchronize failed: " + command_problem(cmd));
-            }
+            ready_context();
+            char* problem = nullptr;
+            long size = 0;
+            const long r = dlib_mtl_synchronize(&problem, &size);
+            const std::string why = take_text(problem, size);
+            if (r == 1)
+                throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
+            if (r != 0)
+                throw metal_error("Metal backend of dlib: synchronize failed: " + why);
         }
 
         buffer_view find_buffer (
@@ -224,7 +197,7 @@ namespace dlib
         {
             if (n == 0)
                 return;
-            context& c = ready_context();
+            ready_context();
             const buffer_view d = find_buffer(dest, n);
             const buffer_view s = find_buffer(src, n);
             const char* const db = reinterpret_cast<const char*>(dest);
@@ -233,25 +206,16 @@ namespace dlib
             if (db < sb + bytes && sb < db + bytes)
                 throw metal_error("Metal backend of dlib: blit_copy was given overlapping ranges.");
 
-            @autoreleasepool
-            {
-                id<MTLCommandBuffer> cmd = [c.queue commandBuffer];
-                if (cmd == nil)
-                    throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
-                id<MTLBlitCommandEncoder> blit = [cmd blitCommandEncoder];
-                if (blit == nil)
-                    throw metal_error("Metal backend of dlib: the command buffer did not create a blit encoder.");
-                [blit copyFromBuffer:s.buffer
-                        sourceOffset:s.offset
-                            toBuffer:d.buffer
-                   destinationOffset:d.offset
-                                size:bytes];
-                [blit endEncoding];
-                [cmd commit];
-                [cmd waitUntilCompleted];
-                if (cmd.status != MTLCommandBufferStatusCompleted)
-                    throw metal_error("Metal backend of dlib: blit_copy failed: " + command_problem(cmd));
-            }
+            char* problem = nullptr;
+            long size = 0;
+            const long r = dlib_mtl_blit(s.buffer, (long)s.offset, d.buffer, (long)d.offset, (long)bytes, &problem, &size);
+            const std::string why = take_text(problem, size);
+            if (r == 1)
+                throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
+            if (r == 2)
+                throw metal_error("Metal backend of dlib: the command buffer did not create a blit encoder.");
+            if (r != 0)
+                throw metal_error("Metal backend of dlib: blit_copy failed: " + why);
         }
 
         size_t live_buffers (
@@ -276,8 +240,7 @@ namespace dlib
         size_t allocated_bytes (
         )
         {
-            context& c = get_context();
-            return c.device == nil ? 0 : (size_t)c.device.currentAllocatedSize;
+            return (size_t)dlib_mtl_number(1);
         }
     }
 }

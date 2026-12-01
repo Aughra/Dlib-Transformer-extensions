@@ -4,17 +4,12 @@
 // The Metal versions of the tensor_tools operations (see metal_dispatch.h).  The kernels
 // are written in the Metal Shading Language below and compiled from source the first time
 // one is needed, with the precise math functions.  Each operation waits for its command
-// buffer: when it returns, the values are in the tensor.
+// buffer: when it returns, the values are in the tensor.  The calls to Metal go through
+// metal_dlib.swift (2026-12-01; before, this file was the Objective-C++ metal_kernels.mm).
 
 #ifndef DLIB_USE_METAL
-#error "metal_kernels.mm is compiled only in a build with DLIB_USE_METAL"
+#error "metal_kernels.cpp is compiled only in a build with DLIB_USE_METAL"
 #endif
-#if !__has_feature(objc_arc)
-#error "metal_kernels.mm needs automatic reference counting (-fobjc-arc)"
-#endif
-
-#import <Foundation/Foundation.h>
-#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
 
 #include "metal_dlib_internal.h"
 #include "metal_dispatch.h"
@@ -822,14 +817,20 @@ kernel void adam_update (
 )METAL";
 
             /*
-                The compiled library and one pipeline per kernel, made on first use.
-                Never destroyed, like the context of metal_dlib.mm.
+                One pipeline per kernel, made on first use (the library is compiled once, in
+                metal_dlib.swift), with its largest threadgroup.  Never destroyed, like the
+                context of metal_dlib.cpp.
             */
+            struct kernel
+            {
+                void* pipeline = nullptr;
+                size_t group_most = 0;
+            };
+
             struct kernel_cache
             {
                 std::mutex lock;
-                id<MTLLibrary> library = nil;
-                std::map<std::string, id<MTLComputePipelineState>> pipelines;
+                std::map<std::string, kernel> pipelines;
             };
 
             kernel_cache& get_cache (
@@ -839,43 +840,32 @@ kernel void adam_update (
                 return *cache;
             }
 
-            id<MTLComputePipelineState> pipeline (
+            kernel pipeline (
                 const char* name
             )
             {
-                id<MTLDevice> device = ready_device();
+                check_ready();
                 kernel_cache& c = get_cache();
                 std::lock_guard<std::mutex> guard(c.lock);
                 auto i = c.pipelines.find(name);
                 if (i != c.pipelines.end())
                     return i->second;
 
-                @autoreleasepool
-                {
-                    NSError* error = nil;
-                    if (c.library == nil)
-                    {
-                        MTLCompileOptions* options = [MTLCompileOptions new];
-                        // The precise versions of exp and of the other math functions,
-                        // without the reassociations of fast math.
-                        options.mathMode = MTLMathModeSafe;
-                        options.mathFloatingPointFunctions = MTLMathFloatingPointFunctionsPrecise;
-                        c.library = [device newLibraryWithSource:[NSString stringWithUTF8String:kernel_source]
-                                                         options:options error:&error];
-                        if (c.library == nil)
-                            throw metal_error(std::string("Metal backend of dlib: the kernels do not compile: ") +
-                                (error ? [[error localizedDescription] UTF8String] : "unknown error"));
-                    }
-                    id<MTLFunction> f = [c.library newFunctionWithName:[NSString stringWithUTF8String:name]];
-                    if (f == nil)
-                        throw metal_error(std::string("Metal backend of dlib: no kernel is named ") + name + ".");
-                    id<MTLComputePipelineState> p = [device newComputePipelineStateWithFunction:f error:&error];
-                    if (p == nil)
-                        throw metal_error(std::string("Metal backend of dlib: the kernel ") + name +
-                            " cannot be prepared: " + (error ? [[error localizedDescription] UTF8String] : "unknown error"));
-                    c.pipelines[name] = p;
-                    return p;
-                }
+                long most = 0, code = 0, size = 0;
+                char* problem = nullptr;
+                void* p = dlib_mtl_pipeline(kernel_source, name, &most, &code, &problem, &size);
+                const std::string why = take_text(problem, size);
+                if (code == 1)
+                    throw metal_error(std::string("Metal backend of dlib: the kernels do not compile: ") +
+                        (why.empty() ? "unknown error" : why));
+                if (code == 2)
+                    throw metal_error(std::string("Metal backend of dlib: no kernel is named ") + name + ".");
+                if (p == nullptr)
+                    throw metal_error(std::string("Metal backend of dlib: the kernel ") + name +
+                        " cannot be prepared: " + (why.empty() ? "unknown error" : why));
+                kernel k{p, (size_t)most};
+                c.pipelines[name] = k;
+                return k;
             }
 
             // A float range a kernel reads or writes.
@@ -918,8 +908,7 @@ kernel void adam_update (
             {
                 if (threads == 0)
                     return;
-                id<MTLComputePipelineState> p = pipeline(name);
-                id<MTLCommandQueue> queue = ready_queue();
+                const kernel p = pipeline(name);
 
                 buffer_view fallback;
                 bool have_fallback = false;
@@ -938,45 +927,30 @@ kernel void adam_update (
                         have_fallback = true;
                     }
                 }
+                if (group_width > p.group_most)
+                    throw metal_error(std::string("Metal backend of dlib: the kernel ") + name +
+                        " takes at most " + std::to_string(p.group_most) + " threads per group.");
 
-                @autoreleasepool
+                std::vector<void*> buffers;
+                std::vector<long> offsets;
+                for (const buffer_view& v : views)
                 {
-                    id<MTLCommandBuffer> cmd = [queue commandBuffer];
-                    if (cmd == nil)
-                        throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
-                    id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
-                    if (enc == nil)
-                        throw metal_error("Metal backend of dlib: the command buffer did not create a compute encoder.");
-                    [enc setComputePipelineState:p];
-                    NSUInteger index = 0;
-                    for (const buffer_view& v : views)
-                    {
-                        const buffer_view& b = v.buffer != nil ? v : fallback;
-                        [enc setBuffer:b.buffer offset:b.offset atIndex:index++];
-                    }
-                    [enc setBytes:params length:params_size atIndex:index];
-                    if (group_width > 0)
-                    {
-                        if (group_width > p.maxTotalThreadsPerThreadgroup)
-                            throw metal_error(std::string("Metal backend of dlib: the kernel ") + name +
-                                " takes at most " + std::to_string((size_t)p.maxTotalThreadsPerThreadgroup) +
-                                " threads per group.");
-                        [enc dispatchThreadgroups:MTLSizeMake(threads, 1, 1)
-                            threadsPerThreadgroup:MTLSizeMake(group_width, 1, 1)];
-                    }
-                    else
-                    {
-                        const NSUInteger width = std::min<NSUInteger>(p.maxTotalThreadsPerThreadgroup, 256);
-                        [enc dispatchThreads:MTLSizeMake(threads, 1, 1)
-                            threadsPerThreadgroup:MTLSizeMake(std::min<NSUInteger>(width, threads), 1, 1)];
-                    }
-                    [enc endEncoding];
-                    [cmd commit];
-                    [cmd waitUntilCompleted];
-                    if (cmd.status != MTLCommandBufferStatusCompleted)
-                        throw metal_error(std::string("Metal backend of dlib: the kernel ") + name +
-                            " failed: " + command_problem(cmd));
+                    const buffer_view& b = v.buffer != nullptr ? v : fallback;
+                    buffers.push_back(b.buffer);
+                    offsets.push_back((long)b.offset);
                 }
+                char* problem = nullptr;
+                long size = 0;
+                const long r = dlib_mtl_run(p.pipeline, buffers.data(), offsets.data(), (long)buffers.size(), params,
+                    (long)params_size, (long)threads, (long)group_width, &problem, &size);
+                const std::string why = take_text(problem, size);
+                if (r == 1)
+                    throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
+                if (r == 2)
+                    throw metal_error("Metal backend of dlib: the command buffer did not create a compute encoder.");
+                if (r != 0)
+                    throw metal_error(std::string("Metal backend of dlib: the kernel ") + name +
+                        " failed: " + why);
             }
 
             struct shape4
@@ -1152,21 +1126,6 @@ kernel void adam_update (
                 size_t lhs_offset, rhs_offset, dest_offset;    // in values
             };
 
-            MPSMatrix* matrix_view (
-                const tensor& t,
-                size_t offset,
-                long rows,
-                long cols
-            )
-            {
-                const buffer_view v = find_buffer(t.host() + offset, (size_t)rows*cols);
-                MPSMatrixDescriptor* d = [MPSMatrixDescriptor matrixDescriptorWithRows:rows
-                                                                               columns:cols
-                                                                              rowBytes:cols*sizeof(float)
-                                                                              dataType:MPSDataTypeFloat32];
-                return [[MPSMatrix alloc] initWithBuffer:v.buffer offset:v.offset descriptor:d];
-            }
-
             void check_product_shapes (
                 long lhs_rows, long lhs_cols, bool trans_lhs,
                 long rhs_rows, long rhs_cols, bool trans_rhs,
@@ -1232,35 +1191,30 @@ kernel void adam_update (
                 return;
             const long inner = trans_lhs ? lhs_rows : lhs_cols;
 
-            id<MTLDevice> device = ready_device();
-            id<MTLCommandQueue> queue = ready_queue();
-            @autoreleasepool
+            check_ready();
+            std::vector<void*> lb, rb, db;
+            std::vector<long> lo, ro, dof;
+            for (const product& pr : products)
             {
-                id<MTLCommandBuffer> cmd = [queue commandBuffer];
-                if (cmd == nil)
-                    throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
-                MPSMatrixMultiplication* mm = [[MPSMatrixMultiplication alloc] initWithDevice:device
-                                                                                 transposeLeft:trans_lhs
-                                                                                transposeRight:trans_rhs
-                                                                                    resultRows:dest_rows
-                                                                                 resultColumns:dest_cols
-                                                                               interiorColumns:inner
-                                                                                         alpha:alpha
-                                                                                          beta:beta];
-                if (mm == nil)
-                    throw metal_error("Metal backend of dlib: MPSMatrixMultiplication could not be created.");
-                for (const product& pr : products)
-                {
-                    [mm encodeToCommandBuffer:cmd
-                                   leftMatrix:matrix_view(lhs, pr.lhs_offset, lhs_rows, lhs_cols)
-                                  rightMatrix:matrix_view(rhs, pr.rhs_offset, rhs_rows, rhs_cols)
-                                 resultMatrix:matrix_view(dest, pr.dest_offset, dest_rows, dest_cols)];
-                }
-                [cmd commit];
-                [cmd waitUntilCompleted];
-                if (cmd.status != MTLCommandBufferStatusCompleted)
-                    throw metal_error("Metal backend of dlib: tt::gemm failed: " + command_problem(cmd));
+                const buffer_view l = find_buffer(lhs.host() + pr.lhs_offset, (size_t)lhs_rows*lhs_cols);
+                const buffer_view r = find_buffer(rhs.host() + pr.rhs_offset, (size_t)rhs_rows*rhs_cols);
+                const buffer_view d = find_buffer(dest.host() + pr.dest_offset, (size_t)dest_rows*dest_cols);
+                lb.push_back(l.buffer); lo.push_back((long)l.offset);
+                rb.push_back(r.buffer); ro.push_back((long)r.offset);
+                db.push_back(d.buffer); dof.push_back((long)d.offset);
             }
+            char* problem = nullptr;
+            long size = 0;
+            const long r = dlib_mtl_gemm(trans_lhs, trans_rhs, dest_rows, dest_cols, inner, alpha, beta, lhs_rows,
+                lhs_cols, rhs_rows, rhs_cols, (long)products.size(), lb.data(), lo.data(), rb.data(), ro.data(),
+                db.data(), dof.data(), &problem, &size);
+            const std::string why = take_text(problem, size);
+            if (r == 1)
+                throw metal_error("Metal backend of dlib: the queue did not create a command buffer.");
+            if (r == 2)
+                throw metal_error("Metal backend of dlib: MPSMatrixMultiplication could not be created.");
+            if (r != 0)
+                throw metal_error("Metal backend of dlib: tt::gemm failed: " + why);
         }
 
     // ------------------------------------------------------------------------------------
