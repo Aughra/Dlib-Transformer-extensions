@@ -22,6 +22,21 @@ Décision de l'humain (2026-12-01) : une seule application, Gulliver, avec un bo
 | 1f (Gulliver 7.38.0, Pseudalis 3.10.0) | Le sélecteur « Gulliver \| Pseudalis » (il existait pour le service séparé), mené à `/pseudalis/` dans le même onglet dans la page de Gulliver ; la page de Pseudalis envoie la séance de Gulliver | Banc de la page |
 | 1g (Pseudalis 4.0.0, Gulliver 7.38.1 ; bascule le 2026-12-01) | Le service séparé retiré (`main.cpp`, certificats, téléchargements, client de Gulliver) ; vrais services basculés avec l'accord de l'humain. Reste : retirer de Gulliver son chemin HTTPS vers le service séparé. Le rangement du code dans le dossier de Gulliver attend la phase 3 | Test complet, test de Gulliver ; vrai service basculé avec l'accord de l'humain |
 
+## Phase 2, étape par étape
+
+Le moteur prend à dlib environ 31 000 lignes : `dlib/privacy` (détecteur, lexiques, reconnaisseurs, pseudonymiseur, anonymiseurs Office et PDF), `dlib/documents` (XML, paquets Office, texte et réécriture des PDF, images), `dlib/zip`, `dlib/crypto` (AES, FF1, SHA-256, hasard), `crc32`, `base64`, et deux modèles appris : le marqueur de séquences (SVM structurel) et le modèle des passages, un petit transformer de `dlib/dnn`. Chaque morceau est repris dans Pseudalis (copié puis rendu sien, comme Gulliver l'a fait), puis le juge le compare au moteur d'avant.
+
+| Étape | Quoi | Vérification |
+|---|---|---|
+| 2.0 (Pseudalis 4.0.1) | Le juge : `tools/juge_moteur` fait passer un corpus par deux moteurs (protection avec et sans étiquettes, restauration, nom, détection, texte) et compare tout, octet pour octet ; son moteur (`pseudalis-engine-juge`) tire son hasard d'une suite figée (`DLIB_DETERMINISTIC_RANDOM_FOR_TESTS`, jamais dans un vrai moteur : le moteur refuse de compiler sans `PSEUDALIS_JUDGE_BUILD`) ; corpus de 28 documents (`tools/juge_corpus.sh`) ; référence gardée dans `build/pseudalis-juge/reference` | La référence contre sa copie : 0 différence sur 182 demandes ; contre un moteur au vrai hasard : 10 documents diffèrent (le juge voit bien) |
+| 2.1 | Les petits outils : `crc32`, `base64`, hasard, SHA-256, AES et FF1 (CommonCrypto) | Juge : 0 différence |
+| 2.2 | ZIP et deflate | Juge |
+| 2.3 | Documents : XML, paquets Office, texte et réécriture des PDF, images | Juge |
+| 2.4 | Règles de détection, lexiques, reconnaisseurs, dates, pseudonymiseur, anonymiseurs | Juge |
+| 2.5 | Le marqueur de séquences (SVM structurel) : sa lecture et son calcul | Juge |
+| 2.6 | Le modèle des passages (transformer) : son calcul hors de `dlib/dnn`, avec les noyaux de Gulliver ou en C++ simple | Juge (mêmes passages trouvés) |
+| 2.7 | Le moteur construit sans `dlib/all/source.cpp` | Juge, test complet de Pseudalis par Gulliver |
+
 ## Décisions
 
 - **Un réglage de Pseudalis qui redémarrait son service** (lecteur, ordre des dates) redémarre le service de Gulliver (7.37.0) : les routes de Pseudalis tiennent son service par un pointeur, et le rouvrir sous des requêtes en cours serait risqué ; ces réglages changent rarement.

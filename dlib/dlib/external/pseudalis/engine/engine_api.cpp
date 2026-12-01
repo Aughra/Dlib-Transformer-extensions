@@ -21,6 +21,12 @@
 #include "../common/version.h"
 #include "engine.h"
 
+// Le hasard figé de dlib (DLIB_DETERMINISTIC_RANDOM_FOR_TESTS) ne sert qu'au moteur du juge (tools/juge_moteur.cpp, phase 2 de
+// la fusion) : un vrai moteur qui le prendrait donnerait des clés prévisibles.
+#if defined(DLIB_DETERMINISTIC_RANDOM_FOR_TESTS) && !defined(PSEUDALIS_JUDGE_BUILD)
+#error "the fixed random stream of dlib is for the engine of the judge only"
+#endif
+
 struct psd_engine
 {
     std::unique_ptr<pseudalis::engine> e;

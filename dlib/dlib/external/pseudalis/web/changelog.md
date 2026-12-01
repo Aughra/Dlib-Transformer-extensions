@@ -2,6 +2,14 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.1 — 1er décembre 2026
+
+### Plateforme
+
+- **Le juge de la phase 2.** Le moteur va être réécrit sans dlib, morceau par morceau. Chaque morceau doit donner exactement ce que donnait le moteur d'avant. `tools/juge_moteur` fait passer un corpus de documents par deux moteurs, avec la même clé : protection avec et sans étiquettes, restauration, nom, détection, protection d'un texte. Il compare les résultats et les octets écrits. Pour que deux versions donnent les mêmes octets, son moteur à lui (`pseudalis-engine-juge`, construit à la demande, jamais livré) tire son hasard d'une suite figée ; un vrai moteur refuse de compiler avec ce hasard. Le corpus, 28 documents pleins de données personnelles inventées, est écrit par `tools/juge_corpus.sh`. Vérifié : 0 différence entre la référence et sa copie (182 demandes), 10 documents qui diffèrent face à un moteur au vrai hasard.
+
+---
+
 ## 4.0.0 — 1er décembre 2026
 
 ### Plateforme

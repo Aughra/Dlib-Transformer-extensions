@@ -11,7 +11,7 @@
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.0 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.1 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -135,4 +135,20 @@ if (PSEUDALIS_TESTS)
    target_link_libraries(essai PRIVATE z)
    target_compile_options(essai PRIVATE ${PSEUDALIS_WARNINGS})
    set_target_properties(essai PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
+
+   # Le juge de la phase 2 de la fusion (moteur sans dlib) : il fait passer les mêmes documents, avec la même clé, par
+   # deux moteurs et compare leurs résultats octet pour octet.  Son moteur à lui (pseudalis-engine-juge, construit à la
+   # demande, jamais livré) tire son hasard d'une suite figée, pour que deux versions donnent les mêmes octets.
+   add_library(pseudalis-engine-juge SHARED EXCLUDE_FROM_ALL ${PSEUDALIS_ENGINE_SOURCES})
+   target_include_directories(pseudalis-engine-juge PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
+   target_compile_definitions(pseudalis-engine-juge PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS} PSEUDALIS_JUDGE_BUILD
+      DLIB_DETERMINISTIC_RANDOM_FOR_TESTS)
+   target_link_libraries(pseudalis-engine-juge PRIVATE Threads::Threads)
+   set_target_properties(pseudalis-engine-juge PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden
+      VISIBILITY_INLINES_HIDDEN ON LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/lib/juge OUTPUT_NAME pseudalis-engine)
+   add_executable(juge_moteur tools/juge_moteur.cpp common/engine_loader.cpp)
+   target_include_directories(juge_moteur PRIVATE ${CMAKE_BINARY_DIR}/generated)
+   target_link_libraries(juge_moteur PRIVATE pseudalis_common)
+   target_compile_options(juge_moteur PRIVATE ${PSEUDALIS_WARNINGS})
+   set_target_properties(juge_moteur PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
 endif()

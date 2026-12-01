@@ -104,6 +104,9 @@ build/macos-pseudalis/bin/test_engine            # le moteur
 build/macos-pseudalis/bin/test_host <dossier>    # le service et ses fichiers
 build/macos-pseudalis/bin/test_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
 build/macos-pseudalis/bin/test_unicode          # outils de texte, comparés à dlib/privacy
+bash dlib/dlib/external/pseudalis/tools/juge_corpus.sh && cmake --build build/macos-pseudalis --target pseudalis-engine-juge juge_moteur
+build/macos-pseudalis/tools/juge_moteur build/pseudalis-juge/reference/libpseudalis-engine.dylib \
+  build/macos-pseudalis/bin/lib/juge/libpseudalis-engine.dylib build/pseudalis-juge/corpus   # phase 2 : 0 différence attendue
 PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 38 étapes, par Gulliver
 ```
 
