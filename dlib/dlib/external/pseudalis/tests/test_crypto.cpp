@@ -3,7 +3,8 @@
 
 /*
     Les primitives de chiffrement de Pseudalis venues de macOS (host/keys.cpp, Pseudalis 3.5.0) comparées à celles de
-    dlib qu'elles remplacent : AES-256-CTR, HMAC-SHA-256, HKDF-SHA-256, sur des entrées au hasard de toutes tailles.
+    dlib qu'elles remplacent : AES-256-CTR, HMAC-SHA-256, HKDF-SHA-256, sur des entrées au hasard de toutes tailles ;
+    et l'encodage base64 de host/crypto.cpp (3.6.0) comparé à celui de Mbed TLS qu'il remplace.
     Les octets doivent être identiques : la clé maîtresse, le coffre et les pseudonymes déjà donnés en dépendent.
 
         test_crypto [dossier des clés]   avec un dossier, compare aussi la dérivation de sa clé maîtresse, sans
@@ -16,7 +17,9 @@
 
 #include <dlib/crypto/aes.h>
 #include <dlib/crypto/sha256.h>
+#include <mbedtls/base64.h>
 
+#include "../host/crypto.h"
 #include "../host/keys.h"
 
 using namespace pseudalis;
@@ -44,6 +47,18 @@ namespace
         const auto d = dlib::hmac_sha256_digest(key, data);
         return std::string(reinterpret_cast<const char*>(d.data()), d.size());
     }
+
+    std::string old_base64(const std::string& data)
+    {
+        size_t n = 0;
+        mbedtls_base64_encode(nullptr, 0, &n, reinterpret_cast<const unsigned char*>(data.data()), data.size());
+        std::string out(n, '\0');
+        if (mbedtls_base64_encode(reinterpret_cast<unsigned char*>(out.data()), out.size(), &n,
+                reinterpret_cast<const unsigned char*>(data.data()), data.size()) != 0)
+            return "error";
+        out.resize(n);
+        return out;
+    }
 }
 
 int main(int argc, char** argv)
@@ -67,7 +82,8 @@ int main(int argc, char** argv)
         const std::string salt = i % 5 == 0 ? std::string() : bytes(rng() % 40), info = bytes(rng() % 30);
         const size_t length = 1 + rng() % 100;
         failures += hkdf_sha256(data, salt, info, length) != dlib::hkdf_sha256(data, salt, info, length);
-        cases += 3;
+        failures += base64_encode(data) != old_base64(data);
+        cases += 4;
     }
     std::printf("%d comparisons, %d differences\n", cases, failures);
     if (argc > 1)

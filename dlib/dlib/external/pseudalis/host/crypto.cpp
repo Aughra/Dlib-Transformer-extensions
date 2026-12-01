@@ -7,10 +7,7 @@
 #include <fstream>
 #include <vector>
 
-#include <mbedtls/base64.h>
-#include <mbedtls/md.h>
 #include <CommonCrypto/CommonDigest.h>
-#include <psa/crypto.h>
 
 #include "../common/platform.h"
 
@@ -108,27 +105,31 @@ namespace pseudalis
 
     std::string base64_encode(const std::string& data)
     {
-        size_t n = 0;
-        mbedtls_base64_encode(nullptr, 0, &n, reinterpret_cast<const unsigned char*>(data.data()), data.size());
-        std::vector<unsigned char> buf(n + 1);
-        if (mbedtls_base64_encode(buf.data(), buf.size(), &n, reinterpret_cast<const unsigned char*>(data.data()),
-                data.size()) != 0)
-            return std::string();
-        return std::string(reinterpret_cast<const char*>(buf.data()), n);
-    }
-
-    std::string base64_decode(const std::string& text)
-    {
-        std::string clean;
-        for (char c : text)
-            if (c != '\n' && c != '\r' && c != ' ' && c != '\t') clean += c;
-        size_t n = 0;
-        mbedtls_base64_decode(nullptr, 0, &n, reinterpret_cast<const unsigned char*>(clean.data()), clean.size());
-        std::vector<unsigned char> buf(n + 1);
-        if (mbedtls_base64_decode(buf.data(), buf.size(), &n, reinterpret_cast<const unsigned char*>(clean.data()),
-                clean.size()) != 0)
-            return std::string();
-        return std::string(reinterpret_cast<const char*>(buf.data()), n);
+        // L'alphabet standard avec ses '=' de fin, sans retour à la ligne : les mêmes octets que
+        // mbedtls_base64_encode, qui servait avant Pseudalis 3.6.0 (tests/test_crypto les compare).
+        static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        std::string out;
+        out.reserve((data.size() + 2) / 3 * 4);
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(data.data());
+        size_t i = 0;
+        for (; i + 3 <= data.size(); i += 3)
+        {
+            const uint32_t v = (uint32_t(p[i]) << 16) | (uint32_t(p[i + 1]) << 8) | p[i + 2];
+            out += digits[v >> 18];
+            out += digits[(v >> 12) & 63];
+            out += digits[(v >> 6) & 63];
+            out += digits[v & 63];
+        }
+        if (i < data.size())
+        {
+            const bool two = i + 1 < data.size();
+            const uint32_t v = (uint32_t(p[i]) << 16) | (two ? uint32_t(p[i + 1]) << 8 : 0);
+            out += digits[v >> 18];
+            out += digits[(v >> 12) & 63];
+            out += two ? digits[(v >> 6) & 63] : '=';
+            out += '=';
+        }
+        return out;
     }
 
 }

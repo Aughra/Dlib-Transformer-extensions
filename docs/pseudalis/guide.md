@@ -12,7 +12,7 @@ cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja \
 cmake --build build/macos-pseudalis
 ```
 
-La construction donne `build/macos-pseudalis/bin/pseudalis-service`, l'application web à côté de lui (`bin/web`, avec la page de l'interface `bin/web/docs`, dont Swagger UI, la feuille de style, le thème et la traduction sont dans `web/docs`, copie propre à Pseudalis depuis 3.3.1 ; la construction ne lit rien dans le dossier de Gulliver), et les tests `test_engine` et `test_host`. Elle ne doit produire aucun avertissement.
+La construction donne `build/macos-pseudalis/bin/pseudalis-service`, l'application web à côté de lui (`bin/web`, avec la page de l'interface `bin/web/docs`, dont Swagger UI, la feuille de style, le thème et la traduction sont dans `web/docs`, copie propre à Pseudalis depuis 3.3.1 ; la construction ne lit rien dans le dossier de Gulliver), et les tests `test_engine`, `test_host`, `test_crypto` et `test_unicode` (comparaisons avec les fonctions de dlib que Pseudalis remplace). Elle ne doit produire aucun avertissement.
 
 La version se change par `build/macos-pseudalis/tools/bump_version patch|minor|major` (en C++ depuis 3.4.0) (`common/version.h`, `project()` du `CMakeLists.txt`, `web/openapi.json`) ; chaque version a sa section dans les notes de version.
 
@@ -99,6 +99,8 @@ Un `admin.token` laissé par une version antérieure n'est plus lu.
 ```sh
 build/macos-pseudalis/bin/test_engine            # le moteur
 build/macos-pseudalis/bin/test_host <dossier>    # le service et ses fichiers
+build/macos-pseudalis/bin/test_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
+build/macos-pseudalis/bin/test_unicode          # outils de texte, comparés à dlib/privacy
 PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 37 étapes
 ```
 

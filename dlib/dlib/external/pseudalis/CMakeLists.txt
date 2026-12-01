@@ -11,7 +11,7 @@
 # l'application web.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 3.5.0 LANGUAGES C CXX)
+project(pseudalis VERSION 3.6.0 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -135,6 +135,10 @@ if (PSEUDALIS_TESTS)
    add_executable(test_crypto tests/test_crypto.cpp host/keys.cpp host/crypto.cpp)
    target_link_libraries(test_crypto PRIVATE pseudalis_common dlib::httplib "-framework Security")
    target_compile_options(test_crypto PRIVATE ${PSEUDALIS_WARNINGS})
+   # Les outils de texte copiés de dlib/privacy comparés à l'original (3.6.0).
+   add_executable(test_unicode tests/test_unicode.cpp)
+   target_include_directories(test_unicode PRIVATE ${PSEUDALIS_INCLUDE_DIR})
+   target_compile_options(test_unicode PRIVATE ${PSEUDALIS_WARNINGS})
    target_compile_options(test_host PRIVATE ${PSEUDALIS_WARNINGS})
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
    # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.

@@ -50,7 +50,6 @@ namespace pseudalis
     std::string sha256_open_file(link_free_file& f, const std::atomic<bool>* cancel = nullptr);
 
     std::string base64_encode(const std::string& data);
-    std::string base64_decode(const std::string& text);
 
 }
 

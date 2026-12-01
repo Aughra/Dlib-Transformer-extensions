@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Pseudalis 3.6.0 : les outils de texte et le base64 sans dlib (fusion dans Gulliver, phase 1)
+
+- **Quoi** : les termes et colonnes imposés lisent `common/unicode_text.h`, copie de `dlib/privacy/unicode_text.h` (code identique, commentaires en français, espace de noms `pseudalis::unicode`) ; `base64_encode` de `host/crypto.cpp` écrit sans Mbed TLS, `base64_decode` (jamais appelé) retiré ; test `test_unicode` (chaque caractère d'Unicode, 200 000 textes au hasard : 17 197 568 comparaisons, 0 différence) ; `test_crypto` compare aussi le base64 à Mbed TLS (12 000 comparaisons, 0 différence, clés de la vraie clé maîtresse identiques).
+- **Fichiers** : `dlib/dlib/external/pseudalis/common/{unicode_text.h,imposed_terms.h,imposed_columns.h,version.h}`, `host/crypto.{h,cpp}`, `tests/{test_crypto.cpp,test_unicode.cpp}`, `CMakeLists.txt`, `web/{changelog.md,openapi.json}` ; `docs/pseudalis/{guide.md,differences-mac-windows.md}`, `logs/reprise.md`.
+- **Pourquoi** : fusion de Pseudalis dans Gulliver (décision de l'humain) ; le service de Pseudalis ne doit plus rien prendre à dlib en entrant dans Gulliver. Il ne lui reste que cpp-httplib et Mbed TLS (HTTPS), remplacés par ceux de Gulliver à la fusion.
+- **Étapes** : construction sans avertissement ; `test_crypto`, `test_unicode`, `test_host`, `test_engine` verts. dlib n'est pas modifié.
+
 ## 2026-12-01 — Pseudalis 3.5.0 : le chiffrement vient de macOS (fusion dans Gulliver, phase 1, premier pas)
 
 - **Quoi** : `host/keys.cpp` et `host/vault.cpp` de Pseudalis passent de `dlib/crypto` à CommonCrypto et Security : AES-256 (bloc ECB pour le mode compteur, inchangé), HMAC-SHA-256 (`CCHmac`), HKDF-SHA-256 (RFC 5869, sel vide = 32 octets nuls comme dlib), `SecRandomCopyBytes`, `memset_s`, `timingsafe_bcmp`. Nouveau test `test_crypto`, qui compare aux fonctions de dlib.

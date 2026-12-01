@@ -2,6 +2,16 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 3.6.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Le service ne lit plus les outils de texte de dlib.** Les règles des termes et des colonnes imposés (lettres, fins de ligne, clés sans casse ni accents qui repèrent les doublons) passent par `common/unicode_text.h`, copie propre à Pseudalis de `dlib/privacy/unicode_text.h`, que le moteur reprendra à son tour. Comparée à l'original sur chaque caractère d'Unicode et 200 000 textes au hasard (17 millions de comparaisons), elle donne les mêmes résultats (`test_unicode`).
+- **L'encodage base64 ne passe plus par Mbed TLS.** Les images envoyées à Gulliver et les fichiers renvoyés par l'interface sont encodés par Pseudalis lui-même, avec les mêmes octets que Mbed TLS (3 000 comparaisons de plus dans `test_crypto`). Le décodage, qui ne servait nulle part, est retiré.
+- Ce qui reste de dlib dans le service tient au protocole HTTPS (cpp-httplib et Mbed TLS) : il disparaîtra quand Pseudalis entrera dans Gulliver, qui sert déjà ses pages par le TLS de macOS.
+
+---
+
 ## 3.5.0 — 1er décembre 2026
 
 ### Plateforme

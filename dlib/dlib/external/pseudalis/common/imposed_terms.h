@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include <dlib/privacy/unicode_text.h>
+#include "unicode_text.h"
 
 #include "json.h"
 
@@ -59,7 +59,7 @@ namespace pseudalis
     inline bool parse_imposed_terms(const json& list, std::vector<imposed_term>& terms, std::string& message,
                                     std::string& code, long long& index)
     {
-        using namespace dlib::privacy_impl;
+        using namespace pseudalis::unicode;
         terms.clear();
         index = -1;
         if (!list.is_array())
