@@ -25,3 +25,4 @@ dlib/examples/dlib/
 
 # Generated artifacts of the distillation example
 dlib/examples/slm_student_model*.h
+__pycache__/

@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Le projet passe dans le dépôt public Aughra/gelflings
+
+- **Quoi** : nouveau dépôt public `Aughra/gelflings`, sans lien de fork, historique neuf (un premier commit avec tout le dépôt) ; licence MIT pour le code du portage (`LICENSE`, papy cyber), Boost Software License 1.0 gardée pour dlib et le code de Cydral Technology (`LICENSE-BOOST.txt`, ancien `LICENSE`), explications dans `LICENCES.md`. Remotes : `origin` = gelflings, `fork` = l'ancien `Aughra/Dlib-Transformer-extensions` (gardé, plus poussé), `upstream` inchangé ; la branche `original` reste sur le Mac. Fichier compilé `macos/site-docs/__pycache__/serve.cpython-314.pyc` retiré du suivi (`__pycache__/` ignoré).
+- **Fichiers** : `LICENSE`, `LICENSE-BOOST.txt`, `LICENCES.md`, `.gitignore`, `CLAUDE.md`, `logs/reprise.md`.
+- **Pourquoi** : décision de l'humain (« je vais le mettre en public sous le repo gelflings, mais sans fork et en licence MIT ») ; choix : tout le dépôt, historique neuf, MIT et Boost gardé. Le code des autres ne peut pas passer en MIT : la licence Boost demande de garder sa mention.
+- **Étapes** : recherche avant publication (aucune clé privée, aucun jeton réel, aucune adresse mail privée, `/Users/` seulement dans des règles) ; plus gros fichier 61,5 Mo, 253 Mo au total. Historique d'avant : tag `archive/fork-2026-12-01` et dépôt `fork`.
+
+
 ## 2026-12-01 — Gulliver 7.34.0 : par Internet, mot de passe après le code de Cloudflare ; à la maison, appareil reconnu
 
 - **Quoi** : `/gulliver/v1/login` ouvre la session tout de suite (`{token, profile}`) quand la requête vient de la passerelle de Cloudflare (`X-Gulliver-Remote`) et arrive par le port du Mac lui-même (portier TLS sur 127.0.0.1, adresse vide), jamais par celui du réseau de la maison ; ailleurs, le code par mail reste. Les sessions utilisées hors de la passerelle durent un an sans servir (30 jours par la passerelle). La page accepte une session rendue dès le premier temps.
