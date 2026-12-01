@@ -1,0 +1,9 @@
+// Copyright (C) 2026  papy cyber
+// License: Boost Software License   See LICENSE.txt for the full license.
+//
+// Les interfaces C que le Swift de Gulliver importe sans qu'un en-tête public les déclare (7.42.0).
+module GulliverPrivateIOKit {
+    header "private_iokit.h"
+    link framework "IOKit"
+    export *
+}

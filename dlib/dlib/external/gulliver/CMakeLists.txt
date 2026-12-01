@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 7.41.0 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 7.42.0 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -159,8 +159,11 @@ if (GULLIVER_PROGRAMS)
    # Le code Swift de Gulliver (7.39.0, à la place de l'Objective-C++) : une bibliothèque, appelée par des fonctions C
    # (@_cdecl, host/swift_bridge.h).  Les programmes qui la prennent sont liés par le C++, avec le Swift de macOS
    # (/usr/lib/swift), que ses objets nomment eux-mêmes : rien n'est embarqué, et le lien reste sans avertissement.
-   add_library(gulliver_swift STATIC host/js_text.swift host/titles.swift host/memory.swift host/doc_extract_pdf.swift)
+   add_library(gulliver_swift STATIC host/js_text.swift host/titles.swift host/memory.swift host/doc_extract_pdf.swift
+      host/thermal.swift)
    set_target_properties(gulliver_swift PROPERTIES Swift_MODULE_NAME GulliverSwift)
+   # Les interfaces C qu'aucun en-tête public ne déclare (host/swift_c/module.modulemap).
+   target_compile_options(gulliver_swift PRIVATE -I ${CMAKE_CURRENT_SOURCE_DIR}/host/swift_c)
    target_compile_options(gulliver_swift PRIVATE -warnings-as-errors)
    execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE GULLIVER_SDK OUTPUT_STRIP_TRAILING_WHITESPACE)
    target_link_options(gulliver_swift INTERFACE "-L${GULLIVER_SDK}/usr/lib/swift" "-L/usr/lib/swift")
@@ -199,8 +202,8 @@ if (GULLIVER_PROGRAMS)
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
       host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.cpp host/memory.cpp host/tls_gate.mm
-      host/tls_client.mm host/thermal.mm)
-   set_source_files_properties(host/tls_gate.mm host/tls_client.mm host/thermal.mm
+      host/tls_client.mm host/thermal.cpp)
+   set_source_files_properties(host/tls_gate.mm host/tls_client.mm
       PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
    target_include_directories(gulliver-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
    # Le carnet du portage lit les documents du dépôt où le service est construit (host/carnet.h).

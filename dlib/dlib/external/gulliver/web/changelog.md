@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.42.0 — 1er décembre 2026
+
+### Plateforme
+
+- **La température de la puce en Swift.** Le relevé de l'état thermique de macOS et des sondes de la puce passe de `host/thermal.mm` à `host/thermal.swift`. L'interface interne d'Apple qu'il lit (événements HID) est déclarée pour Swift dans `host/swift_c/`. La cadence, la charge du processeur et du GPU et l'historique restent en C++ (`host/thermal.cpp`). Lus en alternance avec la version Objective-C++, les relevés trouvent les mêmes 42 sondes et le même état, et suivent la même courbe de température.
+
+---
+
 ## 7.41.0 — 1er décembre 2026
 
 ### Plateforme

@@ -1,8 +1,12 @@
-// La température de la puce du Mac (fork pour macOS, 2026-11-22) : voir thermal.h et macos/temperature.
+// Copyright (C) 2026  papy cyber
+// License: Boost Software License   See LICENSE.txt for the full license.
+
+// La température de la puce du Mac (fork pour macOS, 2026-11-22) : voir thermal.h et macos/temperature.  Le relevé
+// de la puce est en Swift (thermal.swift, Gulliver 7.42.0 ; avant : thermal.mm) ; la cadence, la charge du processeur
+// et du GPU et l'historique restent ici, en C++.
 #include "thermal.h"
 
-#import <Foundation/Foundation.h>
-#include <IOKit/hidsystem/IOHIDEventSystemClient.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <mach/mach.h>
 
@@ -16,60 +20,19 @@
 #include <sstream>
 #include <thread>
 
-// L'interface des événements HID que macOS ne déclare pas dans ses en-têtes publics.
-typedef struct __IOHIDEvent* IOHIDEventRef;
-typedef struct __IOHIDServiceClient* IOHIDServiceClientRef;
-extern "C" IOHIDEventSystemClientRef IOHIDEventSystemClientCreate(CFAllocatorRef);
-extern "C" int IOHIDEventSystemClientSetMatching(IOHIDEventSystemClientRef, CFDictionaryRef);
-extern "C" CFArrayRef IOHIDEventSystemClientCopyServices(IOHIDEventSystemClientRef);
-extern "C" IOHIDEventRef IOHIDServiceClientCopyEvent(IOHIDServiceClientRef, int64_t, int32_t, int64_t);
-extern "C" CFTypeRef IOHIDServiceClientCopyProperty(IOHIDServiceClientRef, CFStringRef);
-extern "C" double IOHIDEventGetFloatValue(IOHIDEventRef, int32_t);
+extern "C" long gulliver_chip_sample(long* state, double* max_c, double* mean_c);
 
 namespace gulliver
 {
     namespace
     {
-        const int64_t temperature_event = 15;
-
         chip_thermal sample()
         {
+            static const char* const states[] = { "nominal", "fair", "serious", "critical" };
             chip_thermal t;
-            @autoreleasepool
-            {
-                static const char* const states[] = { "nominal", "fair", "serious", "critical" };
-                const NSInteger s = [[NSProcessInfo processInfo] thermalState];
-                if (s >= 0 && s < 4) t.state = states[s];
-                // Un client gardé pour la vie du service : le créer coûte bien plus qu'une lecture.
-                static IOHIDEventSystemClientRef client = [] {
-                    IOHIDEventSystemClientRef c = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
-                    if (c)
-                    {
-                        NSDictionary* match = @{ @"PrimaryUsagePage": @0xff00, @"PrimaryUsage": @5 };
-                        IOHIDEventSystemClientSetMatching(c, (__bridge CFDictionaryRef)match);
-                    }
-                    return c;
-                }();
-                if (!client) return t;
-                NSArray* services = CFBridgingRelease(IOHIDEventSystemClientCopyServices(client));
-                double sum = 0;
-                for (id service in services)
-                {
-                    IOHIDServiceClientRef sc = (__bridge IOHIDServiceClientRef)service;
-                    id product = CFBridgingRelease(IOHIDServiceClientCopyProperty(sc, CFSTR("Product")));
-                    if (![product isKindOfClass:[NSString class]] || ![(NSString*)product hasPrefix:@"PMU tdie"]) continue;
-                    IOHIDEventRef e = IOHIDServiceClientCopyEvent(sc, temperature_event, 0, 0);
-                    if (!e) continue;
-                    const double c = IOHIDEventGetFloatValue(e, static_cast<int32_t>(temperature_event << 16));
-                    CFRelease(e);
-                    // Les sondes absentes rendent environ -9 200 degrés.
-                    if (c < -50 || c > 150) continue;
-                    t.max_c = t.sensors == 0 ? c : std::max(t.max_c, c);
-                    sum += c;
-                    ++t.sensors;
-                }
-                if (t.sensors > 0) t.mean_c = sum / t.sensors;
-            }
+            long state = -1;
+            t.sensors = static_cast<int>(gulliver_chip_sample(&state, &t.max_c, &t.mean_c));
+            if (state >= 0 && state < 4) t.state = states[state];
             return t;
         }
     }

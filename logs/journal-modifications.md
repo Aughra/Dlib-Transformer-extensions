@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.42.0 : la température de la puce en Swift
+
+- **Quoi** : `host/thermal.mm` remplacé par `host/thermal.swift` (état thermique par `ProcessInfo`, sondes « PMU tdie » par les événements HID, fonction C `gulliver_chip_sample`) et `host/thermal.cpp` (cadence de deux secondes, charge du processeur et du GPU, historique, inchangés) ; module C `host/swift_c/` (`module.modulemap`, `private_iokit.h`) qui déclare pour Swift les quatre fonctions internes d'IOHID que thermal.mm déclarait, avec `CF_RETURNS_RETAINED`.
+- **Fichiers** : `dlib/dlib/external/gulliver/{CMakeLists.txt,host/{thermal.swift,thermal.cpp,swift_c/module.modulemap,swift_c/private_iokit.h},common/version.h,web/{changelog.md,openapi.json}}`, `host/thermal.mm` retiré ; `logs/reprise.md`.
+- **Pourquoi** : tout l'Objective-C en Swift (demande de l'humain, 2026-12-01).
+- **Étapes** : construction sans avertissement ; juge du bloc-notes (`read_chip_thermal`, trois relevés espacés de 2,1 s) sur l'ancienne et la nouvelle version, en alternance A, B, A, B : 42 sondes et état « nominal » partout, températures sur la même courbe (61,7 → 55,1 °C, puce qui refroidit) ; test complet de Gulliver : 0 échec.
+
 ## 2026-12-01 — Gulliver 7.41.0 : la lecture des PDF en Swift
 
 - **Quoi** : `host/doc_extract_pdf.mm` remplacé par `host/doc_extract_pdf.swift` (PDFKit : ouverture, refus des PDF protégés, texte de chaque page par `attributedString`, NFKC, `UTF8String`, fonction C `gulliver_pdf_pages`) et `host/doc_extract_pdf.cpp` (mutex, titres « ## Page N », compte des lettres, erreurs `pdf-invalid`, `pdf-password`, `pdf-images`).
