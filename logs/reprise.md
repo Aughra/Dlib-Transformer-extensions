@@ -4,6 +4,7 @@
 
 ## État actuel
 
+- **2026-12-01 : fusion de Pseudalis dans Gulliver** (décision de l'humain) : phase 1, une seule application ; phase 2, Pseudalis sans dlib ; phase 3, le dossier `pseudalis/` retiré. Fait : Pseudalis 3.5.0, le chiffrement vient de macOS (octets identiques). Vrai service Gulliver redémarré en 7.36.0. Les morceaux 9 et 2 de l'inventaire du JavaScript attendent la fusion.
 - **2026-12-01 : Gulliver 7.36.0** : la mémoire de l'utilisateur tenue par le service. Reste du morceau 8 : les résumés des échanges anciens (compression), puis le morceau 9.
 - **2026-12-01 : Gulliver 7.35.0** : le titre des discussions écrit par le service (morceau 8, première partie). Suite, demandée par l'humain (« fais tout ») : la mémoire de l'utilisateur et les résumés (fin du morceau 8), puis le prompt entier assemblé par le service (morceau 9), puis la règle anti-fuite de la lecture des pages web (morceau 2).
 - **2026-12-01 : Gulliver 7.34.0** : par Internet, le code à usage unique vient de Cloudflare Access et Gulliver ne demande que le mot de passe ; à la maison, un appareil reste reconnu un an. Le service de l'humain est en 7.33.0 (redémarrage avec son accord). Demandes en attente : glossaire comme celui de tortuetech, avec bulles et fiches ; dépôt « gelflings » (Gulliver dans `gelflings/gulliver/`) et licence MIT à reprendre avec l'humain (premier essai annulé, dépôt passé en privé, à supprimer par lui).

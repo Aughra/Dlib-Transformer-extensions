@@ -2,12 +2,10 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 #include "vault.h"
 
-#include <dlib/crypto/crypto_utils.h>
-#include <dlib/crypto/secure_random.h>
-#include <dlib/crypto/sha256.h>
-
 #include <array>
 #include <cstring>
+
+#include <CommonCrypto/CommonHMAC.h>
 
 #include "../common/platform.h"
 #include "keys.h"
@@ -46,7 +44,7 @@ namespace pseudalis
     // Un blob est écrit en clair : les octets de data, tels quels.
     std::string vault::put(const std::string& data)
     {
-        const std::string id = dlib::to_hex(dlib::generate_secure_random_bytes(16));
+        const std::string id = to_hex(secure_random_bytes(16));
         const std::string folder = join_path(dir_, id.substr(0, 2));
         if (!dir_exists(folder) && !make_dirs(folder)) return std::string();
         if (!write_file_atomic(path_of(id), data)) return std::string();
@@ -62,11 +60,13 @@ namespace pseudalis
     {
         if (file.size() < 5 + 16 + 32 || file.compare(0, 5, magic, 5) != 0) return false;
         const size_t sealed = file.size() - 21 - 32;
-        dlib::hmac_sha256 mac(mac_);
-        mac.update(id);
-        mac.update(file.data(), 21 + sealed);
-        const std::array<unsigned char, 32> expected = mac.finalize();
-        if (!dlib::constant_time_equal(expected.data(), file.data() + 21 + sealed, 32)) return false;
+        CCHmacContext mac;
+        CCHmacInit(&mac, kCCHmacAlgSHA256, mac_.data(), mac_.size());
+        CCHmacUpdate(&mac, id.data(), id.size());
+        CCHmacUpdate(&mac, file.data(), 21 + sealed);
+        std::array<unsigned char, 32> expected{};
+        CCHmacFinal(&mac, expected.data());
+        if (timingsafe_bcmp(expected.data(), file.data() + 21 + sealed, 32) != 0) return false;
         char iv[16];
         std::memcpy(iv, file.data() + 5, 16);
         if (sealed > 0) aes256_ctr_into(enc_, iv, file.data() + 21, &file[21], sealed);

@@ -2,6 +2,14 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 3.5.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Le chiffrement vient de macOS.** La clé maîtresse, le coffre et la clé de la pseudonymisation passent par CommonCrypto et Security (AES-256 en mode compteur, HMAC-SHA-256, HKDF-SHA-256, générateur aléatoire du système, effacement des secrets par `memset_s`) au lieu des fonctions de dlib. Les octets sont identiques : 9 000 comparaisons au hasard avec les fonctions de dlib, et la dérivation de la vraie clé maîtresse, donnent les mêmes résultats ; les clés, le coffre et les pseudonymes déjà donnés restent lisibles. Premier pas de Pseudalis sans dlib, avant son entrée dans Gulliver.
+
+---
+
 ## 3.4.1 — 28 novembre 2026
 
 ### Plateforme

@@ -59,6 +59,13 @@ namespace pseudalis
     // AES-256-CTR de in vers out, size octets, iv de 16 octets ; in et out peuvent être identiques.
     void aes256_ctr_into(const std::string& key, const char* iv, const char* in, char* out, size_t size);
     std::string hmac_sha256(const std::string& key, const std::string& data);
+    // HKDF-SHA-256 (RFC 5869), un sel vide valant 32 octets nuls.
+    std::string hkdf_sha256(const std::string& ikm, const std::string& salt, const std::string& info, size_t length);
+    // Des octets du générateur aléatoire du système (SecRandomCopyBytes).
+    std::string secure_random_bytes(size_t n);
+    // Efface une zone de mémoire sans que le compilateur puisse retirer l'écriture.
+    void secure_wipe(void* p, size_t n);
+    std::string to_hex(const std::string& bytes);
 }
 
 #endif // PSEUDALIS_HOST_KEYS_H_

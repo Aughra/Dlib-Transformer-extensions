@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Pseudalis 3.5.0 : le chiffrement vient de macOS (fusion dans Gulliver, phase 1, premier pas)
+
+- **Quoi** : `host/keys.cpp` et `host/vault.cpp` de Pseudalis passent de `dlib/crypto` à CommonCrypto et Security : AES-256 (bloc ECB pour le mode compteur, inchangé), HMAC-SHA-256 (`CCHmac`), HKDF-SHA-256 (RFC 5869, sel vide = 32 octets nuls comme dlib), `SecRandomCopyBytes`, `memset_s`, `timingsafe_bcmp`. Nouveau test `test_crypto`, qui compare aux fonctions de dlib.
+- **Fichiers** : `pseudalis/host/keys.cpp`, `pseudalis/host/keys.h`, `pseudalis/host/vault.cpp`, `pseudalis/tests/test_crypto.cpp`, `pseudalis/CMakeLists.txt`, `pseudalis/web/changelog.md`, `pseudalis/common/version.h`, `docs/pseudalis/differences-mac-windows.md`.
+- **Pourquoi** : décision de l'humain du 2026-12-01 : fusionner Pseudalis dans Gulliver (« une seule application, pour passer de l'un à l'autre ») et retirer dlib de Pseudalis. Plan : phase 1, une seule application (le service de Pseudalis entre dans celui de Gulliver, le moteur chargé comme bibliothèque, un bouton dans la page) ; phase 2, Pseudalis sans dlib (chiffrement, ZIP et HTTP, PDF et Office, règles de détection et pseudonymes, petits modèles appris) ; phase 3, le dossier `pseudalis/` retiré. Les morceaux 9 et 2 de l'inventaire du JavaScript attendent.
+- **Étapes** : `test_crypto` : 9 000 comparaisons, 0 différence, et la dérivation de la vraie clé maîtresse identique (comparée en mémoire, rien affiché) ; `test_host` et `test_engine` verts.
+
+
 ## 2026-12-01 — Gulliver 7.36.0 : la mémoire de l'utilisateur tenue par le service
 
 - **Quoi** : route `POST /gulliver/v1/profile/memory/update` ({force, context, read_rate} → {ran, added, moved, rewritten, proposed, discarded, settings, marks}) ; `host/memory.mm` reprend de `web/js/memory.js` les phrases et les secrets (`memorySentences`, `sentenceOf`, `secretPatterns`), la vérification des faits contre les mots de l'utilisateur (`groundedFacts`, `statedIn`, `quotePieces`, `asksForTask`), la fusion et la place (`sameFact`, `memoryParagraph`, `learnedRoom`), la lecture des questions (`memoryReading`), la traduction et les consignes ; la route enchaîne les étapes d'`updateMemory`, lit discussions et réglages du profil, enregistre la mémoire et marque les discussions lues (révision optimiste). `host/js_text.h` réunit les outils de texte « à la JavaScript » (espaces, limite de mot ASCII, découpe). La page (`memory.js`, 663 → 151 lignes) demande la mise à jour et applique le résultat à ses copies et aux autres onglets (`settingSaved` dans `preferences.js`) ; les baux entre onglets (`claimLease`, `releaseLease`) sont retirés de `store.js`, le service n'acceptant qu'une mise à jour à la fois par profil (409 `memory_busy`). `background_chat` s'arrête quand le client part.

@@ -11,7 +11,7 @@
 # l'application web.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 3.4.1 LANGUAGES C CXX)
+project(pseudalis VERSION 3.5.0 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -101,7 +101,7 @@ set(PSEUDALIS_SERVICE_SOURCES common/engine_loader.cpp host/main.cpp host/servic
    host/drive_folders.cpp ${PSEUDALIS_ENGINE_SOURCES})
 add_executable(pseudalis-service ${PSEUDALIS_SERVICE_SOURCES})
 target_include_directories(pseudalis-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(pseudalis-service PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib)
+target_link_libraries(pseudalis-service PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib "-framework Security")
 target_compile_definitions(pseudalis-service PRIVATE PSEUDALIS_ENGINE_STATIC ${PSEUDALIS_ENGINE_DEFINITIONS})
 target_compile_options(pseudalis-service PRIVATE ${PSEUDALIS_WARNINGS})
 
@@ -130,7 +130,11 @@ if (PSEUDALIS_TESTS)
    add_executable(test_host tests/test_host.cpp host/vault.cpp host/keys.cpp host/store.cpp host/crypto.cpp
       host/settings.cpp)
    target_include_directories(test_host PRIVATE ${CMAKE_BINARY_DIR}/generated)
-   target_link_libraries(test_host PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib)
+   target_link_libraries(test_host PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib "-framework Security")
+   # Les primitives de chiffrement venues de macOS comparées à celles de dlib (3.5.0).
+   add_executable(test_crypto tests/test_crypto.cpp host/keys.cpp host/crypto.cpp)
+   target_link_libraries(test_crypto PRIVATE pseudalis_common dlib::httplib "-framework Security")
+   target_compile_options(test_crypto PRIVATE ${PSEUDALIS_WARNINGS})
    target_compile_options(test_host PRIVATE ${PSEUDALIS_WARNINGS})
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
    # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.
