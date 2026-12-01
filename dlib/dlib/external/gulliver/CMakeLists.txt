@@ -8,8 +8,10 @@
 # Chaque programme arrive dans <build>/bin et le moteur dans <build>/bin/engines ; l'application web
 # est copiée dans <build>/bin/web.
 
-cmake_minimum_required(VERSION 3.16)
-project(gulliver VERSION 7.38.1 LANGUAGES C CXX OBJCXX)
+cmake_minimum_required(VERSION 3.26)
+# Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
+project(gulliver VERSION 7.39.0 LANGUAGES C CXX OBJCXX Swift)
+set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
 # le texte de common/version.h, que donnent le service et le moteur, et la description de
@@ -73,7 +75,9 @@ target_include_directories(gulliver_httplib INTERFACE ${GULLIVER_THIRD_PARTY}/ht
 target_link_libraries(gulliver_httplib INTERFACE Threads::Threads
    "-framework CoreFoundation" "-framework Security")
 
-set(GULLIVER_WARNINGS -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+# Pour le C, le C++ et l'Objective-C++ seulement : Swift lie les programmes qui prennent du code Swift, et son
+# pilote ne connaît pas ces options (7.39.0).
+set(GULLIVER_WARNINGS "$<$<COMPILE_LANGUAGE:C,CXX,OBJCXX>:-Wall;-Wextra;-Wno-unused-parameter;-Wno-missing-field-initializers>")
 # Les produits des longues passes passent par Accelerate (engine/qkernels_accelerate.inc) ; le
 # GPU par Metal (engine/metal_device.mm).
 link_libraries("-framework Accelerate" "-framework Metal" "-framework MetalPerformanceShaders" "-framework Foundation"
@@ -152,6 +156,19 @@ if (GULLIVER_PROGRAMS)
    target_compile_options(gulliver_common PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(gulliver_common PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
+   # Le code Swift de Gulliver (7.39.0, à la place de l'Objective-C++) : une bibliothèque, appelée par des fonctions C
+   # (@_cdecl, host/swift_bridge.h).  Les programmes qui la prennent sont liés par le C++, avec le Swift de macOS
+   # (/usr/lib/swift), que ses objets nomment eux-mêmes : rien n'est embarqué, et le lien reste sans avertissement.
+   add_library(gulliver_swift STATIC host/js_text.swift host/titles.swift)
+   set_target_properties(gulliver_swift PROPERTIES Swift_MODULE_NAME GulliverSwift)
+   target_compile_options(gulliver_swift PRIVATE -warnings-as-errors)
+   execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE GULLIVER_SDK OUTPUT_STRIP_TRAILING_WHITESPACE)
+   target_link_options(gulliver_swift INTERFACE "-L${GULLIVER_SDK}/usr/lib/swift" "-L/usr/lib/swift")
+   function(gulliver_uses_swift target)
+      target_link_libraries(${target} PRIVATE gulliver_swift)
+      set_target_properties(${target} PROPERTIES LINKER_LANGUAGE CXX)
+   endfunction()
+
    # L'anonymisation de Pseudalis, ouverte dans le service (7.37.0, fusion, docs/pseudalis/fusion-plan.md) : le code
    # de son service, compilé ici avec le cpp-httplib et le SQLite de Gulliver ; son moteur reste une bibliothèque
    # chargée par dlopen (lib/libpseudalis-engine.dylib), bâtie par la construction de Pseudalis : rien de dlib n'est
@@ -181,9 +198,9 @@ if (GULLIVER_PROGRAMS)
    add_executable(gulliver-service host/anonymisation.cpp host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
-      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.mm host/memory.mm host/tls_gate.mm
+      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.cpp host/memory.mm host/tls_gate.mm
       host/tls_client.mm host/thermal.mm)
-   set_source_files_properties(host/tls_gate.mm host/tls_client.mm host/thermal.mm host/doc_extract_pdf.mm host/titles.mm host/memory.mm
+   set_source_files_properties(host/tls_gate.mm host/tls_client.mm host/thermal.mm host/doc_extract_pdf.mm host/memory.mm
       PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
    target_include_directories(gulliver-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
    # Le carnet du portage lit les documents du dépôt où le service est construit (host/carnet.h).
@@ -197,6 +214,7 @@ if (GULLIVER_PROGRAMS)
    target_link_libraries(gulliver-service PRIVATE gulliver_pseudalis gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
       "-framework CoreFoundation" icucore "-framework IOKit" "-framework PDFKit" "-framework Quartz")
    target_compile_options(gulliver-service PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_uses_swift(gulliver-service)
 
    # La préparation des modèles fournis avec Gulliver : vérifiés et convertis avec le code
    # du moteur, puis remis aux programmes de l'arbre.
@@ -378,13 +396,15 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    target_compile_options(test_spotlight PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_spotlight ${CMAKE_BINARY_DIR}/tests)
    # Les titres des discussions préparés par le service (7.35.0).
-   add_executable(test_titles tests/test_titles.cpp host/titles.mm)
-   target_link_libraries(test_titles PRIVATE gulliver_common "-framework Foundation")
+   add_executable(test_titles tests/test_titles.cpp host/titles.cpp)
+   target_link_libraries(test_titles PRIVATE gulliver_common)
+   gulliver_uses_swift(test_titles)
    target_compile_options(test_titles PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_titles ${CMAKE_BINARY_DIR}/tests)
    # Les règles de texte de la mémoire tenue par le service (7.36.0).
-   add_executable(test_memory tests/test_memory.cpp host/memory.mm host/titles.mm)
+   add_executable(test_memory tests/test_memory.cpp host/memory.mm host/titles.cpp)
    target_link_libraries(test_memory PRIVATE gulliver_common "-framework Foundation")
+   gulliver_uses_swift(test_memory)
    target_compile_options(test_memory PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_memory ${CMAKE_BINARY_DIR}/tests)
    # test_model_file : fichiers de modèle abîmés ; test_engine_api : l'interface C d'une bibliothèque de moteur.

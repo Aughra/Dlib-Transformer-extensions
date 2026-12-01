@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.39.0 — 1er décembre 2026
+
+### Plateforme
+
+- **Swift remplace l'Objective-C++, en commençant par les titres des discussions.** Les règles de texte des titres (`host/titles.swift`) et les outils de texte « comme JavaScript » (`host/js_text.swift`) sont écrits en Swift, appelés par le C++ au travers de fonctions C (`host/swift_bridge.h`) ; la demande au modèle reste en C++ (`host/titles.cpp`). Le Swift est celui de macOS : rien n'est embarqué. Les 3 890 cas du banc de comparaison des titres (nettoyage, titres pauvres, coupes, demandes) donnent les mêmes octets que la version Objective-C++. Demande de l'humain (2026-12-01) : tout l'Objective-C passe en Swift, fichier par fichier.
+- La construction demande CMake 3.26 ou plus (Swift avec Ninja).
+
+---
+
 ## 7.38.1 — 1er décembre 2026
 
 ### Corrections

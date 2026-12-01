@@ -9,7 +9,8 @@ Le point d'entrée CMake des exemples du dépôt est `dlib/examples`. Ce projet 
 ## Prérequis
 
 - macOS sur Apple Silicon, avec les outils de ligne de commande Xcode (`clang`, SDK macOS) ;
-- CMake 3.17 ou plus récent ;
+- CMake 3.17 ou plus récent ; 3.26 ou plus pour Gulliver, qui compile du Swift (7.39.0, avec Ninja) ;
+- Swift (fourni avec Xcode ; Swift 6.4 sur le Mac mini) : Gulliver remplace son Objective-C++ par du Swift, appelé par des fonctions C ; les programmes sont liés par le C++ avec le Swift de macOS (`/usr/lib/swift`), rien n'est embarqué ;
 - vérifier que le terminal est natif ARM avec `uname -m` (`arm64`).
 
 ## Build CPU de référence

@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.39.0 : les titres en Swift, premier fichier Objective-C++ remplacé
+
+- **Quoi** : `host/titles.mm` remplacé par `host/titles.swift` (règles de texte) et `host/titles.cpp` (demande au modèle et fonctions C++ de `titles.h`) ; `host/js_text.swift` reprend en Swift les outils de `js_text.h` (encore utilisé par `memory.mm`) ; `host/swift_bridge.h` (frontière par fonctions C : `@_cdecl`, tampons de `malloc` rendus par `free`). Construction : `project(... Swift)`, CMake 3.26, Swift 6, bibliothèque `gulliver_swift` (`-warnings-as-errors`), fonction `gulliver_uses_swift()` (lien par le C++, avec `-L` vers le Swift du SDK et de `/usr/lib/swift` : pas de `-lc++` en double ni de définitions du C++ passées à Swift) ; `GULLIVER_WARNINGS` réservé au C, au C++ et à l'Objective-C++.
+- **Fichiers** : `dlib/dlib/external/gulliver/{CMakeLists.txt,host/{titles.swift,titles.cpp,js_text.swift,swift_bridge.h},common/version.h,web/{changelog.md,openapi.json}}`, `host/titles.mm` retiré ; `CLAUDE.md`, `logs/reprise.md`.
+- **Pourquoi** : demande de l'humain (2026-12-01) : tout l'Objective-C en Swift, dlib compris.
+- **Étapes** : construction sans avertissement ; `test_titles` et `test_memory` verts ; banc de comparaison des titres (3 890 cas : 1 015 nettoyages, 1 293 titres pauvres, 1 482 coupes, 100 demandes) : sorties identiques octet pour octet à celles de la version Objective-C++, et banc de la mémoire identique ; test complet de Gulliver : 0 échec. Une règle notée dans `js_text.swift` : les textes restent des `NSString` (les `String` de Swift réparent les moitiés d'emoji en U+FFFD).
+
 ## 2026-12-01 — Pseudalis 4.0.0, Gulliver 7.38.1 : le service séparé de Pseudalis est retiré (fusion, étape 1g)
 
 - **Quoi** : retirés de Pseudalis `host/main.cpp`, `host/standalone.cpp`, `host/certificates.{h,cpp}`, `host/http_fetch.{h,cpp}`, `host/gulliver_client.{h,cpp}`, `install_guards()` et ses gardes (Host, origine, réseau de la maison), `service::run()`, les cibles `pseudalis-service` et `pseudalis-web`. La construction de Pseudalis ne bâtit plus que le moteur, les tests et les outils. `tools/test_macos.sh` construit Gulliver après Pseudalis (étape « gulliver build ») et passe par un service d'essai de Gulliver (`PSEUDALIS_TEST_GULLIVER` pour une autre construction). Gulliver : commentaires de `host/anonymisation.{h,cpp}` mis à jour (7.38.1). Le chemin HTTPS du relais de Gulliver vers le service séparé reste jusqu'à la bascule des vrais services.
