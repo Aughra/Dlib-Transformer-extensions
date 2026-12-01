@@ -10,8 +10,10 @@
     entiers sont des long (Int de Swift).
 */
 
+#include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 namespace gulliver::swift_bridge
 {
@@ -25,6 +27,28 @@ namespace gulliver::swift_bridge
             std::free(data);
         }
         return s;
+    }
+
+    // Une liste de textes rendue par Swift (JS.giveList) : pour chacun, sa longueur sur 8 octets petit-boutistes, puis
+    // ses octets ; le tampon est libéré.
+    inline std::vector<std::string> take_list(char* data, long size)
+    {
+        std::vector<std::string> out;
+        if (!data) return out;
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(data);
+        size_t at = 0;
+        const size_t total = static_cast<size_t>(size);
+        while (at + 8 <= total)
+        {
+            uint64_t n = 0;
+            for (int k = 7; k >= 0; --k) n = (n << 8) | p[at + static_cast<size_t>(k)];
+            at += 8;
+            if (n > total - at) break;
+            out.emplace_back(data + at, static_cast<size_t>(n));
+            at += static_cast<size_t>(n);
+        }
+        std::free(data);
+        return out;
     }
 }
 

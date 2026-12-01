@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.40.0 — 1er décembre 2026
+
+### Plateforme
+
+- **La mémoire de l'utilisateur en Swift.** Ses règles de texte (phrases, secrets, faits appuyés par les mots de l'utilisateur, citations, rapprochement des faits, traductions, comptes de mots) passent de `host/memory.mm` à `host/memory.swift`. L'assemblage et les consignes au modèle restent en C++ (`host/memory.cpp`). `host/js_text.h` est retiré, et son Swift sert les deux. Les 4 541 cas du banc de comparaison de la mémoire donnent les mêmes octets que la version Objective-C++.
+
+---
+
 ## 7.39.0 — 1er décembre 2026
 
 ### Plateforme

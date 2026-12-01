@@ -52,6 +52,18 @@ enum JS {
         return p
     }
 
+    // Une liste de textes rendue au C++ : pour chacun, sa longueur sur 8 octets (petit-boutiste), puis ses octets
+    // (swift_bridge::take_list).
+    static func giveList(_ items: [Data], _ size: UnsafeMutablePointer<Int>) -> UnsafeMutablePointer<CChar>? {
+        var all = Data()
+        for d in items {
+            var n = UInt64(d.count).littleEndian
+            withUnsafeBytes(of: &n) { all.append(contentsOf: $0) }
+            all.append(d)
+        }
+        return give(all, size)
+    }
+
     static func pattern(_ p: String) -> String {
         p.replacingOccurrences(of: "WS", with: space).replacingOccurrences(of: "JB", with: boundary)
     }

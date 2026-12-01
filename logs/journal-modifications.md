@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Gulliver 7.40.0 : la mémoire en Swift
+
+- **Quoi** : `host/memory.mm` remplacé par `host/memory.swift` (règles de texte, fonctions C `gulliver_memory_sentence`, `gulliver_memory_sentences`, `gulliver_list_memory`, `gulliver_word_count`, `gulliver_same_fact`, `gulliver_grounded_facts`, `gulliver_translated_sentences`) et `host/memory.cpp` (interface de `memory.h`, paragraphe, lecture des questions par `keep_start` et `js_length`, consignes) ; listes rendues par Swift en « longueur sur 8 octets puis octets » (`JS.giveList`, `swift_bridge::take_list`) ; les mots se comparent octet pour octet (pas à l'équivalence canonique des `String` de Swift). `host/js_text.h` retiré.
+- **Fichiers** : `dlib/dlib/external/gulliver/{CMakeLists.txt,host/{memory.swift,memory.cpp,js_text.swift,swift_bridge.h},common/version.h,web/{changelog.md,openapi.json}}`, `host/memory.mm` et `host/js_text.h` retirés ; `logs/reprise.md`.
+- **Pourquoi** : tout l'Objective-C en Swift (demande de l'humain, 2026-12-01).
+- **Étapes** : construction sans avertissement ; `test_memory` vert ; banc de la mémoire (4 541 cas : 1 284 phrases, 600 faits appuyés, 300 paragraphes, 1 500 rapprochements, 145 listes, 300 places, 200 traductions, 200 lectures, consignes et bornes) identique octet pour octet à la version Objective-C++, banc des titres toujours identique ; test complet de Gulliver : 0 échec.
+
 ## 2026-12-01 — Gulliver 7.39.0 : les titres en Swift, premier fichier Objective-C++ remplacé
 
 - **Quoi** : `host/titles.mm` remplacé par `host/titles.swift` (règles de texte) et `host/titles.cpp` (demande au modèle et fonctions C++ de `titles.h`) ; `host/js_text.swift` reprend en Swift les outils de `js_text.h` (encore utilisé par `memory.mm`) ; `host/swift_bridge.h` (frontière par fonctions C : `@_cdecl`, tampons de `malloc` rendus par `free`). Construction : `project(... Swift)`, CMake 3.26, Swift 6, bibliothèque `gulliver_swift` (`-warnings-as-errors`), fonction `gulliver_uses_swift()` (lien par le C++, avec `-L` vers le Swift du SDK et de `/usr/lib/swift` : pas de `-lc++` en double ni de définitions du C++ passées à Swift) ; `GULLIVER_WARNINGS` réservé au C, au C++ et à l'Objective-C++.
