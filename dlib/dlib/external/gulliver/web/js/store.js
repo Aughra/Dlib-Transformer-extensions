@@ -27,13 +27,14 @@ const BASE = '/gulliver/v1/profile';
     Ajoute les en-têtes de la session (profile.js), vérifie que la réponse est bonne (sinon lève une erreur qui porte
     son code HTTP, pour distinguer 404 et 409), et renvoie le JSON de la réponse.
 */
-async function req(method, path, body, keepalive) {
+async function req(method, path, body, keepalive, signal) {
   // keepalive : la requête part même si la page se ferme (le brouillon gardé quand on quitte la page).
   const res = await fetch(BASE + path, {
     method,
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: body ? JSON.stringify(body) : undefined,
-    keepalive: !!keepalive
+    keepalive: !!keepalive,
+    signal
   });
   if (!res.ok) {
     const e = new Error('service ' + res.status);
@@ -414,53 +415,16 @@ export async function getSettings() {
   }
 }
 
+// La mise à jour de la mémoire, faite par le service (7.36.0) : null en incognito ou sans profil.
+export async function updateMemory(body, signal) {
+  if (noWrite()) return null;
+  return req('POST', '/memory/update', body, false, signal);
+}
+
 export async function setSetting(key, value, keepalive) {
   // En incognito ou sans profil, on n'écrit rien côté service.
   if (noWrite()) return undefined;
   return req('PUT', '/page-settings', { [key]: value }, keepalive);
-}
-
-/*
-    Le bail d'une ressource entre les onglets de ce navigateur (la mémoire, par exemple).  Les baux ne
-    passent plus par le service (un détail propre à ce navigateur, pas aux données du profil) : ils vivent
-    dans localStorage, sous 'gulliver.lease.<key>' = {owner, until}.  claim renvoie true quand le bail est
-    libre, expiré ou déjà détenu par owner, et le pose ; release l'enlève quand owner le détient.  Chaque
-    accès à localStorage est protégé (il peut lever en navigation privée).
-*/
-function leaseKey(key) {
-  return 'gulliver.lease.' + key;
-}
-
-function readLease(key) {
-  try {
-    const raw = localStorage.getItem(leaseKey(key));
-    return raw ? JSON.parse(raw) : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-export async function claimLease(key, owner, until) {
-  const lease = readLease(key);
-  if (lease && lease.owner !== owner && lease.until > Date.now()) return false;
-  try {
-    localStorage.setItem(leaseKey(key), JSON.stringify({ owner, until }));
-  } catch (e) {
-    // Sans localStorage, le bail n'est pas partagé entre onglets ; on accorde tout de même l'accès à cet onglet.
-  }
-  return true;
-}
-
-export async function releaseLease(key, owner) {
-  const lease = readLease(key);
-  if (lease && lease.owner === owner) {
-    try {
-      localStorage.removeItem(leaseKey(key));
-    } catch (e) {
-      // Sans localStorage, rien à retirer.
-    }
-  }
-  return undefined;
 }
 
 /*

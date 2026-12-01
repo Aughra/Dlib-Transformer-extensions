@@ -31,3 +31,10 @@ export async function saveSetting(key, value) {
   broadcast({ type: 'setting', key, value });
   if (/^memory/.test(key) && ui.memoryView) ui.memoryView();
 }
+
+// Un réglage que le service a déjà enregistré (la mémoire, 7.36.0) : cette page et les autres onglets le prennent.
+export function settingSaved(key, value) {
+  state.settings[key] = value;
+  broadcast({ type: 'setting', key, value });
+  if (/^memory/.test(key) && ui.memoryView) ui.memoryView();
+}

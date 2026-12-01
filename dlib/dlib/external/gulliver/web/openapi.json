@@ -2,7 +2,7 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Interface locale d'Gulliver Community Edition",
-  "version": "7.35.0",
+  "version": "7.36.0",
   "description": "L'interface du service Gulliver, servie sur https://localhost (port 8443 sauf changement dans l'onglet « Service » de l'application web) et, une fois l'accès réseau activé, en HTTP simple sur chaque adresse du Mac, à son port réseau (8444 par défaut). Les routes sous /v1 suivent l'interface d'OpenAI, pour que ses bibliothèques clientes fonctionnent avec base_url https://localhost:8443/v1 et n'importe quelle clé d'API. Les fonctions gulliver-general, gulliver-code et gulliver-security désignent les modèles activés pour chaque fonction, gulliver-background le modèle livré avec Gulliver, que l'application web utilise pour son travail en arrière-plan, et gulliver-embedding le modèle d'embedding de la recherche dans les documents.\n\nUne version personnelle pour macOS. Les données d'un profil demandent sa session (en-tête X-Gulliver-Session, ouverte par /gulliver/v1/login puis /gulliver/v1/login/code). Les actions qui changent le service (modèles, réglages, redémarrage, mesures, journal) sont libres depuis le Mac lui-même ; depuis le port réseau, elles demandent la session de l'administrateur (401 session_required, 403 admin_required) ; par la passerelle de Cloudflare, elles sont refusées. Les autres routes (discussion, état, catalogue) sont ouvertes.\n\nLes requêtes portent des corps JSON de 64 Mo et 524 288 valeurs au plus, avec leur longueur : un corps sans longueur est refusé avec 411, un plus long avec 413, un autre type avec 415. GET, HEAD, DELETE et OPTIONS ne prennent pas de corps (400). Tant que les corps JSON lus en même temps occupent les valeurs de leur budget, une route qui en lit un répond 503 avec le code busy et un Retry-After de 2 secondes. Une réponse en cours d'écriture dont le modèle n'a plus de mémoire pour ses clés et valeurs se termine par le code d'erreur out_of_memory.\n\nAvant toute route, le serveur refuse, en texte simple, un corps de plus de 8 Mo pendant que quatre corps de cette taille sont en cours de lecture (503, avec un en-tête Retry-After).",
   "license": {
    "name": "Boost Software License 1.0",
@@ -6374,6 +6374,103 @@
         }
        }
       }
+     }
+    }
+   }
+  },
+  "/gulliver/v1/profile/memory/update": {
+   "post": {
+    "tags": [
+     "Profils"
+    ],
+    "summary": "La mise à jour de la mémoire de l'utilisateur",
+    "description": "Le service lit les questions que la mémoire n'a pas encore lues dans les discussions du profil (en une fois quand elles sont au moins 3 ou font 1 200 caractères, ou avec force), demande les faits nouveaux au modèle de fond, ne garde que ceux qu'appuient les mots de l'utilisateur, les fusionne avec la mémoire, la raccourcit au besoin, l'enregistre dans les réglages de la page (memory, memoryPinned, memoryUpdated, memoryLanguage) et marque les discussions lues (memoryMark). Une mise à jour à la fois par profil (7.36.0 ; la page le faisait elle-même).",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/ProfileHeader"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "force": {
+          "type": "boolean",
+          "description": "Lire les questions même quand elles sont peu nombreuses."
+         },
+         "context": {
+          "type": "number",
+          "description": "Le contexte du modèle de fond en tokens, qui fixe la taille de la mémoire (8 192 par défaut)."
+         },
+         "read_rate": {
+          "type": "number",
+          "description": "La vitesse de lecture du modèle de fond, en tokens par seconde, qui borne ce que lit une mise à jour."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Le résultat ; ran vaut false quand il n'y avait rien à faire ou que la mémoire a changé entre-temps",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ran": {
+           "type": "boolean"
+          },
+          "added": {
+           "type": "integer"
+          },
+          "moved": {
+           "type": "integer"
+          },
+          "rewritten": {
+           "type": "boolean"
+          },
+          "proposed": {
+           "type": "integer"
+          },
+          "discarded": {
+           "type": "integer"
+          },
+          "settings": {
+           "type": "object",
+           "description": "Les réglages enregistrés, quand la mémoire a changé."
+          },
+          "marks": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "id": {
+              "type": "string"
+             },
+             "to": {
+              "type": "integer"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Pas de session valable (code session_required)"
+     },
+     "409": {
+      "description": "Une mise à jour de la mémoire de ce profil est déjà en cours (code memory_busy)"
+     },
+     "503": {
+      "description": "Le service démarre, le modèle se charge ou le moteur est occupé ; réessayer après Retry-After"
      }
     }
    }

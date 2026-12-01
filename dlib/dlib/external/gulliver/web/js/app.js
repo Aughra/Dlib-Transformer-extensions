@@ -71,7 +71,7 @@ import { ensureProfile, loadProfileModels } from './profile.js';
 import { indexProjects, pruneImages, pruneIndex } from './indexing.js';
 import { buildLayout } from './layout.js';
 import { reloadLists } from './lists.js';
-import { listMemory, memoryParagraph, memoryRunning, memorySentences, releaseMemoryLease, tabId } from './memory.js';
+import { listMemory, memoryParagraph, memorySentences, tabId } from './memory.js';
 import { route } from './navigation.js';
 import { applyLanguage, applyTheme } from './preferences.js';
 import { requestPersistence } from './settings.js';
@@ -155,9 +155,8 @@ async function init() {
   // Les documents des projets sans passages sont indexés, par leurs mots sans modèle d'embedding ;
   // avec un, l'état a déjà lancé leur indexation.
   if (!rag.embeddingModel()) indexProjects();
-  // Un onglet qui se ferme rend le bail de la mémoire et dit qu'il ne répond plus.
+  // Un onglet qui se ferme dit qu'il ne répond plus (la mémoire n'a plus de bail : le service la met à jour, 7.36.0).
   window.addEventListener('pagehide', () => {
-    if (memoryRunning) releaseMemoryLease().catch(() => {});
     for (const g of generations.values()) {
       if (!g.c.incognito) broadcast({ type: 'busy', id: g.c.id, tab: tabId, busy: false });
     }

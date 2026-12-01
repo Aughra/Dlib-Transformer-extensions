@@ -120,6 +120,7 @@ if [ -x "$BUILD/tests/test_bench_conseil_core" ]; then
   step "text search" "all checks passed" "$BUILD/tests/test_text_search"
   step "spotlight" "all checks passed" "$BUILD/tests/test_spotlight"
   step "titles" "all checks passed" "$BUILD/tests/test_titles"
+  step "memory" "all checks passed" "$BUILD/tests/test_memory"
 else skip "bench" "no $BUILD/tests/test_bench_conseil_core"
 fi
 ENGINE=$ENGINES/libgulliver-engine-cpu.dylib

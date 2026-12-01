@@ -74,7 +74,7 @@ namespace gulliver
             const double half = static_cast<double>(max) / 2;
             if (end < half)
             {
-                const NSRange space = [head rangeOfString:@" " options:NSBackwardsSearch];
+                const NSRange space = [head rangeOfString:@" " options:NSBackwardsSearch | NSLiteralSearch];
                 end = std::max(space.location == NSNotFound ? -1.0 : static_cast<double>(space.location), half);
             }
             return [trim([head substringToIndex:static_cast<NSUInteger>(std::floor(end))]) stringByAppendingString:@" …"];
@@ -109,6 +109,14 @@ namespace gulliver
         @autoreleasepool
         {
             return utf8(trim(ns(text)));
+        }
+    }
+
+    size_t js_length(const std::string& text)
+    {
+        @autoreleasepool
+        {
+            return ns(text).length;
         }
     }
 

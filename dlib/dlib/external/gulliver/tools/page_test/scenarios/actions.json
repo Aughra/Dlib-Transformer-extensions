@@ -155,6 +155,12 @@
   "expect": false
  },
  {
+  "name": "memory updated by the service",
+  "eval": "const st=await import('/js/store.js'); const id='memtest'+Date.now(); const msg=(n,r,c)=>({id:String(n),role:r,content:c}); await st.putConversation({id,title:'m',updated:Date.now(),messages:[msg(1,'user','Je suis infirmière à Lyon et je préfère les réponses courtes.'),msg(2,'assistant','D\\'accord.'),msg(3,'user','Je travaille de nuit aux urgences de l\\'hôpital.'),msg(4,'assistant','Bien.'),msg(5,'user','Quel temps fera-t-il demain ?')]}); let r=null; for(let k=0;k<5&&!r;++k){ try{ r=await st.updateMemory({force:true,context:8192,read_rate:500}); }catch(e){ if(e.status!==409) throw e; await T.sleep(3000); } } const c=await st.getConversation(id); await st.deleteConversation(id); return r.ran+' '+(c.memoryMark===5)+' '+(typeof r.added==='number'&&typeof r.proposed==='number')+' '+r.marks.some(m=>m.id===id&&m.to===5)",
+  "expect": "true true true true",
+  "timeout": 180000
+ },
+ {
   "name": "memory, name and instructions set",
   "eval": "const p=await import('/js/preferences.js'); await p.saveSetting('userName','Lucie'); await p.saveSetting('systemPrompt','Sois bref.'); await p.saveSetting('memory','La personne aime le thé.'); const s=await (await import('/js/store.js')).getSettings(); return [s.userName,s.systemPrompt,s.memory]",
   "expect": [

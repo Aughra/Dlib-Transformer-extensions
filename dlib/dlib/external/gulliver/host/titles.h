@@ -25,6 +25,8 @@ namespace gulliver
     std::string keep_start(const std::string& text, size_t max);
     // La trim de JavaScript : les espaces et fins de ligne au sens d'ECMAScript, aux deux bouts.
     std::string js_trim(const std::string& text);
+    // La longueur d'un texte en JavaScript, en unités UTF-16.
+    size_t js_length(const std::string& text);
 }
 
 #endif  // GULLIVER_HOST_TITLES_H_

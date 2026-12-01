@@ -50,6 +50,7 @@
 #include <fstream>
 #include <cstdio>
 #include <mutex>
+#include <optional>
 #include <set>
 
 #include "../common/engine_api.h"
@@ -72,6 +73,7 @@
 #include "content_guard.h"
 #include "spotlight.h"
 #include "titles.h"
+#include "memory.h"
 #include "text_search.h"
 #include "relay.h"
 #include "service.h"
@@ -1756,7 +1758,7 @@ namespace gulliver
         };
 
         bool background_chat(service& svc, const json& messages, int max_tokens, double temperature, std::string& text,
-            background_failure& failure)
+            background_failure& failure, const std::function<bool()>& stop = {})
         {
             json body = json::object();
             body["model"] = "gulliver-background";
@@ -1804,6 +1806,14 @@ namespace gulliver
                     failure.status = 504;
                     failure.code = "timeout";
                     failure.message = "the background model did not answer in time";
+                    return false;
+                }
+                if (stop && stop())
+                {
+                    svc.engine().cancel(id);
+                    failure.status = 499;
+                    failure.code = "aborted";
+                    failure.message = "the client left";
                     return false;
                 }
                 if (!ch->pop(e, 1000)) continue;
@@ -4281,6 +4291,317 @@ namespace gulliver
                 s->db().set_page_setting(p.id, kv.first, kv.second.dump());
             }
             send_json(res, 200, ok_result(true));
+        });
+        /*
+            La mise à jour de la mémoire de l'utilisateur (7.36.0, morceau 8 de l'inventaire du JavaScript ; updateMemory
+            de web/js/memory.js, retiré de la page) : {force, context, read_rate} -> {ran, added, moved, rewritten,
+            proposed, discarded, settings, marks}.  Le service lit les questions que la mémoire n'a pas lues dans les
+            discussions du profil, demande les faits nouveaux au modèle de fond, garde ceux qu'appuient les mots de
+            l'utilisateur, fusionne, raccourcit au besoin, enregistre la mémoire dans les réglages de la page et marque
+            les discussions lues ; chaque étape est celle de la page (host/memory.h).  context et read_rate sont le
+            contexte et la vitesse de lecture du modèle de fond tels que la page les connaît.  Une mise à jour à la
+            fois par profil (409 memory_busy) : le service tient le rôle du bail que les onglets se passaient.
+        */
+        srv.Post("/gulliver/v1/profile/memory/update", [s](const httplib::Request& req, httplib::Response& res) {
+            profile p;
+            if (!resolve_profile(*s, req, res, p)) return;
+            json body;
+            if (!parse_body(req, res, body)) return;
+            static std::mutex busy_lock;
+            static std::set<std::string> busy;
+            {
+                std::lock_guard<std::mutex> lock(busy_lock);
+                if (!busy.insert(p.id).second)
+                {
+                    send_error(res, 409, "invalid_request_error", "the memory of this profile is being updated", "memory_busy");
+                    return;
+                }
+            }
+            struct release_busy
+            {
+                std::string id;
+                ~release_busy()
+                {
+                    std::lock_guard<std::mutex> lock(busy_lock);
+                    busy.erase(id);
+                }
+            } release{ p.id };
+            const bool force = body["force"].as_bool(false);
+            const long context = std::max(0L, static_cast<long>(body["context"].as_double(0)));
+            const double read_rate = std::max(0.0, body["read_rate"].as_double(0));
+            const std::function<bool()> stop = [&req]() { return client_left(req); };
+
+            // Les réglages de la mémoire tels qu'ils sont enregistrés (storedMemory), avec les valeurs par défaut de la page.
+            struct stored_memory
+            {
+                bool enabled = true, sensitive = false;
+                std::string memory, pinned, language;
+                double reset = 0;
+            };
+            const auto read_settings = [&]() {
+                stored_memory m;
+                const json st = s->db().page_settings(p.id);
+                const auto value = [&](const char* k) {
+                    json v;
+                    if (st.contains(k)) json::parse(st[k].as_string(), v);
+                    return v;
+                };
+                const json enabled = value("memoryEnabled"), sensitive = value("memorySensitive");
+                if (enabled.is_bool()) m.enabled = enabled.as_bool(true);
+                else if (!enabled.is_null()) m.enabled = enabled.as_double(0) != 0 || (enabled.is_string() && !enabled.as_string().empty());
+                if (sensitive.is_bool()) m.sensitive = sensitive.as_bool(false);
+                m.memory = value("memory").as_string();
+                m.pinned = value("memoryPinned").as_string();
+                m.language = value("memoryLanguage").as_string();
+                m.reset = value("memoryReset").as_double(0);
+                return m;
+            };
+            json out = json::object();
+            out["ran"] = false;
+            const stored_memory stored = read_settings();
+            if (!stored.enabled)
+            {
+                send_json(res, 200, out);
+                return;
+            }
+
+            // Les questions que la mémoire n'a pas lues (pendingMemory), les discussions changées le moins récemment d'abord.
+            struct pending_conversation
+            {
+                double updated = 0;
+                memory_item item;
+            };
+            std::vector<pending_conversation> all;
+            long questions = 0;
+            double chars = 0;
+            for (const std::string& doc : s->db().conversation_docs(p.id))
+            {
+                json c;
+                if (!json::parse(doc, c) || c["incognito"].as_bool(false) || !c["messages"].is_array()) continue;
+                const json& messages = c["messages"];
+                const long mark = static_cast<long>(c["memoryMark"].as_double(0));
+                if (static_cast<long>(messages.size()) <= mark) continue;
+                pending_conversation pc;
+                pc.updated = c["updated"].as_double(0);
+                pc.item.id = c["id"].as_string();
+                pc.item.to = static_cast<long>(messages.size());
+                for (long i = std::max(0L, mark); i < static_cast<long>(messages.size()); ++i)
+                {
+                    const json& m = messages[static_cast<size_t>(i)];
+                    const std::string text = m["content"].is_string() ? m["content"].as_string() : std::string();
+                    if (m["role"].as_string() == "user" && !js_trim(text).empty())
+                    {
+                        pc.item.asked.push_back({ text, i + 1 });
+                        chars += static_cast<double>(js_length(text));
+                    }
+                }
+                questions += static_cast<long>(pc.item.asked.size());
+                all.push_back(std::move(pc));
+            }
+            std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.updated < b.updated; });
+            std::vector<memory_item> items;
+            for (auto& pc : all) items.push_back(std::move(pc.item));
+            const bool enough = !items.empty() && (force || questions >= 3 || chars >= 1200);
+            // La mémoire est écrite en français, la langue de l'interface : une mémoire d'une autre langue est réécrite.
+            const std::string target = "fr";
+            const bool foreign = !stored.memory.empty() && !stored.language.empty() && stored.language != target;
+            if (!enough && !foreign)
+            {
+                send_json(res, 200, out);
+                return;
+            }
+            out["ran"] = true;
+            const bool sensitive = stored.sensitive;
+            const long words = memory_limit_words(context ? context : 8192);
+            const std::string current = stored.memory;
+            std::vector<std::string> pinned = memory_sentences(stored.pinned, true);
+            // Vrai quand la mémoire a été remise à zéro, modifiée ou désactivée entre-temps : la mise à jour s'arrête.
+            const auto changed = [&]() {
+                const stored_memory now = read_settings();
+                return !now.enabled || now.memory != current || now.reset != stored.reset;
+            };
+            const auto numbered = [](const std::vector<std::string>& lines) {
+                std::string t;
+                for (size_t k = 0; k < lines.size(); ++k) t += (k ? "\n" : "") + ("[" + std::to_string(k + 1) + "] ") + lines[k];
+                return t;
+            };
+            const auto ask = [&](const std::string& system, const std::string& user, long max_tokens, std::string& text,
+                background_failure& failure) {
+                json messages = json::array();
+                json a = json::object(), b = json::object();
+                a["role"] = "system";
+                a["content"] = system;
+                b["role"] = "user";
+                b["content"] = user;
+                messages.push_back(a);
+                messages.push_back(b);
+                return background_chat(*s, messages, static_cast<int>(max_tokens), -1, text, failure, stop);
+            };
+            const auto leave = [&]() {
+                out["ran"] = false;
+                send_json(res, 200, out);
+            };
+            std::vector<std::string> lines = memory_sentences(current, true);
+            bool rewritten = false;
+            background_failure failure;
+            if (!lines.empty() && foreign)
+            {
+                std::string answer;
+                const bool ok = ask(memory_translate_instructions(), "<memory>\n" + numbered(lines)
+                    + "\n</memory>\n\nRewrite every sentence in French.",
+                    static_cast<long>(std::ceil(static_cast<double>(word_count(lines)) * 2.5)) + 8 * static_cast<long>(lines.size()) + 32,
+                    answer, failure);
+                if (!ok && failure.code == "aborted") return;
+                if (changed()) return leave();
+                std::vector<std::string> translated;
+                if (ok && translated_sentences(lines, answer, translated))
+                {
+                    const std::set<std::string> kept(pinned.begin(), pinned.end());
+                    std::vector<std::string> next;
+                    for (size_t k = 0; k < translated.size(); ++k)
+                        if (kept.count(lines[k])) next.push_back(translated[k]);
+                    pinned = next;
+                    lines = translated;
+                    rewritten = true;
+                }
+            }
+            long added = 0, moved = 0;
+            std::vector<memory_mark> marks;
+            if (enough && chars >= 40)
+            {
+                const double budget = std::floor(std::min(0.5 * static_cast<double>(context ? context : 8192),
+                    std::max(2048.0, 30 * read_rate)) * 3.6);
+                const std::string read = memory_reading(items, static_cast<long>(budget), marks);
+                std::string answer;
+                if (!ask(memory_delta_instructions(words, sensitive), "<memory>\n" + (lines.empty() ? std::string("(empty)") : numbered(lines))
+                        + "\n</memory>\n\n<messages>\n" + read + "\n</messages>\n\nWrite the new facts in French, each with the words of the user.",
+                        static_cast<long>(std::ceil(static_cast<double>(words) * 3.2)) + 32, answer, failure))
+                {
+                    if (failure.code != "aborted") send_background_failure(res, failure);
+                    return;
+                }
+                if (changed()) return leave();
+                const grounded delta = grounded_facts(answer, read, sensitive);
+                out["proposed"] = static_cast<long long>(delta.proposed);
+                out["discarded"] = static_cast<long long>(delta.discarded);
+                log_info("memory: " + std::to_string(delta.proposed) + " facts proposed, " + std::to_string(delta.discarded)
+                    + " left out, unsupported by the words of the user");
+                // Un fait qui en remplace un prend sa place, un fait redit passe à la fin avec les nouveaux ; les phrases que
+                // l'utilisateur a écrites restent, sauf si ses mots changent l'une d'elles.
+                std::set<std::string> kept(pinned.begin(), pinned.end());
+                std::vector<std::string> recent;
+                std::vector<std::optional<std::string>> slots(lines.begin(), lines.end());
+                for (const memory_fact& fact : delta.facts)
+                {
+                    const long long k = fact.replaces - 1;
+                    if (k >= 0 && k < static_cast<long long>(slots.size()) && slots[static_cast<size_t>(k)])
+                    {
+                        auto& slot = slots[static_cast<size_t>(k)];
+                        if (*slot != fact.text) ++added;
+                        kept.erase(*slot);
+                        slot.reset();
+                        recent.push_back(fact.text);
+                        continue;
+                    }
+                    const auto same = std::find_if(slots.begin(), slots.end(),
+                        [&](const auto& l) { return l && same_fact(*l, fact.text); });
+                    if (same != slots.end())
+                    {
+                        if (!kept.count(**same))
+                        {
+                            recent.push_back(**same);
+                            same->reset();
+                            ++moved;
+                        }
+                        continue;
+                    }
+                    if (std::any_of(recent.begin(), recent.end(), [&](const std::string& l) { return same_fact(l, fact.text); }))
+                        continue;
+                    recent.push_back(fact.text);
+                    ++added;
+                }
+                if (added || moved)
+                {
+                    lines.clear();
+                    for (const auto& l : slots)
+                        if (l) lines.push_back(*l);
+                    lines.insert(lines.end(), recent.begin(), recent.end());
+                    std::vector<std::string> next;
+                    for (const auto& x : pinned)
+                        if (kept.count(x)) next.push_back(x);
+                    pinned = next;
+                }
+                if (added && word_count(lines) > word_count(pinned) + learned_room(words, pinned))
+                {
+                    // Les faits appris réécrits dans la place que leur laissent les phrases de l'utilisateur.
+                    std::string learned;
+                    for (const auto& x : lines)
+                        if (std::find(pinned.begin(), pinned.end(), x) == pinned.end()) learned += (learned.empty() ? "" : " ") + x;
+                    const long room = learned_room(words, pinned);
+                    std::string compact;
+                    const bool ok = ask(memory_compact_instructions(room, sensitive), "<memory>\n" + learned + "\n</memory>",
+                        static_cast<long>(std::ceil(static_cast<double>(room) * 2.2)) + 16, compact, failure);
+                    if (!ok && failure.code == "aborted") return;
+                    if (changed()) return leave();
+                    const std::vector<std::string> compacted = ok ? memory_sentences(compact, sensitive) : std::vector<std::string>();
+                    if (!compacted.empty() && static_cast<double>(word_count(compacted)) <= static_cast<double>(room) * 1.2)
+                    {
+                        lines = pinned;
+                        lines.insert(lines.end(), compacted.begin(), compacted.end());
+                    }
+                }
+            }
+            // Les faits appris prennent la place que leur laissent les phrases de l'utilisateur, la moitié de la mémoire
+            // au moins ; une mémoire que l'utilisateur a écrite peut prendre deux fois sa taille tant qu'aucun fait ne la
+            // rejoint.
+            if (added || moved || rewritten || list_memory(current))
+            {
+                const long limit = word_count(pinned) + learned_room(words, pinned);
+                const std::set<std::string> pinned_set(pinned.begin(), pinned.end());
+                std::string pinned_text;
+                for (size_t k = 0; k < pinned.size(); ++k) pinned_text += (k ? " " : "") + pinned[k];
+                json settings = json::object();
+                settings["memory"] = memory_paragraph(lines, added ? limit : std::max(limit, words * 2), pinned_set);
+                settings["memoryPinned"] = pinned_text;
+                settings["memoryUpdated"] = static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count());
+                settings["memoryLanguage"] = target;
+                for (const auto& kv : settings.items()) s->db().set_page_setting(p.id, kv.first, kv.second.dump());
+                out["settings"] = settings;
+            }
+            // Les questions trop courtes pour dire quoi que ce soit sont lues malgré tout.
+            if (enough && chars < 40)
+            {
+                marks.clear();
+                for (const auto& item : items) marks.push_back({ item.id, item.to });
+            }
+            // Les discussions lues jusqu'aux questions prises : la marque change sur la discussion enregistrée, relue,
+            // pour que les messages enregistrés entre-temps restent (révision optimiste, comme updateConversations).
+            json done = json::array();
+            for (const memory_mark& mk : marks)
+            {
+                for (int attempt = 0; attempt < 5; ++attempt)
+                {
+                    std::string doc;
+                    json c;
+                    if (!s->db().get_conversation(p.id, mk.id, doc) || !json::parse(doc, c)) break;
+                    const long length = c["messages"].is_array() ? static_cast<long>(c["messages"].size()) : 0;
+                    const long to = std::min(mk.to, length);
+                    if (static_cast<long>(c["memoryMark"].as_double(0)) >= to) break;
+                    c["memoryMark"] = static_cast<long long>(to);
+                    const int64_t updated = static_cast<int64_t>(c["updated"].as_double(0));
+                    if (s->db().put_conversation(p.id, mk.id, c["projectId"].as_string(), updated, c.dump(), updated)) break;
+                }
+                json one = json::object();
+                one["id"] = mk.id;
+                one["to"] = static_cast<long long>(mk.to);
+                done.push_back(one);
+            }
+            out["marks"] = done;
+            out["added"] = static_cast<long long>(added);
+            out["moved"] = static_cast<long long>(moved);
+            out["rewritten"] = rewritten;
+            send_json(res, 200, out);
         });
         /*
             Les modèles de discussion du profil (2026-11-26) : GET rend {models: {rôle: modèle}} (les rôles sans

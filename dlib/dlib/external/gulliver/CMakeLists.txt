@@ -9,7 +9,7 @@
 # est copiée dans <build>/bin/web.
 
 cmake_minimum_required(VERSION 3.16)
-project(gulliver VERSION 7.35.0 LANGUAGES C CXX OBJCXX)
+project(gulliver VERSION 7.36.0 LANGUAGES C CXX OBJCXX)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
 # le texte de common/version.h, que donnent le service et le moteur, et la description de
@@ -156,9 +156,9 @@ if (GULLIVER_PROGRAMS)
    add_executable(gulliver-service host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
-      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.mm host/tls_gate.mm
+      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.mm host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.mm host/memory.mm host/tls_gate.mm
       host/tls_client.mm host/thermal.mm)
-   set_source_files_properties(host/tls_gate.mm host/tls_client.mm host/thermal.mm host/doc_extract_pdf.mm host/titles.mm
+   set_source_files_properties(host/tls_gate.mm host/tls_client.mm host/thermal.mm host/doc_extract_pdf.mm host/titles.mm host/memory.mm
       PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
    target_include_directories(gulliver-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
    # Le carnet du portage lit les documents du dépôt où le service est construit (host/carnet.h).
@@ -356,6 +356,11 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    target_link_libraries(test_titles PRIVATE gulliver_common "-framework Foundation")
    target_compile_options(test_titles PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_titles ${CMAKE_BINARY_DIR}/tests)
+   # Les règles de texte de la mémoire tenue par le service (7.36.0).
+   add_executable(test_memory tests/test_memory.cpp host/memory.mm host/titles.mm)
+   target_link_libraries(test_memory PRIVATE gulliver_common "-framework Foundation")
+   target_compile_options(test_memory PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_output_dir(test_memory ${CMAKE_BINARY_DIR}/tests)
    # test_model_file : fichiers de modèle abîmés ; test_engine_api : l'interface C d'une bibliothèque de moteur.
    # perplexity_runtime : la justesse comparée à llama-perplexity (fork pour macOS).
    foreach (t test_qkernels test_runtime test_tokenizer engine_chat bench_runtime perplexity_runtime test_model_file
