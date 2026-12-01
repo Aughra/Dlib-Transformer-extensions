@@ -2,6 +2,14 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Passage à gelflings annulé ; le dépôt gelflings passé en privé
+
+- **Quoi** : à la demande de l'humain (« non, enlève ce repo public »), le dépôt `Aughra/gelflings` a été passé en privé (le compte `gh` du Mac n'a pas le droit `delete_repo` : sa suppression revient à l'humain). Le Mac est revenu sur `Aughra/Dlib-Transformer-extensions` (`origin`), branche `main` d'avant ; le commit des licences et du passage (`e0076e5a`) est annulé : `LICENSE` redevient la Boost Software License de l'original, `LICENSE-BOOST.txt` et `LICENCES.md` retirés, CLAUDE.md et la reprise remis. Seul reste le retrait du fichier compilé `macos/site-docs/__pycache__/serve.cpython-314.pyc` (`__pycache__/` ignoré). Le tag `archive/fork-2026-12-01`, poussé sur ce dépôt, reste (il marque l'état d'avant).
+- **Fichiers** : `LICENSE`, `LICENSE-BOOST.txt`, `LICENCES.md`, `CLAUDE.md`, `logs/reprise.md`, `.gitignore`.
+- **Pourquoi** : l'humain voulait un dépôt neuf `gelflings` avec Gulliver dans `gelflings/gulliver/`, pas tout le dépôt à la racine ; il a préféré retirer ce dépôt public. La licence MIT reste à décider avec lui.
+- **Étapes** : `gh repo edit --visibility private` (vérifié : PRIVATE) ; branches et remotes remis ; `git revert` du commit, sans `--force`.
+
+
 ## 2026-12-01 — Le projet passe dans le dépôt public Aughra/gelflings
 
 - **Quoi** : nouveau dépôt public `Aughra/gelflings`, sans lien de fork, historique neuf (un premier commit avec tout le dépôt) ; licence MIT pour le code du portage (`LICENSE`, papy cyber), Boost Software License 1.0 gardée pour dlib et le code de Cydral Technology (`LICENSE-BOOST.txt`, ancien `LICENSE`), explications dans `LICENCES.md`. Remotes : `origin` = gelflings, `fork` = l'ancien `Aughra/Dlib-Transformer-extensions` (gardé, plus poussé), `upstream` inchangé ; la branche `original` reste sur le Mac. Fichier compilé `macos/site-docs/__pycache__/serve.cpython-314.pyc` retiré du suivi (`__pycache__/` ignoré).
