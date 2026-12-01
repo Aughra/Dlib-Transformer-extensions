@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-01 — Bascule des vrais services : Pseudalis ouvert dans Gulliver (fin de la phase 1 de la fusion)
+
+- **Quoi** : avec l'accord de l'humain (« la bascule de vos vrais services »), vérifié qu'aucune réponse n'était en cours (`/gulliver/v1/speed` : 0 active, 0 en attente) ; arrêt par `TERM` du Pseudalis séparé (3.4.1, port 18444, « service: stopped ») puis de Gulliver (7.36.0) ; retrait de l'ancien programme `build/macos-pseudalis/bin/pseudalis-service` (plus construit depuis 4.0.0, pour qu'aucun lancement par habitude ne reprenne le verrou) ; relance de Gulliver depuis la racine avec `GULLIVER_HOME` et `PSEUDALIS_HOME`. Premier départ en 7.44.1 avec un moteur de Pseudalis marqué 3.10.0 (les deux constructions n'avaient pas été refaites après les derniers changements de numéro) : reconstruction de Pseudalis puis de Gulliver, et seconde relance aussitôt, le service n'étant pas utilisé.
+- **Résultat** : Gulliver 7.45.0, « anonymisation: open, data in …/build/pseudalis-home » ; Pseudalis 4.0.0, moteur `bin/lib/libpseudalis-engine.dylib` (4.0.0), lecteur monté, clé d'empreinte `bacbee9624d6` ; texte d'essai pseudonymisé par `/pseudalis/v1/text/anonymize` ; `/gulliver/v1/pseudalis` : `inside` vrai. Aucun original enregistré dans la base (0).
+- **Fichiers** : aucun du dépôt ; `logs/reprise.md`.
+- **Pourquoi** : fin de la phase 1 de la fusion (décision de l'humain, 2026-12-01).
+
 ## 2026-12-01 — dlib : le backend Metal des tenseurs en Swift (fin de l'Objective-C du dépôt)
 
 - **Quoi** : `dlib/dlib/cuda/metal_dlib.mm` et `metal_kernels.mm` remplacés par `metal_dlib.swift` (périphérique, file, tampons partagés, compilation des noyaux en mode de calcul précis, lancement, copie, produits MPS ; fonctions C `dlib_mtl_*`), `metal_dlib.cpp` (table des tampons par adresse, vérifications, messages) et `metal_kernels.cpp` (source Metal, cache des noyaux, `run`, `gemm` et toutes les opérations, repris tels quels) ; `metal_dlib_internal.h` devient un en-tête C++ (tampons opaques, fonctions de Swift) ; `CMakeLists.txt` de dlib : `enable_language(Swift)`, `CMAKE_Swift_LINKER_PREFERENCE_PROPAGATES 0`, `-L` vers le Swift de macOS. Registre des changements de dlib (notes pour l'auteur, partie 5) et mémo mis à jour. Avec ce changement, il ne reste plus un fichier Objective-C dans le dépôt (`dlib/dlib/matlab/example.m` est du MATLAB).
