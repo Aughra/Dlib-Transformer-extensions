@@ -6,7 +6,7 @@
 /*
     Les outils de texte de Pseudalis, repris tels quels de dlib/privacy/unicode_text.h (Pseudalis 3.6.0) : le
     service s'en sert sans dlib, et le moteur les prendra ici quand il quittera dlib à son tour.  Le code est
-    identique à l'original, octet pour octet hors des commentaires et des noms : tests/test_unicode.cpp les compare.
+    identique à l'original, octet pour octet hors des commentaires et des noms : tests/test_pseudalis_unicode.cpp les compare.
 
     Le détecteur raisonne sur les lettres, la casse et les limites de mots des écritures européennes ; ce fichier
     porte exactement ce savoir : le décodage UTF-8 avec la position de chaque caractère en octets, les tests de

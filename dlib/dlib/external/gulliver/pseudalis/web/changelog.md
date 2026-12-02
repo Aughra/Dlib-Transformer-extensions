@@ -2,6 +2,17 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.11 — 2 décembre 2026
+
+### Plateforme
+
+- **Une seule construction avec Gulliver.** `pseudalis/CMakeLists.txt` fait partie de la construction de Gulliver (`add_subdirectory`) et ne se lance plus seul : `cmake -S dlib/dlib/external/gulliver -B build/macos-gulliver` bâtit le service, les deux moteurs, les tests et les outils des deux applications. Le moteur se construit directement dans `bin/lib/libpseudalis-engine.dylib`, sans copie ; `build/macos-pseudalis` ne sert plus.
+- **Programmes renommés** pour ne plus croiser ceux de Gulliver, fichiers source compris : `test_pseudalis_engine`, `test_pseudalis_host`, `test_pseudalis_crypto`, `test_pseudalis_unicode`, `test_pseudalis_outils` (ex-`test_outils_moteur`), `test_pseudalis_modeles` (ex-`test_modeles_moteur`) dans `tests/`, et `pseudalis_bump_version`, `pseudalis_essai`, `pseudalis_juge` (ex-`juge_moteur`) dans `tools/`.
+- Le moteur reste lié comme avant (zlib, libc++, libSystem), sans les cadriciels que Gulliver lie à ses propres programmes : même taille et mêmes fonctions exportées que celui de la construction séparée.
+- Vérifié : construction sans avertissement ; juge, 0 différence sur 28 documents (182 demandes) ; test complet de Pseudalis par Gulliver, 41 étapes sur 41 ; test complet de Gulliver, 0 échec.
+
+---
+
 ## 4.0.10 — 2 décembre 2026
 
 ### Plateforme

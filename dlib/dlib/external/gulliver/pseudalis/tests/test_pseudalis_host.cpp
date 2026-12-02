@@ -34,7 +34,7 @@ namespace
     {
         if (ok) return;
         ++failures;
-        std::cerr << "test_host.cpp:" << line << ": failed: " << what << std::endl;
+        std::cerr << "test_pseudalis_host.cpp:" << line << ": failed: " << what << std::endl;
     }
 }
 
@@ -501,6 +501,6 @@ int main()
     }
     remove_tree(dir);
     if (failures) std::cerr << failures << " failure(s)" << std::endl;
-    else std::cout << "test_host: all tests passed" << std::endl;
+    else std::cout << "test_pseudalis_host: all tests passed" << std::endl;
     return failures ? 1 : 0;
 }

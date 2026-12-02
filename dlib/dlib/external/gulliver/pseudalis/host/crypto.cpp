@@ -106,7 +106,7 @@ namespace pseudalis
     std::string base64_encode(const std::string& data)
     {
         // L'alphabet standard avec ses '=' de fin, sans retour à la ligne : les mêmes octets que
-        // mbedtls_base64_encode, qui servait avant Pseudalis 3.6.0 (tests/test_crypto les compare).
+        // mbedtls_base64_encode, qui servait avant Pseudalis 3.6.0 (tests/test_pseudalis_crypto les compare).
         static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         std::string out;
         out.reserve((data.size() + 2) / 3 * 4);

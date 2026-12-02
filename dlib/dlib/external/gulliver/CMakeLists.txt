@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 7.46.1 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 7.46.2 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -189,9 +189,11 @@ if (GULLIVER_PROGRAMS)
 
    # L'anonymisation de Pseudalis, ouverte dans le service (7.37.0, fusion, docs/pseudalis/fusion-plan.md) : le code
    # de son service, compilé ici avec le cpp-httplib et le SQLite de Gulliver ; son moteur reste une bibliothèque
-   # chargée par dlopen (lib/libpseudalis-engine.dylib), bâtie par la construction de Pseudalis : rien de dlib n'est
-   # compilé.  Seul host/anonymisation.cpp inclut ce code.
+   # chargée par dlopen (lib/libpseudalis-engine.dylib).  Seul host/anonymisation.cpp inclut ce code.
+   # Depuis 7.46.2, une seule construction : celle de Pseudalis (pseudalis/CMakeLists.txt, son moteur, ses tests et
+   # ses outils) en fait partie, et son moteur se bâtit directement dans bin/lib.
    set(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/pseudalis")
+   add_subdirectory(pseudalis)
    add_library(gulliver_pseudalis STATIC
       ${GULLIVER_PSEUDALIS_DIR}/common/engine_loader.cpp ${GULLIVER_PSEUDALIS_DIR}/common/log.cpp
       ${GULLIVER_PSEUDALIS_DIR}/common/platform.cpp ${GULLIVER_PSEUDALIS_DIR}/host/service.cpp
@@ -202,15 +204,11 @@ if (GULLIVER_PROGRAMS)
    target_compile_options(gulliver_pseudalis PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(gulliver_pseudalis PUBLIC gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
       "-framework Security")
-   # Sa page, servie sous /pseudalis/, et son moteur, copié de la construction de Pseudalis quand elle l'a bâti
-   # (sinon, ou avec PSEUDALIS_ENGINE, Gulliver dit au démarrage pourquoi l'anonymisation n'est pas ouverte).
-   set(GULLIVER_PSEUDALIS_ENGINE "${CMAKE_BINARY_DIR}/../macos-pseudalis/bin/lib/libpseudalis-engine.dylib"
-      CACHE FILEPATH "The engine library of Pseudalis, copied next to the service")
+   # Sa page, servie sous /pseudalis/ (un autre moteur se donne par PSEUDALIS_ENGINE, au démarrage).
    add_custom_target(gulliver-pseudalis-files ALL
       COMMAND ${CMAKE_COMMAND} -E copy_directory ${GULLIVER_PSEUDALIS_DIR}/web ${CMAKE_BINARY_DIR}/bin/web/pseudalis
-      COMMAND ${CMAKE_COMMAND} -DSOURCE=${GULLIVER_PSEUDALIS_ENGINE} -DDEST=${CMAKE_BINARY_DIR}/bin/lib
-         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/copy_if_present.cmake
-      COMMENT "Copying the page and the engine of Pseudalis")
+      COMMENT "Copying the page of Pseudalis")
+   add_dependencies(gulliver-pseudalis-files pseudalis-engine)
 
    # Le service.
    add_executable(gulliver-service host/anonymisation.cpp host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp

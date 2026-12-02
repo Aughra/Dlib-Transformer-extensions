@@ -9,7 +9,7 @@
     résultats sur les mêmes entrées (tests/empreinte.h), relevée par ce test compilé contre eux.  Les octets doivent
     être identiques : la clé maîtresse, le coffre et les pseudonymes déjà donnés en dépendent.
 
-        test_crypto [dossier des clés]   avec un dossier, vérifie aussi la dérivation de sa clé maîtresse, sans
+        test_pseudalis_crypto [dossier des clés]   avec un dossier, vérifie aussi la dérivation de sa clé maîtresse, sans
                                          rien afficher d'elle
 */
 

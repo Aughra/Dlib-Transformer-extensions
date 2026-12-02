@@ -26,7 +26,13 @@ Pour vérifier qu'il ne restait rien, on a construit Pseudalis dans un dossier n
 
 ## Rendre les clés
 
-Le code de Pseudalis a enfin changé d'adresse : il vit maintenant dans le dossier de Gulliver, sous `pseudalis/`, et le dossier de dlib ne contient plus rien de lui. Le plan prévoyait aussi une seule construction pour les deux. On y a renoncé pour l'instant : les deux projets ont des tests qui portent le même nom, et les fondre demandait de tout renommer pour un gain mince. Chacun garde sa construction, et Gulliver copie toujours le moteur de Pseudalis.
+Le code de Pseudalis a enfin changé d'adresse : il vit maintenant dans le dossier de Gulliver, sous `pseudalis/`, et le dossier de dlib ne contient plus rien de lui.
+
+## Une seule cuisine
+
+Restait une habitude de l'ancienne vie : deux constructions. Construire, c'est passer des recettes aux plats ; Pseudalis avait sa cuisine, Gulliver la sienne, et Gulliver venait chercher chez la voisine le plat qu'elle avait préparé, son moteur. On avait d'abord gardé les deux cuisines, parce que chacune avait une recette du même nom, `test_host` par exemple, et qu'un seul livre de recettes n'accepte pas deux pages au même titre. On avait jugé le renommage trop coûteux pour le gain.
+
+L'humain a tranché autrement : tout mélanger, comme si les deux avaient été écrits ensemble. Les recettes de Pseudalis portent donc maintenant son nom (`test_pseudalis_host`, `pseudalis_essai`…), et sa construction est devenue un chapitre de celle de Gulliver. Une commande bâtit tout, et le moteur de Pseudalis sort directement là où Gulliver le charge, sans aller-retour. Un détail a demandé une précaution : Gulliver lie à tous ses programmes les outils du GPU, dont Pseudalis n'a que faire ; son chapitre les écarte, et son moteur sort au même octet de taille qu'avant, avec les mêmes liens.
 
 ## Pour les curieux : étapes, empreintes et fichiers
 
@@ -36,15 +42,16 @@ Le code de Pseudalis a enfin changé d'adresse : il vit maintenant dans le dossi
 | Pseudalis 4.0.8 | 3.2 : tests de comparaison par empreinte | Quatre empreintes de dlib retrouvées ; test complet 42 sur 42 |
 | Pseudalis 4.0.9 | 3.3 : construction sans dlib | Aucun fichier de dlib dans les dépendances de Ninja ; juge : 0 différence sur 182 demandes |
 | Pseudalis 4.0.10, Gulliver 7.46.1 | 3.4 : code rangé dans `gulliver/pseudalis/` | Tests complets de Pseudalis et de Gulliver |
+| Pseudalis 4.0.11, Gulliver 7.46.2 | 3.5 : une seule construction, programmes renommés | Moteur de même taille (9 222 504 octets), mêmes liens, mêmes fonctions exportées ; juge ; tests complets |
 
 Les empreintes, relevées sur dlib et retrouvées par Pseudalis :
 
 | Test | Résultats | Début de l'empreinte |
 |---|---|---|
-| `test_outils_moteur` | 64 400 | `c204ea32` |
-| `test_modeles_moteur` | 12 000 textes | `7cd00376` |
-| `test_crypto` | 12 000 | `8eae6c1b` |
-| `test_unicode` | 9 954 810 | `12faa392` |
+| `test_pseudalis_outils` (ex-`test_outils_moteur`) | 64 400 | `c204ea32` |
+| `test_pseudalis_modeles` (ex-`test_modeles_moteur`) | 12 000 textes | `7cd00376` |
+| `test_pseudalis_crypto` | 12 000 | `8eae6c1b` |
+| `test_pseudalis_unicode` | 9 954 810 | `12faa392` |
 
 Le test des modèles tourne en 47 s avec le code de Pseudalis, contre 112 s pour sa version compilée contre dlib.
 

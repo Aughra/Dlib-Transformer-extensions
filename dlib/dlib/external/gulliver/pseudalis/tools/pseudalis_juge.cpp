@@ -5,7 +5,7 @@
     Le juge de la phase 2 de la fusion (docs/pseudalis/fusion-plan.md) : le moteur de Pseudalis se réécrit sans dlib,
     morceau par morceau, et chaque morceau doit donner exactement ce que donnait le moteur d'avant.
 
-        juge_moteur REFERENCE.dylib NOUVEAU.dylib CORPUS [--detail]
+        pseudalis_juge REFERENCE.dylib NOUVEAU.dylib CORPUS [--detail]
 
     Les deux bibliothèques sont des moteurs du juge (cible pseudalis-engine-juge : leur hasard est une suite figée,
     la même pour les deux).  Chaque fichier du corpus, dans l'ordre des noms, passe dans les deux moteurs, créés avec
@@ -73,7 +73,7 @@ namespace
         std::string error;
         if (!lib->load(path, error))
         {
-            std::fprintf(stderr, "juge_moteur: %s\n", error.c_str());
+            std::fprintf(stderr, "pseudalis_juge: %s\n", error.c_str());
             return nullptr;
         }
         json options = json::object();
@@ -82,7 +82,7 @@ namespace
         std::unique_ptr<engine_client> e(new engine_client(lib, key, options, error));
         if (!e->ok())
         {
-            std::fprintf(stderr, "juge_moteur: %s\n", error.c_str());
+            std::fprintf(stderr, "pseudalis_juge: %s\n", error.c_str());
             return nullptr;
         }
         return e;
@@ -93,7 +93,7 @@ int main(int argc, char** argv)
 {
     if (argc < 4)
     {
-        std::fprintf(stderr, "usage: juge_moteur REFERENCE.dylib NOUVEAU.dylib CORPUS [--detail]\n");
+        std::fprintf(stderr, "usage: pseudalis_juge REFERENCE.dylib NOUVEAU.dylib CORPUS [--detail]\n");
         return 2;
     }
     const bool detail = argc > 4 && std::string(argv[4]) == "--detail";

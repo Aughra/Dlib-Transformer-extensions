@@ -33,7 +33,7 @@ namespace
     {
         if (ok) return;
         ++failures;
-        std::cerr << "test_engine.cpp:" << line << ": failed: " << what << std::endl;
+        std::cerr << "test_pseudalis_engine.cpp:" << line << ": failed: " << what << std::endl;
     }
 
     std::vector<std::string> seen_pictures;
@@ -898,6 +898,6 @@ int main()
     psd_free(&fp);
     psd_destroy(e);
     if (failures) std::cerr << failures << " failure(s)" << std::endl;
-    else std::cout << "test_engine: all tests passed (" << psd_variant() << ")" << std::endl;
+    else std::cout << "test_pseudalis_engine: all tests passed (" << psd_variant() << ")" << std::endl;
     return failures ? 1 : 0;
 }

@@ -8,7 +8,7 @@
     phase 3 (étape 3.2), le test garde l'empreinte des résultats de dlib sur les mêmes entrées (tests/empreinte.h),
     relevée par ce test compilé contre dlib : identique octet pour octet, ou l'empreinte change.
 
-        test_outils_moteur [graine]   une autre graine donne l'empreinte de ses entrées, sans la comparer
+        test_pseudalis_outils [graine]   une autre graine donne l'empreinte de ses entrées, sans la comparer
 */
 
 #include <algorithm>
@@ -222,14 +222,14 @@ int main(int argc, char** argv)
 
     const long kept = results.count();
     const std::string found = results.hex();
-    std::printf("test_outils_moteur: %ld résultats, empreinte %s\n", kept, found.c_str());
+    std::printf("test_pseudalis_outils: %ld résultats, empreinte %s\n", kept, found.c_str());
     if (failures) return 1;
     if (!default_seed) return 0;
     if (found != reference)
     {
-        std::printf("test_outils_moteur: empreinte différente de celle de dlib (%s)\n", reference);
+        std::printf("test_pseudalis_outils: empreinte différente de celle de dlib (%s)\n", reference);
         return 1;
     }
-    std::printf("test_outils_moteur: identique à dlib, 0 différence\n");
+    std::printf("test_pseudalis_outils: identique à dlib, 0 différence\n");
     return 0;
 }

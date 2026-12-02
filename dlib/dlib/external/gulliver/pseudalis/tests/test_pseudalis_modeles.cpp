@@ -8,7 +8,7 @@
     octet, même étiquette, même confiance au bit près) ; depuis la phase 3 (étape 3.2), le test garde l'empreinte des
     passages de dlib sur les mêmes textes (tests/empreinte.h), relevée par ce test compilé contre dlib.
 
-        test_modeles_moteur [graine]   une autre graine donne l'empreinte de ses textes, sans la comparer
+        test_pseudalis_modeles [graine]   une autre graine donne l'empreinte de ses textes, sans la comparer
 */
 
 #include <cstdio>
@@ -104,14 +104,14 @@ int main(int argc, char** argv)
         }
     }
     const std::string found = results.hex();
-    std::printf("test_modeles_moteur: %ld textes ; marqueur : %ld passages ; modèle des passages : %ld passages ; "
+    std::printf("test_pseudalis_modeles: %ld textes ; marqueur : %ld passages ; modèle des passages : %ld passages ; "
                 "empreinte %s\n", texts, spans_tagger, spans_span, found.c_str());
     if (!default_seeds) return 0;
     if (found != reference)
     {
-        std::printf("test_modeles_moteur: empreinte différente de celle de dlib (%s)\n", reference);
+        std::printf("test_pseudalis_modeles: empreinte différente de celle de dlib (%s)\n", reference);
         return 1;
     }
-    std::printf("test_modeles_moteur: identique à dlib, 0 différence\n");
+    std::printf("test_pseudalis_modeles: identique à dlib, 0 différence\n");
     return 0;
 }

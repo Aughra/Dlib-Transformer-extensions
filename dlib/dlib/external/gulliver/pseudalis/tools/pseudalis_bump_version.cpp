@@ -7,10 +7,10 @@
     tools/bump_version.py depuis Pseudalis 3.4.0 (décision de l'humain du 28 novembre 2026 : tout en C++), sur le
     modèle de celui de Gulliver.
 
-        build/macos-pseudalis/tools/bump_version patch    # 2.0.0 -> 2.0.1 : une correction, une retouche de texte
-        build/macos-pseudalis/tools/bump_version minor    # 2.0.1 -> 2.1.0 : une nouvelle fonction, un nouveau réglage
-        build/macos-pseudalis/tools/bump_version major    # 2.1.0 -> 3.0.0 : un changement qui casse ce qui marchait
-        build/macos-pseudalis/tools/bump_version 2.0.0    # une version explicite
+        build/macos-gulliver/tools/pseudalis_bump_version patch    # 2.0.0 -> 2.0.1 : une correction, une retouche de texte
+        build/macos-gulliver/tools/pseudalis_bump_version minor    # 2.0.1 -> 2.1.0 : une nouvelle fonction, un nouveau réglage
+        build/macos-gulliver/tools/pseudalis_bump_version major    # 2.1.0 -> 3.0.0 : un changement qui casse ce qui marchait
+        build/macos-gulliver/tools/pseudalis_bump_version 2.0.0    # une version explicite
 
     Le dossier de Pseudalis est celui des sources du build (PSEUDALIS_SOURCE_DIR), ou le second argument.
 */
@@ -46,7 +46,7 @@ namespace
 
     int fail(const std::string& what)
     {
-        std::fprintf(stderr, "bump_version: %s\n", what.c_str());
+        std::fprintf(stderr, "pseudalis_bump_version: %s\n", what.c_str());
         return 1;
     }
 }
@@ -77,7 +77,7 @@ int main(int argc, char** argv)
     std::snprintf(now, sizeof(now), "%d.%d.%d", current[0], current[1], current[2]);
     if (argc < 2 || argc > 3)
     {
-        std::fprintf(stderr, "usage: bump_version major|minor|patch|X.Y.Z [folder of Pseudalis] (now %s)\n", now);
+        std::fprintf(stderr, "usage: pseudalis_bump_version major|minor|patch|X.Y.Z [folder of Pseudalis] (now %s)\n", now);
         return 2;
     }
 
@@ -91,7 +91,7 @@ int main(int argc, char** argv)
         for (int i = 0; i < 3; ++i) next[i] = std::stoi(explicit_version[i + 1]);
     else
     {
-        std::fprintf(stderr, "usage: bump_version major|minor|patch|X.Y.Z [folder of Pseudalis]\n");
+        std::fprintf(stderr, "usage: pseudalis_bump_version major|minor|patch|X.Y.Z [folder of Pseudalis]\n");
         return 2;
     }
     char text[64];

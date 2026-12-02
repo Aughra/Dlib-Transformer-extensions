@@ -18,8 +18,6 @@ Ce qu'il faut faire, dans l'ordre, pour reprendre le portage sur le Mac mini (M5
 gh repo clone Aughra/Dlib-Transformer-extensions && cd Dlib-Transformer-extensions
 cmake -S dlib/dlib/external/gulliver -B build/macos-gulliver -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
 cmake --build build/macos-gulliver -- -k 0
-cmake -S dlib/dlib/external/gulliver/pseudalis -B build/macos-pseudalis -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
-cmake --build build/macos-pseudalis -- -k 0
 cmake -S dlib/dlib/test -B build/macos-arm64-tests-metal -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DDLIB_USE_FFMPEG=OFF -DDLIB_USE_CUDA=OFF -DDLIB_USE_NPU=OFF -DDLIB_USE_METAL=ON
 cmake --build build/macos-arm64-tests-metal --target dtest                  # backend Metal de dlib (épisode 51)

@@ -4,25 +4,25 @@
     Les petits travaux du test de Pseudalis (tools/test_macos.sh), à la place de ses commandes Python (Pseudalis
     3.4.0, décision de l'humain du 28 novembre 2026 : tout en C++).  Un programme, une commande par besoin :
 
-        essai get SOURCE CHEMIN [DÉFAUT]      une valeur d'un JSON (SOURCE : fichier ou « - »), écrite comme Python
-        essai text-json FICHIER              {"text": contenu du fichier sans blancs de bord}
-        essai name-json NOM                  {"name": NOM}
-        essai restore-body                   {"text", "substitutions"} d'une réponse d'anonymisation lue sur l'entrée
-        essai quote TEXTE                    urllib.parse.quote
-        essai unquote                        urllib.parse.unquote de l'entrée, sans blancs de bord
-        essai report EN-TÊTES                l'en-tête X-Pseudalis-Report d'une réponse, décodé
-        essai session A B C TEXTE            la séance du relais : mêmes pseudonymes, valeurs rendues, rien sans séance
-        essai record-of SHA ID               « id|removed|original_name » de la fiche, lue dans les fiches sur l'entrée
-        essai tags-of ID                     « tags » de la fiche ID, ou « none »
-        essai history-ok                     True si l'historique tient dans sa limite (/v1/info sur l'entrée)
-        essai drive-state                    « scans idle » du lecteur (/v1/drive sur l'entrée)
-        essai repeat K                       le gros texte « Note K de Jean Dupont… », 9 000 fois
-        essai big-text                       un texte d'environ 360 Ko, 60 000 mots tirés au hasard (graine fixe)
-        essai zip SORTIE stored|deflated NOM=FICHIER… NOM/…   une archive ZIP ; « NOM/ » est un répertoire
-        essai zip-names ZIP                  les noms des entrées, une par ligne
-        essai zip-check ANON EN-TÊTES        « ok » si l'archive du dossier est propre (noms, 3 entrées, 1 écartée)
-        essai zip-extract ZIP DOSSIER AILLEURS   extrait les fichiers ; reste.txt va dans AILLEURS
-        essai zip-album ZIP                  « noms|contenu de lettre.txt »
+        pseudalis_essai get SOURCE CHEMIN [DÉFAUT]      une valeur d'un JSON (SOURCE : fichier ou « - »), écrite comme Python
+        pseudalis_essai text-json FICHIER              {"text": contenu du fichier sans blancs de bord}
+        pseudalis_essai name-json NOM                  {"name": NOM}
+        pseudalis_essai restore-body                   {"text", "substitutions"} d'une réponse d'anonymisation lue sur l'entrée
+        pseudalis_essai quote TEXTE                    urllib.parse.quote
+        pseudalis_essai unquote                        urllib.parse.unquote de l'entrée, sans blancs de bord
+        pseudalis_essai report EN-TÊTES                l'en-tête X-Pseudalis-Report d'une réponse, décodé
+        pseudalis_essai session A B C TEXTE            la séance du relais : mêmes pseudonymes, valeurs rendues, rien sans séance
+        pseudalis_essai record-of SHA ID               « id|removed|original_name » de la fiche, lue dans les fiches sur l'entrée
+        pseudalis_essai tags-of ID                     « tags » de la fiche ID, ou « none »
+        pseudalis_essai history-ok                     True si l'historique tient dans sa limite (/v1/info sur l'entrée)
+        pseudalis_essai drive-state                    « scans idle » du lecteur (/v1/drive sur l'entrée)
+        pseudalis_essai repeat K                       le gros texte « Note K de Jean Dupont… », 9 000 fois
+        pseudalis_essai big-text                       un texte d'environ 360 Ko, 60 000 mots tirés au hasard (graine fixe)
+        pseudalis_essai zip SORTIE stored|deflated NOM=FICHIER… NOM/…   une archive ZIP ; « NOM/ » est un répertoire
+        pseudalis_essai zip-names ZIP                  les noms des entrées, une par ligne
+        pseudalis_essai zip-check ANON EN-TÊTES        « ok » si l'archive du dossier est propre (noms, 3 entrées, 1 écartée)
+        pseudalis_essai zip-extract ZIP DOSSIER AILLEURS   extrait les fichiers ; reste.txt va dans AILLEURS
+        pseudalis_essai zip-album ZIP                  « noms|contenu de lettre.txt »
 
     L'écrivain et le lecteur de ZIP sont ceux de ce programme, avec la zlib de macOS : le test ne fabrique pas ses
     archives avec le code de Pseudalis qu'il vérifie.
@@ -339,7 +339,7 @@ namespace
         value v;
         if (!parse_json(slurp(source), v))
         {
-            std::fprintf(stderr, "essai: not JSON\n");
+            std::fprintf(stderr, "pseudalis_essai: not JSON\n");
             std::exit(1);
         }
         return v;
@@ -533,7 +533,7 @@ namespace
         std::vector<zip_item> items;
         if (!read_zip(slurp(path), items))
         {
-            std::fprintf(stderr, "essai: not a ZIP archive: %s\n", path.c_str());
+            std::fprintf(stderr, "pseudalis_essai: not a ZIP archive: %s\n", path.c_str());
             std::exit(1);
         }
         return items;
@@ -559,7 +559,7 @@ namespace
 
     int usage()
     {
-        std::fprintf(stderr, "usage: essai COMMAND ... (see tools/essai.cpp)\n");
+        std::fprintf(stderr, "usage: pseudalis_essai COMMAND ... (see tools/pseudalis_essai.cpp)\n");
         return 2;
     }
 }

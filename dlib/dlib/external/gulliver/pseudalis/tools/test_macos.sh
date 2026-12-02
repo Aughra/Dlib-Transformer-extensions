@@ -8,8 +8,8 @@
 #
 #   bash dlib/dlib/external/gulliver/pseudalis/tools/test_macos.sh [build folder]
 #
-# Dossier de build par défaut : build/macos-pseudalis à la racine du dépôt, et build/macos-gulliver pour Gulliver
-# (PSEUDALIS_TEST_GULLIVER), construit à son tour après lui.  Les tests du moteur et de l'hôte passent d'abord ;
+# Dossier de build par défaut : build/macos-gulliver à la racine du dépôt, la construction unique de Gulliver, dont
+# Pseudalis fait partie depuis 4.0.11.  Les tests du moteur et de l'hôte passent d'abord ;
 # un service d'essai de Gulliver tourne ensuite, avec un dossier de données de Pseudalis à lui, sur le port
 # 18444 (PSEUDALIS_TEST_PORT), anonymise et restaure par son interface un texte, un fichier CSV, un
 # nom et l'archive d'un dossier telle que l'application web l'envoie, puis des fichiers et un dossier
@@ -25,8 +25,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SOURCE=$(cd "$HERE/.." && pwd)
 ROOT=$(cd "$HERE/../../../../../.." && pwd)
-BUILD=${1:-$ROOT/build/macos-pseudalis}
-GULLIVER_BUILD=${PSEUDALIS_TEST_GULLIVER:-$ROOT/build/macos-gulliver}
+BUILD=${1:-$ROOT/build/macos-gulliver}
 PORT=${PSEUDALIS_TEST_PORT:-18444}
 WORK=$(mktemp -d)
 RESULTS=()
@@ -52,20 +51,18 @@ step() { # nom motif commande...
   fi
 }
 
-step "configuration" "Generating done|Build files" cmake -S "$SOURCE" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release
+step "configuration" "Generating done|Build files" cmake -S "$SOURCE/.." -B "$BUILD" -DCMAKE_BUILD_TYPE=Release
 step "build" "." cmake --build "$BUILD" --parallel "$(sysctl -n hw.ncpu)"
-# Gulliver, qui sert Pseudalis, après lui : il copie son moteur.
-step "gulliver build" "." cmake --build "$GULLIVER_BUILD" --parallel "$(sysctl -n hw.ncpu)"
-step "engine tests" "all tests passed" "$BUILD/bin/test_engine"
-step "host tests" "all tests passed" "$BUILD/bin/test_host"
+step "engine tests" "all tests passed" "$BUILD/tests/test_pseudalis_engine"
+step "host tests" "all tests passed" "$BUILD/tests/test_pseudalis_host"
 # Les tests qui comparaient à dlib (4.0.3, 4.0.5, 3.5.0, 3.6.0) gardent l'empreinte de ses résultats (phase 3, étape 3.2) :
 # petits outils du moteur, ses deux modèles appris, chiffrement et outils de texte du service.
-step "engine tools" "identique à dlib, 0 différence" "$BUILD/bin/test_outils_moteur"
-step "engine models" "identique à dlib, 0 différence" "$BUILD/bin/test_modeles_moteur"
-step "crypto fingerprint" "all checks passed" "$BUILD/bin/test_crypto"
-step "unicode fingerprint" "all checks passed" "$BUILD/bin/test_unicode"
-# Les petits travaux du test (JSON, adresses, archives ZIP), en C++ depuis Pseudalis 3.4.0 : tools/essai.cpp.
-ESSAI=$BUILD/tools/essai
+step "engine tools" "identique à dlib, 0 différence" "$BUILD/tests/test_pseudalis_outils"
+step "engine models" "identique à dlib, 0 différence" "$BUILD/tests/test_pseudalis_modeles"
+step "crypto fingerprint" "all checks passed" "$BUILD/tests/test_pseudalis_crypto"
+step "unicode fingerprint" "all checks passed" "$BUILD/tests/test_pseudalis_unicode"
+# Les petits travaux du test (JSON, adresses, archives ZIP), en C++ depuis Pseudalis 3.4.0 : tools/pseudalis_essai.cpp.
+ESSAI=$BUILD/tools/pseudalis_essai
 
 HOME_DIR=$WORK/home
 mkdir -p "$HOME_DIR"
@@ -78,7 +75,7 @@ EOF
 GULLIVER_DIR=$WORK/gulliver-home
 mkdir -p "$GULLIVER_DIR"
 echo "{\"port\": $PORT, \"offline\": true, \"default_model\": false}" > "$GULLIVER_DIR/settings.json"
-GULLIVER_HOME=$GULLIVER_DIR PSEUDALIS_HOME=$HOME_DIR "$GULLIVER_BUILD/bin/gulliver-service" --console \
+GULLIVER_HOME=$GULLIVER_DIR PSEUDALIS_HOME=$HOME_DIR "$BUILD/bin/gulliver-service" --console \
   > "$WORK/service.log" 2>&1 &
 SERVICE=$!
 URL=https://localhost:$PORT/pseudalis
