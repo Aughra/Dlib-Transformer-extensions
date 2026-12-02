@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.9 : construit sans dlib (fusion, phase 3, étape 3.3)
+
+- **Quoi** : `pseudalis/CMakeLists.txt` sans `add_subdirectory` de dlib ni chemin vers lui ; poids des modèles copiés à l'identique (`cmp`) de `dlib/examples/slm_document_anonymizer_ex.h` dans `pseudalis/engine/modeles/` (l'exemple de dlib reste celui qui les entraîne et les écrit) ; `pseudalis_sqlite` devient le SQLite de macOS (comme dans Gulliver ; le magasin pose lui-même `secure_delete` et le reste) ; `test_host` sans cpp-httplib ni Mbed TLS.
+- **Fichiers** : `pseudalis/CMakeLists.txt`, `pseudalis/engine/modeles/slm_document_anonymizer_ex.h` (neuf, 6 Mo), `pseudalis/common/version.h`, `pseudalis/web/{openapi.json,changelog.md}`, `docs/pseudalis/{fusion-plan,guide}.md`, `docs/memo-portage-macos-arm64.md`, `CLAUDE.md`.
+- **Pourquoi** : phase 3 de la fusion, plus rien de dlib dans Pseudalis.
+- **Étapes** : construction dans un dossier neuf sans avertissement, `ninja -t deps` ne cite aucun fichier de dlib ; tests (`test_engine`, `test_host`, `test_crypto`, `test_unicode`, `test_outils_moteur`, `test_modeles_moteur`) verts ; juge contre la référence 4.0.1 : 0 différence sur 182 demandes ; test complet de Pseudalis par Gulliver 42 sur 42 ; commit et push.
+
 ## 2026-12-02 — Pseudalis 4.0.8 : les tests de comparaison sans dlib, par empreinte (fusion, phase 3, étape 3.2)
 
 - **Quoi** : `test_outils_moteur`, `test_modeles_moteur`, `test_crypto` et `test_unicode` gardent l'empreinte SHA-256 des résultats de dlib (et de Mbed TLS pour le base64) sur les mêmes entrées (`tests/empreinte.h`, CommonCrypto), au lieu de les comparer un à un. Empreintes relevées par les mêmes tests compilés contre dlib dans le scratchpad (prélude qui fait de `psd` un alias de dlib, ou remplace les appels par les anciennes fonctions) : outils du moteur `c204ea32…` (64 400 résultats ; l'encodeur base64 du test vérifié identique à celui de dlib sur toutes les entrées), modèles `7cd00376…` (12 000 textes, graines 20261202, 1, 2 ; le corpus du juge n'est plus lu), chiffrement `8eae6c1b…` (12 000), texte `12faa392…` (9 954 810). `test_host` : HMAC du service et `psd::pii_type_from_keyword` à la place de dlib. Deux étapes ajoutées au test complet (`test_crypto`, `test_unicode`).

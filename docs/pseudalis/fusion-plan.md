@@ -8,7 +8,7 @@ Décision de l'humain (2026-12-01) : une seule application, Gulliver, avec un bo
 |---|---|---|
 | 1. Une seule application | Le service de Gulliver fait tout ce que faisait celui de Pseudalis | Le service séparé (port 18444) ne tourne plus ; le test complet de Pseudalis passe sur Gulliver |
 | 2. Pseudalis sans dlib | Le moteur (détection, remplacement, documents) réécrit hors de dlib, octets identiques | `libpseudalis-engine.dylib` ne contient plus dlib : **fait le 2026-12-02** (Pseudalis 4.0.7) |
-| 3. Le ménage | Le dossier `pseudalis/` disparaît | dlib ne sert plus qu'à l'atelier d'entraînement à venir ; en cours (étapes 3.1 et 3.2 faites le 2026-12-02) |
+| 3. Le ménage | Le dossier `pseudalis/` disparaît | dlib ne sert plus qu'à l'atelier d'entraînement à venir ; en cours (étapes 3.1 à 3.3 faites le 2026-12-02) |
 
 ## Phase 1, étape par étape
 
@@ -46,7 +46,7 @@ Ce que Pseudalis lit encore hors de son moteur, au début de la phase : dans Gul
 |---|---|---|
 | 3.1 (Gulliver 7.46.0) | Le chemin HTTPS de Gulliver vers le service séparé retiré : le relais ne joint Pseudalis que dans le service (code d'état `not_open` sinon) ; `/gulliver/v1/pseudalis` ne donne plus que `inside` ; le sélecteur n'ouvre plus d'autre onglet | `test_host` (faux Pseudalis par l'appel direct), banc de la page, test complet de Gulliver : 0 échec |
 | 3.2 (Pseudalis 4.0.8) | Les tests de comparaison sans dlib : chacun garde l'empreinte SHA-256 des résultats de dlib sur les mêmes entrées (`tests/empreinte.h`), relevée par le même test compilé contre dlib hors du dépôt ; `test_host` par le HMAC du service et la copie du moteur | Empreintes de dlib retrouvées : 64 400 résultats (outils du moteur), 12 000 textes (modèles), 12 000 (chiffrement), 9 954 810 (texte) ; test complet 42 sur 42 |
-| 3.3 | Les poids des modèles et ce que la construction prend à dlib (SQLite de macOS, cpp-httplib de Gulliver) : Pseudalis se construit sans le dossier de dlib | Construction sans dlib ; juge : 0 différence ; test complet |
+| 3.3 (Pseudalis 4.0.9) | Les poids des modèles copiés dans `engine/modeles/`, le SQLite de macOS ; plus d'`add_subdirectory` de dlib (cpp-httplib et Mbed TLS ne servaient plus à aucun test) : Pseudalis se construit sans le dossier de dlib | Dossier neuf : aucun fichier de dlib dans les dépendances de Ninja, sans avertissement ; juge : 0 différence ; empreintes retrouvées ; test complet |
 | 3.4 | Le code de Pseudalis rangé dans le dossier de Gulliver, une seule construction ; `dlib/dlib/external/pseudalis/` disparaît | Tests de Gulliver et de Pseudalis ; test complet |
 
 ## Décisions

@@ -2,6 +2,18 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.9 — 2 décembre 2026
+
+### Plateforme
+
+- **Pseudalis se construit sans dlib** (fusion, phase 3, étape 3.3). Sa construction ne fait plus `add_subdirectory` de dlib et ne lit plus aucun de ses fichiers (vérifié sur les dépendances enregistrées par Ninja, dans un dossier de construction neuf) :
+  - les poids des deux modèles appris (`slm_document_anonymizer_ex.h`, écrit par l'exemple de dlib qui les entraîne) sont copiés dans `engine/modeles/` ; `PSEUDALIS_MODELS_HEADER` désigne toujours un autre en-tête, celui d'un nouvel entraînement ;
+  - le SQLite des tests est celui de macOS, comme dans Gulliver, qui compile déjà le service de Pseudalis avec lui ; le magasin règle lui-même WAL, `synchronous=FULL`, les clés étrangères et `secure_delete` ;
+  - `test_host` n'a plus besoin de cpp-httplib ni de Mbed TLS.
+- Vérifié : construction sans avertissement ; juge, 0 différence sur 28 documents (182 demandes) contre la référence 4.0.1 ; les quatre empreintes de dlib retrouvées ; test complet de Pseudalis par Gulliver.
+
+---
+
 ## 4.0.8 — 2 décembre 2026
 
 ### Plateforme

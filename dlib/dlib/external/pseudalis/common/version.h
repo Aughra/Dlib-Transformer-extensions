@@ -7,8 +7,8 @@
 // l'installateur lors d'une installation par-dessus une autre.
 #define PSEUDALIS_VERSION_MAJOR 4
 #define PSEUDALIS_VERSION_MINOR 0
-#define PSEUDALIS_VERSION_PATCH 8
-#define PSEUDALIS_VERSION "4.0.8"
+#define PSEUDALIS_VERSION_PATCH 9
+#define PSEUDALIS_VERSION "4.0.9"
 
 #define PSEUDALIS_PRODUCT_NAME "Pseudalis"
 /*
