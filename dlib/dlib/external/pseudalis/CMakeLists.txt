@@ -11,7 +11,7 @@
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.7 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.8 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -123,28 +123,27 @@ if (PSEUDALIS_TESTS)
       host/settings.cpp)
    target_include_directories(test_host PRIVATE ${CMAKE_BINARY_DIR}/generated)
    target_link_libraries(test_host PRIVATE pseudalis_common pseudalis_sqlite dlib::httplib "-framework Security")
-   # Les primitives de chiffrement venues de macOS comparées à celles de dlib (3.5.0).
+   # Les primitives de chiffrement venues de macOS (3.5.0) : l'empreinte de leurs résultats, égale à celle de dlib et de
+   # Mbed TLS sur les mêmes entrées (sans eux depuis la phase 3, tests/empreinte.h).
    add_executable(test_crypto tests/test_crypto.cpp host/keys.cpp host/crypto.cpp)
-   target_link_libraries(test_crypto PRIVATE pseudalis_common dlib::httplib "-framework Security")
+   target_link_libraries(test_crypto PRIVATE pseudalis_common "-framework Security")
    target_compile_options(test_crypto PRIVATE ${PSEUDALIS_WARNINGS})
-   # Les outils de texte copiés de dlib/privacy comparés à l'original (3.6.0).
+   # Les outils de texte copiés de dlib/privacy (3.6.0) : l'empreinte de leurs résultats, égale à celle de l'original
+   # (sans dlib depuis la phase 3).
    add_executable(test_unicode tests/test_unicode.cpp)
-   target_include_directories(test_unicode PRIVATE ${PSEUDALIS_INCLUDE_DIR})
    target_compile_options(test_unicode PRIVATE ${PSEUDALIS_WARNINGS})
    target_compile_options(test_host PRIVATE ${PSEUDALIS_WARNINGS})
-   # Les petits outils du moteur (CommonCrypto, zlib, base64 réécrit) comparés à ceux de dlib (4.0.3, phase 2).
+   # Les petits outils du moteur (CommonCrypto, zlib, base64 réécrit) : l'empreinte de leurs résultats, égale à celle
+   # de dlib sur les mêmes entrées (4.0.3, phase 2 ; sans dlib depuis la phase 3, tests/empreinte.h).
    add_executable(test_outils_moteur tests/test_outils_moteur.cpp)
-   target_include_directories(test_outils_moteur PRIVATE ${PSEUDALIS_INCLUDE_DIR})
-   target_compile_definitions(test_outils_moteur PRIVATE DLIB_NO_GUI_SUPPORT)
    target_link_libraries(test_outils_moteur PRIVATE z)
    target_compile_options(test_outils_moteur PRIVATE ${PSEUDALIS_WARNINGS})
-   # Les deux modèles appris du moteur (marqueur de séquences, modèle des passages) comparés à ceux de dlib, sur les
-   # mêmes octets (4.0.5, phase 2) : mêmes passages, même confiance au bit près.
-   add_executable(test_modeles_moteur tests/test_modeles_moteur.cpp ${PSEUDALIS_DLIB_DIR}/all/source.cpp)
-   target_include_directories(test_modeles_moteur PRIVATE ${PSEUDALIS_INCLUDE_DIR})
-   target_compile_definitions(test_modeles_moteur PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS} DLIB_NO_GUI_SUPPORT
-      DLIB_DISABLE_ASSERTS)
-   target_link_libraries(test_modeles_moteur PRIVATE Threads::Threads z)
+   # Les deux modèles appris du moteur (marqueur de séquences, modèle des passages) : l'empreinte de leurs passages,
+   # égale à celle de dlib sur les mêmes textes, confiance au bit près (4.0.5, phase 2 ; sans dlib depuis la phase 3).
+   add_executable(test_modeles_moteur tests/test_modeles_moteur.cpp)
+   target_compile_definitions(test_modeles_moteur PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
+   target_link_libraries(test_modeles_moteur PRIVATE z)
+   target_compile_options(test_modeles_moteur PRIVATE ${PSEUDALIS_WARNINGS})
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
    # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.
    add_executable(essai tools/essai.cpp)

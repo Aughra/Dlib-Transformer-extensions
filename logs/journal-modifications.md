@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.8 : les tests de comparaison sans dlib, par empreinte (fusion, phase 3, étape 3.2)
+
+- **Quoi** : `test_outils_moteur`, `test_modeles_moteur`, `test_crypto` et `test_unicode` gardent l'empreinte SHA-256 des résultats de dlib (et de Mbed TLS pour le base64) sur les mêmes entrées (`tests/empreinte.h`, CommonCrypto), au lieu de les comparer un à un. Empreintes relevées par les mêmes tests compilés contre dlib dans le scratchpad (prélude qui fait de `psd` un alias de dlib, ou remplace les appels par les anciennes fonctions) : outils du moteur `c204ea32…` (64 400 résultats ; l'encodeur base64 du test vérifié identique à celui de dlib sur toutes les entrées), modèles `7cd00376…` (12 000 textes, graines 20261202, 1, 2 ; le corpus du juge n'est plus lu), chiffrement `8eae6c1b…` (12 000), texte `12faa392…` (9 954 810). `test_host` : HMAC du service et `psd::pii_type_from_keyword` à la place de dlib. Deux étapes ajoutées au test complet (`test_crypto`, `test_unicode`).
+- **Fichiers** : `pseudalis/tests/{empreinte.h (neuf),test_outils_moteur,test_modeles_moteur,test_crypto,test_unicode,test_host}.cpp`, `pseudalis/CMakeLists.txt`, `pseudalis/tools/test_macos.sh`, `pseudalis/common/version.h`, `pseudalis/web/{openapi.json,changelog.md}`, `docs/pseudalis/{fusion-plan,guide}.md`, `docs/memo-portage-macos-arm64.md`, `CLAUDE.md`.
+- **Pourquoi** : la phase 3 retire dlib de tout Pseudalis ; une empreinte garde la protection de la comparaison sans garder dlib.
+- **Étapes** : les quatre tests sur le code de Pseudalis donnent exactement l'empreinte de dlib ; `test_modeles_moteur` en 47 s (112 s pour la version dlib) ; `test_host` vert ; test complet de Pseudalis par Gulliver 42 étapes sur 42 ; commit et push.
+
 ## 2026-12-02 — Gulliver 7.46.0 : le relais ne joint plus Pseudalis que dans le service (fusion, phase 3, étape 3.1)
 
 - **Quoi** : début de la phase 3 de la fusion (« continue le plan », demande de l'humain). Le client de Pseudalis du relais (`pseudalis_client`) ne garde que l'appel direct à Pseudalis ouvert dans le service : plus de recherche d'un dossier de Pseudalis, de son port, de son autorité locale, ni de requête HTTPS (environ 300 lignes retirées). Sans Pseudalis ouvert, l'état dit `not_open` et aucun texte ne part. `GET /gulliver/v1/pseudalis` ne donne plus que `inside` (la sonde du port du service séparé, `pseudalis_peer`, est retirée) ; le sélecteur de la page n'ouvre plus d'autre onglet ; la fiche du relais dit « Pseudalis est ouvert dans ce service ». Le faux Pseudalis de `test_host` est joint par l'appel direct (`direct_for_tests`). Plan de la phase 3 écrit (étapes 3.1 à 3.4).

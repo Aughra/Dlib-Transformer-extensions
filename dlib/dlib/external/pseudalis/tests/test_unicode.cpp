@@ -2,46 +2,45 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 
 /*
-    Les outils de texte de Pseudalis (common/unicode_text.h, Pseudalis 3.6.0) comparés à ceux de dlib/privacy dont
-    ils sont la copie : chaque caractère d'Unicode passe par chaque test et chaque changement de casse, et des textes
-    au hasard (UTF-8 valide ou abîmé) par le décodage, les clés des lexiques et les changements de casse des textes.
-    Les termes et les colonnes imposés en dépendent : leurs doublons doivent se reconnaître comme avant.
+    Les outils de texte de Pseudalis (common/unicode_text.h, Pseudalis 3.6.0), copie de ceux de dlib/privacy : chaque
+    caractère d'Unicode passe par chaque test et chaque changement de casse, et des textes au hasard (UTF-8 valide ou
+    abîmé) par le décodage, les clés des lexiques et les changements de casse des textes.  Jusqu'à Pseudalis 4.0.7,
+    chaque résultat était comparé à celui de dlib ; depuis la phase 3 de la fusion (étape 3.2), le test garde
+    l'empreinte des résultats de dlib sur les mêmes entrées (tests/empreinte.h), relevée par ce test compilé contre
+    dlib.  Les termes et les colonnes imposés en dépendent : leurs doublons doivent se reconnaître comme avant.
 */
 
 #include <cstdio>
 #include <random>
 #include <string>
 
-#include <dlib/privacy/unicode_text.h>
-
 #include "../common/unicode_text.h"
+#include "empreinte.h"
 
 namespace a = pseudalis::unicode;
-namespace b = dlib::privacy_impl;
+
+namespace
+{
+    // L'empreinte des résultats de dlib/privacy (Pseudalis 4.0.7, dlib du dépôt).
+    const char* const reference = "12faa392b5be02d5e7b47ba1e0acec8cdd71cace105d46b0da95f10f99d7f93a";
+}
 
 int main()
 {
-    long long cases = 0, failures = 0;
+    pseudalis_tests::empreinte results;
+    // Les réponses de chaque caractère, un bit par test, puis ses changements de casse et son encodage.
     for (char32_t c = 0; c <= 0x10FFFF; ++c)
     {
-        failures += a::is_invisible_mark(c) != b::is_invisible_mark(c);
-        failures += a::is_ascii_digit(c) != b::is_ascii_digit(c);
-        failures += a::is_space(c) != b::is_space(c);
-        failures += a::is_line_break(c) != b::is_line_break(c);
-        failures += a::is_apostrophe(c) != b::is_apostrophe(c);
-        failures += a::is_hyphen(c) != b::is_hyphen(c);
-        failures += a::is_letter(c) != b::is_letter(c);
-        failures += a::is_word_char(c) != b::is_word_char(c);
-        failures += a::to_lower(c) != b::to_lower(c);
-        failures += a::to_upper(c) != b::to_upper(c);
-        failures += a::is_upper(c) != b::is_upper(c);
-        failures += a::is_lower(c) != b::is_lower(c);
-        failures += a::strip_accent(c) != b::strip_accent(c);
-        std::string x, y;
+        const unsigned bits = a::is_invisible_mark(c) | a::is_ascii_digit(c) << 1 | a::is_space(c) << 2
+            | a::is_line_break(c) << 3 | a::is_apostrophe(c) << 4 | a::is_hyphen(c) << 5 | a::is_letter(c) << 6
+            | a::is_word_char(c) << 7 | a::is_upper(c) << 8 | a::is_lower(c) << 9;
+        results.number("tests", bits);
+        results.number("minuscule", static_cast<std::uint32_t>(a::to_lower(c)));
+        results.number("majuscule", static_cast<std::uint32_t>(a::to_upper(c)));
+        results.number("sans accent", static_cast<std::uint32_t>(a::strip_accent(c)));
+        std::string x;
         a::utf8_append(x, c);
-        b::utf8_append(y, c);
-        failures += x != y;
-        cases += 14;
+        results.add("utf-8", x);
     }
     // Des textes faits de morceaux choisis : ASCII, lettres accentuées, grec, cyrillique, espaces et marques
     // invisibles, apostrophes, ligatures, octets isolés ou tronqués, et caractères au hasard.
@@ -62,33 +61,37 @@ int main()
             {
                 char32_t c = static_cast<char32_t>(rng() % 0x110000);
                 if (c >= 0xD800 && c <= 0xDFFF) c = 'x';
-                b::utf8_append(s, c);
+                a::utf8_append(s, c);
             }
             else
                 s += pieces[rng() % npieces];
         }
-        failures += a::utf8_valid(s) != b::utf8_valid(s);
-        failures += a::fold_key(s) != b::fold_key(s);
-        failures += a::lowercase(s) != b::lowercase(s);
-        failures += a::uppercase(s) != b::uppercase(s);
-        failures += a::titlecase(s) != b::titlecase(s);
+        results.number("valide", static_cast<int>(a::utf8_valid(s)));
+        results.add("clé", a::fold_key(s));
+        results.add("minuscules", a::lowercase(s));
+        results.add("majuscules", a::uppercase(s));
+        results.add("titre", a::titlecase(s));
         for (bool detection : { false, true })
         {
-            const a::utf8_text ta(s, detection);
-            const b::utf8_text tb(s, detection);
-            failures += ta.cps != tb.cps || ta.offsets != tb.offsets;
+            const a::utf8_text t(s, detection);
+            results.add("points", t.cps.data(), t.cps.size() * sizeof(t.cps[0]));
+            results.add("positions", t.offsets.data(), t.offsets.size() * sizeof(t.offsets[0]));
         }
-        std::size_t ia = 0, ib = 0;
-        bool same = true;
-        while (ia < s.size() && same)
+        std::size_t at = 0;
+        while (at < s.size())
         {
-            same = a::utf8_next(s, ia) == b::utf8_next(s, ib) && ia == ib;
+            results.number("suivant", static_cast<std::uint32_t>(a::utf8_next(s, at)));
+            results.number("à", static_cast<std::uint64_t>(at));
         }
-        failures += !same;
-        cases += 8;
     }
-    std::printf("%lld comparisons, %lld differences\n", cases, failures);
-    if (failures) return 1;
+    const long kept = results.count();
+    const std::string found = results.hex();
+    std::printf("%ld results, fingerprint %s\n", kept, found.c_str());
+    if (found != reference)
+    {
+        std::printf("FAIL the fingerprint differs from the one of dlib/privacy (%s)\n", reference);
+        return 1;
+    }
     std::printf("all checks passed\n");
     return 0;
 }

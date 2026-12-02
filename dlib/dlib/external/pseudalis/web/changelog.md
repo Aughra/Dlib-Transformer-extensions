@@ -2,6 +2,17 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.8 — 2 décembre 2026
+
+### Plateforme
+
+- **Les tests de comparaison se passent de dlib** (fusion, phase 3, étape 3.2). `test_outils_moteur`, `test_modeles_moteur`, `test_crypto` et `test_unicode` ne comparent plus chaque résultat à celui de dlib (et de Mbed TLS pour le base64) : chacun garde l'empreinte SHA-256 des résultats de dlib sur les mêmes entrées (`tests/empreinte.h`), relevée une fois par le même test compilé contre dlib. Une seule différence d'un octet change l'empreinte. Empreintes relevées et retrouvées par le code de Pseudalis : 64 400 résultats pour les petits outils du moteur, 12 000 textes (graines 20261202, 1 et 2) pour les deux modèles appris, 12 000 résultats pour le chiffrement du service, 9 954 810 pour les outils de texte.
+- `test_modeles_moteur` ne lit plus le corpus du juge : ses textes sont tous composés par lui. Il tourne en 47 s au lieu de 112 s pour la version dlib.
+- `test_host` ne prend plus à dlib son HMAC ni sa liste des types : il passe par le HMAC du service et la copie du moteur.
+- Le test complet gagne deux étapes, `test_crypto` et `test_unicode`, qui n'y étaient pas : 42 étapes sur 42.
+
+---
+
 ## 4.0.7 — 2 décembre 2026
 
 ### Performances

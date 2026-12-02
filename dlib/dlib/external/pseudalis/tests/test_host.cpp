@@ -4,21 +4,19 @@
 // Tests des clés, du coffre, de la base de données et des réglages du service, dans un dossier
 // temporaire.
 
-#include <dlib/crypto/sha256.h>
-
 #include <array>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
 
-#include <dlib/privacy/pii_types.h>
 #include <sqlite3.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "../common/imposed_columns.h"
 #include "../common/imposed_terms.h"
+#include "../engine/privacy/pii_types.h"
 #include "../common/platform.h"
 #include "../host/keys.h"
 #include "../host/settings.h"
@@ -101,11 +99,8 @@ int main()
     {
         const std::string old_id(32, 'a'), iv(16, '\3');
         std::string sealed = "PSDV1" + iv + aes256_ctr(keys.vault_encryption, iv, "an earlier original");
-        dlib::hmac_sha256 mac(keys.vault_authentication);
-        mac.update(old_id);
-        mac.update(sealed.data(), sealed.size());
-        const std::array<unsigned char, 32> tag = mac.finalize();
-        sealed.append(reinterpret_cast<const char*>(tag.data()), tag.size());
+        // Le HMAC de l'identifiant puis du blob scellé, comme l'écrivait cette version.
+        sealed += hmac_sha256(keys.vault_authentication, old_id + sealed);
         const std::string old_path = join_path(join_path(join_path(dir, "vault"), "aa"), old_id + ".bin");
         CHECK(make_dirs(join_path(join_path(dir, "vault"), "aa")) && write_file_atomic(old_path, sealed));
         CHECK(v.get(old_id, back) && back == "an earlier original");
@@ -272,7 +267,7 @@ int main()
                                                         std::string(max_imposed_column_length, 'a') + "\"}]"),
                                     columns, message, code, index));
         for (const std::string& t : imposed_column_types())
-            CHECK(t == "IP" || dlib::pii_type_from_keyword(t) != dlib::pii_type::none);
+            CHECK(t == "IP" || psd::pii_type_from_keyword(t) != psd::pii_type::none);
         // Les deux formes d'adresse IP font un seul type, IP ; les mots-clés des formes ne sont pas des types de colonne.
         CHECK(parse_imposed_columns(json::parse_or_null("[{\"column\": \"ip_address\", \"type\": \"IP\"}]"),
                                     columns, message, code, index) &&

@@ -2,12 +2,13 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 
 /*
-    Les petits outils du moteur (phase 2 de la fusion, étape 2.1) comparés à ceux de dlib, sur des entrées tirées au
-    hasard : SHA-256, HMAC, HKDF, PBKDF2 et AES (CommonCrypto), FF1 et le chiffrement des adresses IP (sur cet AES),
-    CRC-32 (zlib de macOS), décodage base64 (réécrit).  Chaque résultat doit être identique, octet pour octet ;
-    le juge (tools/juge_moteur) vérifie ensuite le moteur entier.
+    Les petits outils du moteur (phase 2 de la fusion, étape 2.1), sur des entrées tirées au hasard : SHA-256, HMAC,
+    HKDF, PBKDF2 et AES (CommonCrypto), FF1 et le chiffrement des adresses IP (sur cet AES), CRC-32 (zlib de macOS),
+    décodage base64 (réécrit).  Jusqu'à Pseudalis 4.0.7, chaque résultat était comparé à celui de dlib ; depuis la
+    phase 3 (étape 3.2), le test garde l'empreinte des résultats de dlib sur les mêmes entrées (tests/empreinte.h),
+    relevée par ce test compilé contre dlib : identique octet pour octet, ou l'empreinte change.
 
-        test_outils_moteur [graine]
+        test_outils_moteur [graine]   une autre graine donne l'empreinte de ses entrées, sans la comparer
 */
 
 #include <algorithm>
@@ -18,25 +19,31 @@
 #include <string>
 #include <vector>
 
-#define NO_MAKEFILE   // la classe base64 de dlib, avec son .cpp
-#include <dlib/base64.h>
-#include <dlib/crc32.h>
-#include <dlib/crypto.h>
-
 #include "../engine/base/base64.h"
 #include "../engine/base/crc32.h"
 #include "../engine/crypto.h"
+#include "empreinte.h"
 
 namespace
 {
     std::mt19937_64 rng;
-    long comparisons = 0, failures = 0;
+    pseudalis_tests::empreinte results;
+    long failures = 0;
 
+    // Un contrôle propre au moteur (aller et retour), sans référence.
     void check(bool same, const char* what, long i)
     {
-        ++comparisons;
-        if (!same && failures++ < 20) std::fprintf(stderr, "DIFF %s (cas %ld)\n", what, i);
+        if (!same && failures++ < 20) std::fprintf(stderr, "ECHEC %s (cas %ld)\n", what, i);
     }
+
+    template <typename A>
+    void keep(const char* what, const A& a)
+    {
+        results.add(what, a.data(), a.size() * sizeof(a[0]));
+    }
+
+    // L'empreinte des résultats de dlib pour la graine 20261202 (Pseudalis 4.0.7, dlib du dépôt).
+    const char* const reference = "c204ea32012fb5fc015f70ae39bcad2179a026ebd9ef1183d28d08e8bc8a1fc2";
 
     std::string bytes(std::size_t n)
     {
@@ -47,12 +54,6 @@ namespace
 
     std::size_t below(std::size_t n) { return static_cast<std::size_t>(rng() % n); }
 
-    template <typename A, typename B>
-    bool same_array(const A& a, const B& b)
-    {
-        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin());
-    }
-
     // Le résultat d'un appel, ou le texte de son erreur.
     template <typename F>
     std::string outcome(F f)
@@ -61,69 +62,70 @@ namespace
         catch (std::exception& e) { return std::string("erreur:") + e.what(); }
     }
 
-    std::string dlib_base64_decode(const std::string& text)
+    // Le base64 qu'écrit dlib (alphabet standard, '=' de bourrage, une fin de ligne LF toutes les 19 fois 4 caractères).
+    std::string base64_encode_like_dlib(const std::string& data)
     {
-        dlib::base64 coder;
-        std::istringstream in(text);
-        std::ostringstream out;
-        coder.decode(in, out);
-        return out.str();
-    }
-
-    std::string dlib_base64_encode(const std::string& data)
-    {
-        dlib::base64 coder;
-        std::istringstream in(data);
-        std::ostringstream out;
-        coder.encode(in, out);
-        return out.str();
+        static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        std::string out;
+        int groups = 0;
+        for (std::size_t i = 0; i < data.size(); i += 3)
+        {
+            if (groups == 19)
+            {
+                out += '\n';
+                groups = 0;
+            }
+            ++groups;
+            const unsigned char a = static_cast<unsigned char>(data[i]);
+            const unsigned char b = i + 1 < data.size() ? static_cast<unsigned char>(data[i + 1]) : 0;
+            const unsigned char c = i + 2 < data.size() ? static_cast<unsigned char>(data[i + 2]) : 0;
+            out += t[a >> 2];
+            out += t[((a & 3) << 4) | (b >> 4)];
+            out += i + 1 < data.size() ? t[((b & 15) << 2) | (c >> 6)] : '=';
+            out += i + 2 < data.size() ? t[c & 63] : '=';
+        }
+        return out;
     }
 }
 
 int main(int argc, char** argv)
 {
-    rng.seed(argc > 1 ? std::stoull(argv[1]) : 20261202);
+    const bool default_seed = argc < 2;
+    rng.seed(default_seed ? 20261202 : std::stoull(argv[1]));
 
     // SHA-256 : d'un coup, puis par morceaux, puis un gros texte.
     for (long i = 0; i < 3000; ++i)
     {
         const std::string m = bytes(below(i < 2900 ? 300 : 200000));
-        check(same_array(psd::sha256_digest(m), dlib::sha256_digest(m)), "sha256", i);
+        keep("sha256", psd::sha256_digest(m));
         psd::sha256 a;
-        dlib::sha256 b;
         for (std::size_t p = 0; p < m.size();)
         {
             const std::size_t n = std::min(m.size() - p, below(130));
             a.update(m.data() + p, n);
-            b.update(m.data() + p, n);
             p += n;
         }
-        check(same_array(a.finalize(), b.finalize()), "sha256 par morceaux", i);
+        keep("sha256 par morceaux", a.finalize());
         // Après finalize(), l'objet repart de zéro.
         a.update(m);
-        b.update(m);
-        check(same_array(a.finalize(), b.finalize()), "sha256 après finalize", i);
+        keep("sha256 après finalize", a.finalize());
     }
 
     // HMAC : clés de 0 à 150 octets (au-delà de 64, la clé est d'abord hachée), plusieurs MAC par objet.
     for (long i = 0; i < 3000; ++i)
     {
         const std::string k = bytes(below(151)), m = bytes(below(400));
-        check(same_array(psd::hmac_sha256_digest(k, m), dlib::hmac_sha256_digest(k, m)), "hmac", i);
+        keep("hmac", psd::hmac_sha256_digest(k, m));
         psd::hmac_sha256 a(k);
-        dlib::hmac_sha256 b(k);
         for (int round = 0; round < 3; ++round)
         {
             const std::string part = bytes(below(100));
             a.update(part);
-            b.update(part);
-            check(same_array(a.finalize(), b.finalize()), "hmac répété", i);
+            keep("hmac répété", a.finalize());
         }
         psd::hmac_sha256 c = a;
-        dlib::hmac_sha256 d = b;
         c.update(m);
-        d.update(m);
-        check(same_array(c.finalize(), d.finalize()), "hmac copié", i);
+        keep("hmac copié", c.finalize());
     }
 
     // HKDF, sel vide compris, longueurs jusqu'au refus.
@@ -132,8 +134,7 @@ int main(int argc, char** argv)
         const std::string ikm = bytes(below(80)), salt = i % 5 == 0 ? std::string() : bytes(below(60)),
             info = bytes(below(60));
         const std::size_t length = i == 0 ? 255 * 32 + 1 : 1 + below(300);
-        check(outcome([&] { return psd::hkdf_sha256(ikm, salt, info, length); }) ==
-            outcome([&] { return dlib::hkdf_sha256(ikm, salt, info, length); }), "hkdf", i);
+        results.add("hkdf", outcome([&] { return psd::hkdf_sha256(ikm, salt, info, length); }));
     }
 
     // PBKDF2, refus compris (zéro tour, longueur nulle).
@@ -142,8 +143,7 @@ int main(int argc, char** argv)
         const std::string password = bytes(below(100)), salt = bytes(below(40));
         const unsigned long iterations = i == 0 ? 0 : i == 1 ? 2000 : 1 + below(40);
         const std::size_t length = i == 2 ? 0 : 1 + below(100);
-        check(outcome([&] { return psd::pbkdf2_hmac_sha256(password, salt, iterations, length); }) ==
-            outcome([&] { return dlib::pbkdf2_hmac_sha256(password, salt, iterations, length); }), "pbkdf2", i);
+        results.add("pbkdf2", outcome([&] { return psd::pbkdf2_hmac_sha256(password, salt, iterations, length); }));
     }
 
     // AES, clés de 16, 24 et 32 octets ; un bloc chiffré sur lui-même.
@@ -151,14 +151,11 @@ int main(int argc, char** argv)
     {
         const std::string key = bytes(i % 3 == 0 ? 16 : i % 3 == 1 ? 24 : 32), block = bytes(16);
         const psd::aes_block_cipher a(key.data(), key.size());
-        const dlib::aes_block_cipher b(key.data(), key.size());
-        unsigned char x[16], y[16];
+        unsigned char x[16];
         a.encrypt_block(reinterpret_cast<const unsigned char*>(block.data()), x);
-        b.encrypt_block(reinterpret_cast<const unsigned char*>(block.data()), y);
-        check(std::equal(x, x + 16, y), "aes", i);
+        results.add("aes", x, 16);
         a.encrypt_block(x, x);
-        b.encrypt_block(y, y);
-        check(std::equal(x, x + 16, y), "aes sur place", i);
+        results.add("aes sur place", x, 16);
     }
 
     // FF1 : les bases du pseudonymiseur (10, 16, 26, 36, 62) et d'autres, longueurs du minimum à 40.
@@ -168,15 +165,14 @@ int main(int argc, char** argv)
         const std::uint32_t radix = radices[below(sizeof(radices) / sizeof(radices[0]))];
         const std::string key = bytes(i % 2 ? 32 : 16), tweak = bytes(below(20));
         const psd::ff1_cipher a(key.data(), key.size(), radix);
-        const dlib::ff1_cipher b(key.data(), key.size(), radix);
-        check(a.min_length() == b.min_length(), "ff1 longueur minimale", i);
+        results.number("ff1 longueur minimale", static_cast<std::uint64_t>(a.min_length()));
         const std::size_t n = a.min_length() + below(40);
         std::vector<std::uint32_t> x(n);
         for (auto& v : x) v = static_cast<std::uint32_t>(rng() % radix);
-        const auto ya = a.encrypt(x, tweak), yb = b.encrypt(x, tweak);
-        check(ya == yb, "ff1 chiffrement", i);
-        check(a.decrypt(ya, tweak) == x && b.decrypt(yb, tweak) == x, "ff1 aller et retour", i);
-        check(a.decrypt(x, tweak) == b.decrypt(x, tweak), "ff1 déchiffrement", i);
+        const auto ya = a.encrypt(x, tweak);
+        keep("ff1 chiffrement", ya);
+        check(a.decrypt(ya, tweak) == x, "ff1 aller et retour", i);
+        keep("ff1 déchiffrement", a.decrypt(x, tweak));
     }
 
     // Chiffrement des adresses IP qui garde les préfixes.
@@ -184,34 +180,29 @@ int main(int argc, char** argv)
     {
         const std::string key = bytes(32);
         const psd::prefix_preserving_ip_cipher a(key.data(), key.size());
-        const dlib::prefix_preserving_ip_cipher b(key.data(), key.size());
         const std::uint32_t v4 = static_cast<std::uint32_t>(rng());
-        check(a.encrypt_ipv4(v4) == b.encrypt_ipv4(v4) && a.decrypt_ipv4(v4) == b.decrypt_ipv4(v4), "ip v4", i);
+        results.number("ip v4", a.encrypt_ipv4(v4));
+        results.number("ip v4 retour", a.decrypt_ipv4(v4));
         std::array<unsigned char, 16> v6;
         for (auto& c : v6) c = static_cast<unsigned char>(rng());
-        check(a.encrypt_ipv6(v6) == b.encrypt_ipv6(v6) && a.decrypt_ipv6(v6) == b.decrypt_ipv6(v6), "ip v6", i);
+        keep("ip v6", a.encrypt_ipv6(v6));
+        keep("ip v6 retour", a.decrypt_ipv6(v6));
     }
 
     // CRC-32 : texte entier, octet par octet, vecteur.
     for (long i = 0; i < 3000; ++i)
     {
         const std::string m = bytes(below(i < 2990 ? 500 : 300000));
-        check(psd::crc32(m).get_checksum() == dlib::crc32(m).get_checksum(), "crc32", i);
+        results.number("crc32", psd::crc32(m).get_checksum());
         psd::crc32 a;
-        dlib::crc32 b;
-        for (const char c : m.substr(0, 64))
-        {
-            a.add(static_cast<unsigned char>(c));
-            b.add(static_cast<unsigned char>(c));
-        }
+        for (const char c : m.substr(0, 64)) a.add(static_cast<unsigned char>(c));
         a.add(m);
-        b.add(m);
-        check(a.get_checksum() == b.get_checksum(), "crc32 par morceaux", i);
+        results.number("crc32 par morceaux", a.get_checksum());
         const std::vector<char> v(m.begin(), m.end());
-        check(psd::crc32(v).get_checksum() == dlib::crc32(v).get_checksum(), "crc32 vecteur", i);
+        results.number("crc32 vecteur", psd::crc32(v).get_checksum());
     }
 
-    // Base64 : ce qu'écrit dlib (lignes coupées), puis du désordre (caractères hors de l'alphabet, '=' partout,
+    // Base64 : ce qu'écrirait dlib (lignes coupées), puis du désordre (caractères hors de l'alphabet, '=' partout,
     // groupes incomplets).  L'octet 0xFF est laissé de côté : dlib le lit hors de sa table.
     const std::string noise = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=== \r\n\t-_.!\x80\xfe";
     for (long i = 0; i < 6000; ++i)
@@ -219,22 +210,26 @@ int main(int argc, char** argv)
         std::string text;
         if (i % 2 == 0)
         {
-            text = dlib_base64_encode(bytes(below(i < 5990 ? 400 : 500000)));
+            text = base64_encode_like_dlib(bytes(below(i < 5990 ? 400 : 500000)));
         }
         else
         {
             text.resize(below(60));
             for (char& c : text) c = noise[below(noise.size())];
         }
-        check(outcome([&] { return psd::base64_decode(text); }) == outcome([&] { return dlib_base64_decode(text); }),
-            "base64", i);
+        results.add("base64", outcome([&] { return psd::base64_decode(text); }));
     }
 
-    if (failures)
+    const long kept = results.count();
+    const std::string found = results.hex();
+    std::printf("test_outils_moteur: %ld résultats, empreinte %s\n", kept, found.c_str());
+    if (failures) return 1;
+    if (!default_seed) return 0;
+    if (found != reference)
     {
-        std::printf("test_outils_moteur: %ld comparaisons, %ld différences\n", comparisons, failures);
+        std::printf("test_outils_moteur: empreinte différente de celle de dlib (%s)\n", reference);
         return 1;
     }
-    std::printf("test_outils_moteur: %ld comparaisons, 0 différence\n", comparisons);
+    std::printf("test_outils_moteur: identique à dlib, 0 différence\n");
     return 0;
 }

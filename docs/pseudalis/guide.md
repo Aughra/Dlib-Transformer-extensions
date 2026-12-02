@@ -1,6 +1,6 @@
 # Pseudalis sur Mac — guide
 
-Pseudalis protège les données personnelles des documents : chaque nom, adresse, numéro, identifiant ou date est remplacé par un pseudonyme, le même dans tout le document et un autre ailleurs, sans retour possible ; seul l'original conservé rend un fichier (3.0.0). Ce guide décrit la version du fork pour macOS à puce Apple (Pseudalis **4.0.7**) : la construire, la lancer, s'en servir, la tester. Il suit le code ; les choix et l'historique sont dans les [notes de version](../../dlib/dlib/external/pseudalis/web/changelog.md), le [tableau des différences avec Windows](differences-mac-windows.md) et le [blog de Pseudalis](../../blog/pseudalis/README.md).
+Pseudalis protège les données personnelles des documents : chaque nom, adresse, numéro, identifiant ou date est remplacé par un pseudonyme, le même dans tout le document et un autre ailleurs, sans retour possible ; seul l'original conservé rend un fichier (3.0.0). Ce guide décrit la version du fork pour macOS à puce Apple (Pseudalis **4.0.8**) : la construire, la lancer, s'en servir, la tester. Il suit le code ; les choix et l'historique sont dans les [notes de version](../../dlib/dlib/external/pseudalis/web/changelog.md), le [tableau des différences avec Windows](differences-mac-windows.md) et le [blog de Pseudalis](../../blog/pseudalis/README.md).
 
 Pseudalis vit dans le même dépôt que Gulliver. Son moteur vient de [`dlib/privacy`](../../dlib/dlib/privacy.h) et des modèles de reconnaissance de l'exemple `slm_document_anonymizer_ex`, compilés dans le moteur ; depuis la 4.0.7 (phase 2 de la fusion), il porte sa propre copie de ce code (`engine/base`, `crypto`, `zip`, `documents`, `privacy`, espace de noms `psd`) et ne compile plus une ligne de dlib : chiffrement par CommonCrypto, CRC-32 par la zlib de macOS, marqueur de séquences et modèle des passages calculés par lui, avec des résultats identiques au bit près à ceux de dlib.
 
@@ -12,7 +12,7 @@ cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja \
 cmake --build build/macos-pseudalis
 ```
 
-Depuis la 4.0.0, Pseudalis n'a plus de service à lui : il vit dans celui de Gulliver. Sa construction donne son moteur, `build/macos-pseudalis/bin/lib/libpseudalis-engine.dylib` (bibliothèque sans dlib depuis la 4.0.7, qui n'expose que les 12 fonctions `psd_*`), et les tests `test_engine`, `test_host`, `test_crypto`, `test_unicode`, `test_outils_moteur` et `test_modeles_moteur` (comparaisons avec les fonctions de dlib que Pseudalis remplace : chiffrement et base64 du service, outils de texte, petits outils du moteur, les deux modèles appris). Elle ne doit produire aucun avertissement. Construire ensuite Gulliver (`cmake --build build/macos-gulliver`) : il compile le code du service de Pseudalis, copie son moteur dans `build/macos-gulliver/bin/lib/` et sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/pseudalis/`.
+Depuis la 4.0.0, Pseudalis n'a plus de service à lui : il vit dans celui de Gulliver. Sa construction donne son moteur, `build/macos-pseudalis/bin/lib/libpseudalis-engine.dylib` (bibliothèque sans dlib depuis la 4.0.7, qui n'expose que les 12 fonctions `psd_*`), et les tests `test_engine`, `test_host`, `test_crypto`, `test_unicode`, `test_outils_moteur` et `test_modeles_moteur` (empreintes des résultats des fonctions de dlib que Pseudalis remplace, sur les mêmes entrées, depuis la 4.0.8 : chiffrement et base64 du service, outils de texte, petits outils du moteur, les deux modèles appris). Elle ne doit produire aucun avertissement. Construire ensuite Gulliver (`cmake --build build/macos-gulliver`) : il compile le code du service de Pseudalis, copie son moteur dans `build/macos-gulliver/bin/lib/` et sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/pseudalis/`.
 
 La version se change par `build/macos-pseudalis/tools/bump_version patch|minor|major` (en C++ depuis 3.4.0) (`common/version.h`, `project()` du `CMakeLists.txt`, `web/openapi.json`) ; chaque version a sa section dans les notes de version.
 
@@ -105,14 +105,14 @@ build/macos-pseudalis/bin/test_host <dossier>    # le service et ses fichiers
 build/macos-pseudalis/bin/test_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
 build/macos-pseudalis/bin/test_unicode          # outils de texte, comparés à dlib/privacy
 build/macos-pseudalis/bin/test_outils_moteur    # SHA-256, HMAC, PBKDF2, AES, FF1, CRC-32, base64 du moteur, comparés à dlib
-build/macos-pseudalis/bin/test_modeles_moteur build/pseudalis-juge/corpus [graine] [--detail]   # les deux modèles, comparés à dlib
+build/macos-pseudalis/bin/test_modeles_moteur [graine]   # les deux modèles : empreinte de dlib (une autre graine : empreinte seule)
 bash dlib/dlib/external/pseudalis/tools/juge_corpus.sh && cmake --build build/macos-pseudalis --target pseudalis-engine-juge juge_moteur
 build/macos-pseudalis/tools/juge_moteur build/pseudalis-juge/reference/libpseudalis-engine.dylib \
   build/macos-pseudalis/bin/lib/juge/libpseudalis-engine.dylib build/pseudalis-juge/corpus   # phase 2 : 0 différence attendue
-PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 40 étapes, par Gulliver
+PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 42 étapes, par Gulliver
 ```
 
-`test_macos.sh` construit Pseudalis puis Gulliver (`PSEUDALIS_TEST_GULLIVER` désigne une autre construction de Gulliver), et lance un service d'essai isolé de Gulliver avec un dossier de Pseudalis à lui, au port 18444 par défaut (`PSEUDALIS_TEST_PORT` en donne un autre). Résultat attendu : **40 étapes sur 40**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-pseudalis/tools/essai` (C++ depuis 3.4.0, sans Python).
+`test_macos.sh` construit Pseudalis puis Gulliver (`PSEUDALIS_TEST_GULLIVER` désigne une autre construction de Gulliver), et lance un service d'essai isolé de Gulliver avec un dossier de Pseudalis à lui, au port 18444 par défaut (`PSEUDALIS_TEST_PORT` en donne un autre). Résultat attendu : **42 étapes sur 42**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-pseudalis/tools/essai` (C++ depuis 3.4.0, sans Python).
 
 ## Sécurité
 
