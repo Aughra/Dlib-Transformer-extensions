@@ -35,7 +35,7 @@ Le moteur prend à dlib environ 31 000 lignes : `dlib/privacy` (détecteur, lexi
 | 2.3 (Pseudalis 4.0.4) | Documents : XML, paquets Office, texte et réécriture des PDF, images, types de fichiers ; `pi` dans `base/numeric_constants.h` (valeur de dlib) | Compilé sans le dossier de dlib ; juge : 0 différence |
 | 2.4 (Pseudalis 4.0.4) | Règles de détection, lexiques, dates, pseudonymiseur, anonymiseurs Office et PDF ; `DLIB_CASSERT` devient `PSD_CHECK` (lève une `psd::error`), `DLIB_ASSERT` (déjà coupée dans le moteur) `PSD_ASSERT` | Compilé sans le dossier de dlib (`document_anonymizer.h` compris) ; juge : 0 différence |
 | 2.5 (Pseudalis 4.0.5) | Le marqueur de séquences : lecture du format de dlib (`base/serialisation.h`) et Viterbi d'ordre 1 à lui ; l'entraînement (SVM structurel) sort du moteur | `test_modeles_moteur` : 36 008 passages, 0 texte qui diffère (une erreur volontaire en fait différer 415) ; juge : 0 différence |
-| 2.6 | Le modèle des passages (transformer) : son calcul hors de `dlib/dnn`, avec les noyaux de Gulliver ou en C++ simple | Juge (mêmes passages trouvés) |
+| 2.6 (Pseudalis 4.0.6) | Le modèle des passages (transformer) : lu au format de dlib et calculé en C++ simple (`engine/privacy/pii_span_network.h`), opération par opération comme le code processeur de dlib (FMA du produit, pas de FMA dans la norme RMS, RoPE en partie fusionnée, scores vectorisés sous 29 octets) ; sans état ni verrou | `test_modeles_moteur` : 3 graines, 0 texte qui diffère (logits et confiance au bit près) ; juge : 0 différence |
 | 2.7 | Le moteur construit sans `dlib/all/source.cpp` | Juge, test complet de Pseudalis par Gulliver |
 
 ## Décisions

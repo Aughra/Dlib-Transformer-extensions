@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.6 : le modèle des passages sans dlib/dnn (phase 2, étape 2.6)
+
+- **Quoi** : `engine/privacy/pii_span_network.h` lit le réseau de `pii_span_model<64,2,2>` au format de dlib (perte, linéaires, normes RMS, attention GQA avec RoPE, SwiGLU, étiquettes et sauts) et le calcule en C++ simple ; `pii_span_model.h` s'en sert (sans `dnn`, sans verrou ni copies), l'entraînement en est retiré ; `pii_recognizers.h` lit l'en-tête par `serialisation`. Option `--detail` de `test_modeles_moteur`.
+- **Fichiers** : `pseudalis/engine/privacy/{pii_span_network,pii_span_model,pii_recognizers}.h`, `tests/test_modeles_moteur.cpp`, `common/version.h`, `web/openapi.json`, `web/changelog.md`, `docs/pseudalis/fusion-plan.md`.
+- **Pourquoi** : phase 2 de la fusion ; la confiance des passages sort dans le résultat de la détection, d'où l'exigence du bit près.
+- **Étapes** : diagnostic couche par couche contre dlib (programmes de brouillon) : produit de matrices = chaîne de FMA (vérifié contre `tt::gemm`, 10 formes) ; `cpu::rms_normalize` sans FMA ; RoPE `fma(x0, c, -(x1*s))`, `fma(x0, s, x1*c)` ; tables RoPE par sin et cos ensemble (`__sincosf_stret`) ; scores Q·Kᵀ pour n·hd ≤ 900 : produit scalaire vectorisé par clang (premier produit, `(hd-1) & ~3` termes arrondis puis ajoutés, reste en FMA), vérifié pour n de 1 à 40 et hd de 8, 16, 32. Puis `test_modeles_moteur` 3 graines, 0 différence ; juge 0 différence ; `test_engine` vert.
+
 ## 2026-12-02 — Pseudalis 4.0.5 : le marqueur de séquences sans le SVM de dlib (phase 2, étape 2.5)
 
 - **Quoi** : `pii_sequence_tagger` du moteur lit ses poids par `base/serialisation.h` (format de dlib) et calcule le Viterbi d'ordre 1 lui-même (ordre des sommes et égalités de `find_max_factor_graph_viterbi`) ; `train()` et l'écriture retirés du moteur. Nouveau test `test_modeles_moteur` (les deux modèles, dlib contre moteur), étape « engine models » du test complet (40 étapes).

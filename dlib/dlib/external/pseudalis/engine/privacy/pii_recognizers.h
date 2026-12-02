@@ -63,12 +63,12 @@ namespace psd
             long d = 0, l = 0, h = 0;
             try
             {
-                deserialize(name, in);
+                serialisation::deserialize(name, in);
                 if (name == "pii_span_model")
                 {
-                    deserialize(d, in);
-                    deserialize(l, in);
-                    deserialize(h, in);
+                    serialisation::deserialize(d, in);
+                    serialisation::deserialize(l, in);
+                    serialisation::deserialize(h, in);
                 }
             }
             catch (serialization_error&) {}

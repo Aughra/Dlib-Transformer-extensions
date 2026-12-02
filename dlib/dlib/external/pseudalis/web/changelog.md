@@ -2,6 +2,17 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.6 — 2 décembre 2026
+
+### Plateforme
+
+- **Le modèle des passages ne passe plus par le réseau de neurones de dlib** (phase 2, étape 2.6). Le petit transformer qui repère les passages (dimension 64, 2 couches, 2 têtes) est lu tel que dlib l'a écrit et calculé par le moteur lui-même (`engine/privacy/pii_span_network.h`), en C++ simple, avec les mêmes opérations dans le même ordre que le code processeur de dlib. Les logits et la confiance de chaque passage sont identiques au bit près. Pour y arriver, chaque couche a été comparée à celle de dlib : le produit de matrices de dlib fusionne ses multiplications-additions, sa norme RMS non, sa rotation RoPE en partie, et le produit des scores de l'attention change de forme selon la taille (vectorisé par le compilateur pour les fenêtres de moins de 29 octets) ; le moteur reproduit chacun de ces cas.
+- Le calcul ne garde rien d'un appel à l'autre : plusieurs fils appellent le modèle en même temps, sans verrou ni copies du réseau.
+- L'entraînement du modèle sort du moteur : il reste à dlib et à l'atelier.
+- Vérifié : `test_modeles_moteur`, trois graines, 12 042 textes, 117 606 passages du modèle et 108 230 du marqueur, 0 texte qui diffère ; juge : 0 différence (182 demandes) ; `test_engine` vert.
+
+---
+
 ## 4.0.5 — 2 décembre 2026
 
 ### Plateforme

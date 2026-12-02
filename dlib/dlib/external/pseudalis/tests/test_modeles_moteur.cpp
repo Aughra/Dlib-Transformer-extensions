@@ -7,7 +7,9 @@
     trouver les mêmes passages, au même octet, avec la même étiquette et la même confiance (au bit près), sur les
     textes du corpus du juge et sur des milliers de textes composés au hasard de données personnelles inventées.
 
-        test_modeles_moteur [CORPUS] [graine]
+        test_modeles_moteur [CORPUS] [graine] [--detail]
+
+    Avec --detail, les trois premiers textes qui diffèrent sont écrits avec leurs passages des deux côtés.
 */
 
 #include <cstdio>
@@ -23,6 +25,7 @@
 #include <dlib/privacy/pii_recognizers.h>
 
 #include "../engine/base/base64.h"
+#include "../engine/zip/deflate.h"
 #include "../engine/privacy/pii_recognizers.h"
 
 #include PSEUDALIS_MODELS_HEADER
@@ -72,6 +75,15 @@ int main(int argc, char** argv)
 {
     const std::string corpus = argc > 1 ? argv[1] : "build/pseudalis-juge/corpus";
     std::mt19937_64 rng(argc > 2 ? std::stoull(argv[2]) : 20261202);
+    const bool detail = argc > 3 && std::string(argv[3]) == "--detail";
+    const auto show = [&](const char* who, const std::string& text, const auto& a, const auto& b) {
+        std::fprintf(stderr, "--- %s : %s\n", who, text.substr(0, 300).c_str());
+        for (std::size_t k = 0; k < std::max(a.size(), b.size()); ++k)
+        {
+            if (k < a.size()) std::fprintf(stderr, "  dlib [%zu,%zu) %s %.17g\n", a[k].begin, a[k].end, a[k].label.c_str(), a[k].confidence);
+            if (k < b.size()) std::fprintf(stderr, "  psd  [%zu,%zu) %s %.17g\n", b[k].begin, b[k].end, b[k].label.c_str(), b[k].confidence);
+        }
+    };
 
     // Les mêmes modèles, lus par dlib et par le moteur.
     dlib::pii_sequence_tagger dlib_tagger;
@@ -125,12 +137,18 @@ int main(int argc, char** argv)
         const auto tb = psd_tagger.find(texts[i]);
         spans_tagger += static_cast<long>(ta.size());
         if (!same_spans(ta, tb) && differ_tagger++ < 10)
+        {
             std::fprintf(stderr, "DIFF marqueur, texte %zu (%zu contre %zu passages)\n", i, ta.size(), tb.size());
+            if (detail && differ_tagger <= 3) show("marqueur", texts[i], ta, tb);
+        }
         const auto pa = dlib_span.find(texts[i]);
         const auto pb = psd_span.find(texts[i]);
         spans_span += static_cast<long>(pa.size());
         if (!same_spans(pa, pb) && differ_span++ < 10)
+        {
             std::fprintf(stderr, "DIFF passages, texte %zu (%zu contre %zu passages)\n", i, pa.size(), pb.size());
+            if (detail && differ_span <= 3) show("passages", texts[i], pa, pb);
+        }
     }
     std::printf("test_modeles_moteur: %zu textes (%zu du corpus) ; marqueur : %ld passages, %ld textes qui diffèrent ; "
                 "modèle des passages (%s) : %ld passages, %ld textes qui diffèrent\n",

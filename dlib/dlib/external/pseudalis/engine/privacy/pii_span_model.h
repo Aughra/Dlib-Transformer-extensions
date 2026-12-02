@@ -2,23 +2,24 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 // Repris de dlib (dlib/privacy/pii_span_model.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
 // moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
+// Étape 2.6 : le moteur ne fait que lire et appliquer le modèle.  Le réseau est calculé par pii_span_network.h, sans
+// dlib/dnn, avec les mêmes logits au bit près ; l'entraînement reste à dlib et à l'atelier.
 #ifndef PSD_PII_SPAN_MODEL_H_
 #define PSD_PII_SPAN_MODEL_H_
 
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <random>
 #include <string>
 #include <vector>
-#include "../base/dlib_restant.h"
-#include "../base/dlib_restant.h"
+#include "../base/error.h"
+#include "../base/serialisation.h"
+#include "pii_span_network.h"
 #include "pii_types.h"
 #include "pii_dataset.h"
 #include "unicode_text.h"
@@ -28,121 +29,8 @@ namespace psd
 
 // ----------------------------------------------------------------------------------------
 
-    enum class pii_span_optimizer
-    {
-        adamw,
-        adam_atan2
-    };
-
-    struct pii_span_model_training_options
-    {
-        unsigned long steps = 20000;
-        unsigned long batch_size = 32;
-        std::vector<long> window_lengths = { 32, 64, 128, 256 };
-        std::vector<double> window_weights = { 1, 2, 3, 4 };
-        double learning_rate = 1e-3;
-        double min_learning_rate = 1e-5;
-        unsigned long warmup_steps = 500;
-        double weight_decay = 0.01;
-        pii_span_optimizer optimizer = pii_span_optimizer::adamw;
-        bool continue_training = false;
-        unsigned long report_every = 200;
-        unsigned long evaluate_every = 2000;
-        unsigned long evaluate_examples = 500;
-        unsigned long seed = 1;
-        std::vector<int> gpus = { 0 };
-    };
-
-// ----------------------------------------------------------------------------------------
-
     namespace privacy_impl
     {
-        /* The bytes of a training example and their BIO classes, one byte each, so that a
-           corpus stays in memory at about twice the size of its text. */
-        struct byte_example
-        {
-            std::vector<unsigned char> bytes;
-            std::vector<unsigned char> classes;
-        };
-
-        inline byte_example to_byte_example(const pii_example& ex)
-        {
-            byte_example b;
-            std::vector<std::pair<std::size_t, std::size_t>> units;
-            units.reserve(ex.text.size());
-            b.bytes.reserve(ex.text.size());
-            for (std::size_t i = 0; i < ex.text.size(); ++i)
-            {
-                units.push_back(std::make_pair(i, i + 1));
-                b.bytes.push_back(static_cast<unsigned char>(ex.text[i]));
-            }
-            const std::vector<unsigned long> classes = pii_spans_to_bio(units, ex.spans);
-            b.classes.reserve(classes.size());
-            for (unsigned long c : classes)
-            {
-                PSD_ASSERT(c < 256);
-                b.classes.push_back(static_cast<unsigned char>(c));
-            }
-            return b;
-        }
-
-        /* Cuts windows of exactly the requested length from the training examples laid
-           end to end, in a shuffled order renewed at each pass. A window continues where
-           the previous one stopped, so that windows also start and end inside examples. */
-        class window_sampler
-        {
-        public:
-            window_sampler(const std::vector<byte_example>& data, std::mt19937& rng)
-                : data_(data), rng_(rng)
-            {
-                order_.resize(data_.size());
-                for (std::size_t i = 0; i < order_.size(); ++i) order_[i] = i;
-                std::shuffle(order_.begin(), order_.end(), rng_);
-            }
-
-            void next(long length, matrix<int,0,1>& x, matrix<unsigned long,0,1>& y)
-            {
-                x.set_size(length);
-                y.set_size(length);
-                for (long k = 0; k < length; ++k)
-                {
-                    if (offset_ > data_[order_[current_]].bytes.size())
-                        advance();
-                    const byte_example& ex = data_[order_[current_]];
-                    if (offset_ == ex.bytes.size())
-                    {
-                        // The line feed that separates two examples.
-                        x(k) = '\n';
-                        y(k) = 0;
-                        advance();
-                        continue;
-                    }
-                    x(k) = ex.bytes[offset_];
-                    y(k) = ex.classes[offset_];
-                    ++offset_;
-                }
-                // A window that starts inside a span starts it.
-                if (pii_bio_class_inside(y(0))) y(0) = y(0) - 1;
-            }
-
-        private:
-            void advance()
-            {
-                offset_ = 0;
-                if (++current_ == order_.size())
-                {
-                    current_ = 0;
-                    std::shuffle(order_.begin(), order_.end(), rng_);
-                }
-            }
-
-            const std::vector<byte_example>& data_;
-            std::mt19937& rng_;
-            std::vector<std::size_t> order_;
-            std::size_t current_ = 0;
-            std::size_t offset_ = 0;
-        };
-
         /* The most probable class sequence under the BIO constraint, from per position log
            probabilities stored row by row (n rows of c values). Positions flagged in
            outside can only take the O class: line breaks and tabs, which no span crosses. */
@@ -300,261 +188,23 @@ namespace psd
     public:
         static constexpr long num_classes = 15;
         static constexpr long vocabulary = 260;
-
-        typedef loss_cross_entropy_per_token<linear<num_classes, rms_norm<
-            gqa_transformer_unified::transformer_stack<NUM_LAYERS, EMBEDDING_DIM, NUM_HEADS, NUM_HEADS,
-                embeddings<vocabulary, EMBEDDING_DIM, input<matrix<int, 0, 1>>>,
-                false, 8, 3, linear, EMBEDDING_DIM / NUM_HEADS, false, false>>>> net_type;
+        static constexpr long max_window = 4096;
 
         pii_span_model() = default;
         pii_span_model(const pii_span_model&) = delete;
         pii_span_model& operator=(const pii_span_model&) = delete;
 
-        long window() const
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            return window_;
-        }
+        long window() const { return window_; }
 
-        void set_window(long length)
-        {
-            PSD_CHECK(16 <= length && length <= max_window);
-            std::lock_guard<std::mutex> lock(mutex_);
-            window_ = length;
-        }
+        bool is_trained() const { return trained_; }
 
-        bool is_trained() const
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            return trained_;
-        }
-
-        size_t parameter_count() const
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            return trained_ ? static_cast<size_t>(count_parameters(net_)) : 0;
-        }
-
-        void train(
-            const std::vector<pii_example>& training_set,
-            const std::vector<pii_example>& dev_set,
-            const pii_span_model_training_options& options = pii_span_model_training_options(),
-            std::ostream* log = nullptr
-        )
-        {
-            PSD_CHECK(!training_set.empty());
-            PSD_CHECK(pii_bio_class_count() == static_cast<unsigned long>(num_classes));
-            PSD_CHECK(!options.window_lengths.empty() &&
-                         options.window_lengths.size() == options.window_weights.size());
-            PSD_CHECK(options.batch_size > 0 && options.learning_rate > 0 && options.min_learning_rate >= 0 &&
-                         options.weight_decay >= 0);
-            double weight_sum = 0;
-            for (std::size_t k = 0; k < options.window_lengths.size(); ++k)
-            {
-                PSD_CHECK(16 <= options.window_lengths[k] && options.window_lengths[k] <= max_window,
-                             "pii_span_model::train(): window lengths lie in [16, " << max_window << "]");
-                PSD_CHECK(options.window_weights[k] >= 0);
-                weight_sum += options.window_weights[k];
-            }
-            PSD_CHECK(weight_sum > 0, "pii_span_model::train(): every window weight is 0");
-            std::vector<privacy_impl::byte_example> data;
-            data.reserve(training_set.size());
-            for (const pii_example& ex : training_set)
-                if (!ex.text.empty()) data.push_back(privacy_impl::to_byte_example(ex));
-            PSD_CHECK(!data.empty());
-
-            std::lock_guard<std::mutex> lock(mutex_);
-            spares_.clear();
-            ++generation_;
-            const bool resume = options.continue_training && trained_;
-            trained_ = false;
-            // find() reads long texts through windows of the longest length trained on.
-            window_ = *std::max_element(options.window_lengths.begin(), options.window_lengths.end());
-            if (!resume)
-            {
-                // The layers draw their initial weights from std::rand().
-                std::srand(static_cast<unsigned int>(options.seed));
-                net_ = net_type();
-            }
-            network_context::clear_padding();
-            const float decay = static_cast<float>(options.weight_decay);
-            if (options.optimizer == pii_span_optimizer::adam_atan2)
-            {
-                dnn_trainer<net_type, adam_atan2> trainer(net_, adam_atan2(decay, 0.9f, 0.98f), options.gpus);
-                run_training(trainer, data, dev_set, options, resume, log);
-            }
-            else
-            {
-                dnn_trainer<net_type, adamw> trainer(net_, adamw(decay, 0.9f, 0.98f), options.gpus);
-                run_training(trainer, data, dev_set, options, resume, log);
-            }
-            net_.clean();
-            trained_ = true;
-        }
-
+        // Le calcul ne garde rien d'un appel à l'autre : plusieurs fils appellent find() en même temps sans verrou.
         std::vector<pii_span> find(
-            const std::string& text
+            const std::string& original
         ) const
         {
-            /*
-                The layers of a network keep the results of its last pass, so that one network
-                serves one caller at a time: each caller runs a copy of its own, taken from the
-                copies the earlier callers left, and the texts of several callers go through
-                the network at once.
-            */
-            std::unique_ptr<net_type> net;
-            long window = 0;
-            unsigned long generation = 0;
-            {
-                std::lock_guard<std::mutex> lock(mutex_);
-                PSD_CHECK(trained_, "pii_span_model::find(): the model is not trained");
-                window = window_;
-                generation = generation_;
-                if (!spares_.empty())
-                {
-                    net = std::move(spares_.back());
-                    spares_.pop_back();
-                }
-                else
-                {
-                    net.reset(new net_type(net_));
-                }
-            }
-            std::vector<pii_span> spans = find_with(*net, window, text);
-            std::lock_guard<std::mutex> lock(mutex_);
-            // A copy of a network trained or loaded since is not kept.
-            if (generation == generation_ && spares_.size() < max_spares) spares_.push_back(std::move(net));
-            return spans;
-        }
-
-        static constexpr long max_window = 4096;
-
-        template <long D, long L, long H>
-        friend void serialize(const pii_span_model<D, L, H>& item, std::ostream& out);
-        template <long D, long L, long H>
-        friend void deserialize(pii_span_model<D, L, H>& item, std::istream& in);
-
-    private:
-        template <typename trainer_type>
-        void run_training(
-            trainer_type& trainer,
-            const std::vector<privacy_impl::byte_example>& data,
-            const std::vector<pii_example>& dev_set,
-            const pii_span_model_training_options& options,
-            bool resumed,
-            std::ostream* log
-        )
-        {
-            trainer.set_mini_batch_size(options.batch_size);
-            trainer.set_iterations_without_progress_threshold(std::numeric_limits<unsigned long>::max() / 4);
-            trainer.be_quiet();
-            const unsigned long steps = std::max<unsigned long>(1, options.steps);
-            matrix<double,0,1> schedule(static_cast<long>(steps));
-            for (unsigned long s = 0; s < steps; ++s)
-            {
-                double lr;
-                if (s < options.warmup_steps)
-                {
-                    lr = options.learning_rate * static_cast<double>(s + 1) / static_cast<double>(options.warmup_steps);
-                }
-                else
-                {
-                    const double progress = static_cast<double>(s - options.warmup_steps) /
-                                            std::max<double>(1.0, static_cast<double>(steps - options.warmup_steps));
-                    lr = options.min_learning_rate + 0.5 * (options.learning_rate - options.min_learning_rate) *
-                                                         (1 + std::cos(3.14159265358979323846 * progress));
-                }
-                schedule(static_cast<long>(s)) = std::max(lr, 1e-9);
-            }
-            trainer.set_learning_rate_schedule(schedule);
-
-            std::mt19937 rng(static_cast<std::mt19937::result_type>(options.seed));
-            privacy_impl::window_sampler sampler(data, rng);
-            std::discrete_distribution<std::size_t> pick_length(options.window_weights.begin(),
-                                                                options.window_weights.end());
-            std::vector<matrix<int,0,1>> x(options.batch_size);
-            std::vector<matrix<unsigned long,0,1>> y(options.batch_size);
-
-            /* The evaluations on dev: the loss on windows that cover its first examples
-               once, drawn the same way at every evaluation so that two values compare, and
-               the exact span F1 on those examples. */
-            std::vector<privacy_impl::byte_example> dev_data;
-            for (std::size_t i = 0; i < dev_set.size() && i < options.evaluate_examples; ++i)
-                if (!dev_set[i].text.empty()) dev_data.push_back(privacy_impl::to_byte_example(dev_set[i]));
-            auto evaluate_dev = [&](unsigned long step) {
-                trainer.get_net(force_flush_to_disk::no);
-                double bytes = 0, mean_length = 0, weights = 0;
-                for (const privacy_impl::byte_example& ex : dev_data) bytes += ex.bytes.size() + 1;
-                for (std::size_t k = 0; k < options.window_lengths.size(); ++k)
-                {
-                    mean_length += options.window_weights[k] * options.window_lengths[k];
-                    weights += options.window_weights[k];
-                }
-                mean_length /= weights;
-                const unsigned long batches = std::max<unsigned long>(1, static_cast<unsigned long>(
-                    std::ceil(bytes / (static_cast<double>(options.batch_size) * mean_length))));
-                std::mt19937 dev_rng(static_cast<std::mt19937::result_type>(options.seed + 1));
-                privacy_impl::window_sampler dev_sampler(dev_data, dev_rng);
-                std::discrete_distribution<std::size_t> dev_length(options.window_weights.begin(),
-                                                                   options.window_weights.end());
-                std::vector<matrix<int,0,1>> dx(options.batch_size);
-                std::vector<matrix<unsigned long,0,1>> dy(options.batch_size);
-                running_stats<double> loss;
-                for (unsigned long b = 0; b < batches; ++b)
-                {
-                    const long length = options.window_lengths[dev_length(dev_rng)];
-                    for (std::size_t k = 0; k < dx.size(); ++k)
-                        dev_sampler.next(length, dx[k], dy[k]);
-                    loss.add(net_.compute_loss(dx.begin(), dx.end(), dy.begin()));
-                }
-                std::vector<std::vector<pii_span>> truth, predicted;
-                for (std::size_t i = 0; i < dev_set.size() && i < options.evaluate_examples; ++i)
-                {
-                    truth.push_back(dev_set[i].spans);
-                    predicted.push_back(find_unlocked(dev_set[i].text));
-                }
-                const pii_evaluation ev = evaluate_pii_spans(truth, predicted, span_match::exact, pii_fine_labels());
-                *log << "step " << step << "  dev loss " << loss.mean() << "  precision " << ev.overall.precision()
-                     << "  recall " << ev.overall.recall() << "  f1 " << ev.overall.f1() << std::endl;
-            };
-            const bool evaluations = log && !dev_data.empty() && options.evaluate_every;
-            // The starting point of a complementary training.
-            if (evaluations && resumed) evaluate_dev(0);
-
-            const auto start = std::chrono::steady_clock::now();
-            for (unsigned long s = 0; s < steps; ++s)
-            {
-                const long length = options.window_lengths[pick_length(rng)];
-                for (std::size_t k = 0; k < x.size(); ++k)
-                    sampler.next(length, x[k], y[k]);
-                trainer.train_one_step(x, y);
-                if (log && options.report_every && (s + 1) % options.report_every == 0)
-                {
-                    // The mean loss of the steps since the previous line.
-                    const double seconds =
-                        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-                    *log << "step " << (s + 1) << "/" << steps << "  loss " << trainer.get_average_loss()
-                         << "  lr " << trainer.get_learning_rate() << "  " << static_cast<long>(seconds) << " s"
-                         << std::endl;
-                    trainer.clear_average_loss();
-                }
-                if (evaluations && ((s + 1) % options.evaluate_every == 0 || s + 1 == steps))
-                    evaluate_dev(s + 1);
-            }
-            trainer.get_net();
-        }
-
-        // mutex_ is held: the network itself, while it trains.
-        std::vector<pii_span> find_unlocked(const std::string& original) const
-        {
-            return find_with(net_, window_, original);
-        }
-
-        std::vector<pii_span> find_with(net_type& net, long window, const std::string& original) const
-        {
-            /* What is reported as personal data must not depend on the hardware present, so
-               the network runs here with the arithmetic of the host. */
-            npu::exact_scope single_precision;
+            PSD_CHECK(trained_, "pii_span_model::find(): the model is not trained");
+            const long window = window_;
             std::vector<std::size_t> origin;
             const std::string text = privacy_impl::visible_bytes(original, origin);
             const long n = static_cast<long>(text.size());
@@ -582,38 +232,24 @@ namespace psd
                     if (central > centrality[q]) { centrality[q] = central; owner[q] = static_cast<long>(k); }
                 }
 
-            /* Windows go through the network a few at a time: the attention scores of a
-               batch grow with the square of the window. */
-            const std::size_t chunk = 16;
-            network_context::clear_padding();
-            for (std::size_t first = 0; first < starts.size(); first += chunk)
+            // Chaque fenêtre passe seule dans le réseau : dlib les passait par paquets de 16, mais chaque position
+            // ne dépend que de sa fenêtre, et chaque calcul y garde son ordre (mêmes bits).
+            std::vector<float> out;
+            for (std::size_t k = 0; k < starts.size(); ++k)
             {
-                const std::size_t last = std::min(starts.size(), first + chunk);
-                std::vector<matrix<int,0,1>> batch(last - first);
-                for (std::size_t k = first; k < last; ++k)
+                span_network::forward(network_, reinterpret_cast<const unsigned char*>(text.data()) + starts[k], w, out);
+                for (long q = 0; q < w; ++q)
                 {
-                    batch[k - first].set_size(w);
-                    for (long q = 0; q < w; ++q)
-                        batch[k - first](q) = static_cast<unsigned char>(text[static_cast<std::size_t>(starts[k] + q)]);
+                    const long pos = starts[k] + q;
+                    if (owner[pos] != static_cast<long>(k)) continue;
+                    const float* row = out.data() + q * c;
+                    float m = row[0];
+                    for (long j = 1; j < c; ++j) m = std::max(m, row[j]);
+                    double sum = 0;
+                    for (long j = 0; j < c; ++j) sum += std::exp(static_cast<double>(row[j] - m));
+                    const float lse = m + static_cast<float>(std::log(sum));
+                    for (long j = 0; j < c; ++j) logp[static_cast<std::size_t>(pos * c + j)] = row[j] - lse;
                 }
-                resizable_tensor x;
-                net.to_tensor(batch.begin(), batch.end(), x);
-                net.subnet().forward(x);
-                const tensor& out = net.subnet().get_output();
-                const float* p = out.host();
-                for (std::size_t k = first; k < last; ++k)
-                    for (long q = 0; q < w; ++q)
-                    {
-                        const long pos = starts[k] + q;
-                        if (owner[pos] != static_cast<long>(k)) continue;
-                        const float* row = p + tensor_index(out, static_cast<long>(k - first), 0, q, 0);
-                        float m = row[0];
-                        for (long j = 1; j < c; ++j) m = std::max(m, row[j]);
-                        double sum = 0;
-                        for (long j = 0; j < c; ++j) sum += std::exp(static_cast<double>(row[j] - m));
-                        const float lse = m + static_cast<float>(std::log(sum));
-                        for (long j = 0; j < c; ++j) logp[static_cast<std::size_t>(pos * c + j)] = row[j] - lse;
-                    }
             }
 
             std::vector<bool> outside(static_cast<std::size_t>(n), false);
@@ -643,66 +279,41 @@ namespace psd
             return spans;
         }
 
-        static constexpr std::size_t max_spares = 16;
+        // Le modèle écrit par dlib (pii_span_model) : son nom, ses dimensions, s'il est entraîné, sa fenêtre et son
+        // réseau.
+        friend void deserialize(pii_span_model& item, std::istream& in)
+        {
+            std::string name;
+            serialisation::deserialize(name, in);
+            if (name != "pii_span_model")
+                throw serialization_error("Unexpected version found while deserializing dlib::pii_span_model.");
+            long d = 0, l = 0, h = 0;
+            serialisation::deserialize(d, in);
+            serialisation::deserialize(l, in);
+            serialisation::deserialize(h, in);
+            if (d != EMBEDDING_DIM || l != NUM_LAYERS || h != NUM_HEADS)
+                throw serialization_error("This pii_span_model was trained with embedding dimension " + std::to_string(d) +
+                                          ", " + std::to_string(l) + " layers and " + std::to_string(h) +
+                                          " heads, not " + std::to_string(EMBEDDING_DIM) + ", " + std::to_string(NUM_LAYERS) +
+                                          " and " + std::to_string(NUM_HEADS) + ".");
+            bool trained = false;
+            long window = 0;
+            serialisation::deserialize(trained, in);
+            serialisation::deserialize(window, in);
+            if (window < 16 || window > max_window)
+                throw serialization_error("Invalid window length found while deserializing dlib::pii_span_model.");
+            span_network::network net;
+            if (trained) net = span_network::parse(in, EMBEDDING_DIM, NUM_LAYERS, NUM_HEADS, num_classes, vocabulary);
+            item.network_ = std::move(net);
+            item.window_ = window;
+            item.trained_ = trained;
+        }
 
+    private:
         bool trained_ = false;
         long window_ = 256;
-        mutable net_type net_;
-        mutable std::mutex mutex_;
-        // The copies of net_ the callers of find() left, of the generation of net_ they copied.
-        mutable std::vector<std::unique_ptr<net_type>> spares_;
-        unsigned long generation_ = 0;
+        span_network::network network_;
     };
-
-    template <long D, long L, long H>
-    void serialize(const pii_span_model<D, L, H>& item, std::ostream& out)
-    {
-        std::lock_guard<std::mutex> lock(item.mutex_);
-        serialize("pii_span_model", out);
-        serialize(D, out);
-        serialize(L, out);
-        serialize(H, out);
-        serialize(item.trained_, out);
-        serialize(item.window_, out);
-        if (item.trained_) serialize(item.net_, out);
-    }
-
-    template <long D, long L, long H>
-    void deserialize(pii_span_model<D, L, H>& item, std::istream& in)
-    {
-        std::lock_guard<std::mutex> lock(item.mutex_);
-        std::string name;
-        deserialize(name, in);
-        if (name != "pii_span_model")
-            throw serialization_error("Unexpected version found while deserializing dlib::pii_span_model.");
-        long d = 0, l = 0, h = 0;
-        deserialize(d, in);
-        deserialize(l, in);
-        deserialize(h, in);
-        if (d != D || l != L || h != H)
-            throw serialization_error("This pii_span_model was trained with embedding dimension " + std::to_string(d) +
-                                      ", " + std::to_string(l) + " layers and " + std::to_string(h) +
-                                      " heads, not " + std::to_string(D) + ", " + std::to_string(L) + " and " +
-                                      std::to_string(H) + ".");
-        bool trained = false;
-        long window = 0;
-        deserialize(trained, in);
-        deserialize(window, in);
-        if (window < 16 || window > pii_span_model<D, L, H>::max_window)
-            throw serialization_error("Invalid window length found while deserializing dlib::pii_span_model.");
-        typename pii_span_model<D, L, H>::net_type net;
-        if (trained) deserialize(net, in);
-        item.net_ = std::move(net);
-        item.window_ = window;
-        item.trained_ = trained;
-        item.spares_.clear();
-        ++item.generation_;
-    }
-
-    template <long D, long L, long H> constexpr long pii_span_model<D, L, H>::num_classes;
-    template <long D, long L, long H> constexpr long pii_span_model<D, L, H>::vocabulary;
-    template <long D, long L, long H> constexpr long pii_span_model<D, L, H>::max_window;
-    template <long D, long L, long H> constexpr std::size_t pii_span_model<D, L, H>::max_spares;
 
     typedef pii_span_model<64, 2, 2> pii_span_model_tiny;
     typedef pii_span_model<128, 4, 4> pii_span_model_small;
