@@ -2,7 +2,7 @@
 
 *Un assistant de discussion qui tourne sur le Mac lui-même : les modèles, les documents et les conversations restent à la maison.*
 
-Version décrite : **Gulliver 7.38.1**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
+Version décrite : **Gulliver 7.46.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
 
 ---
 
@@ -60,7 +60,7 @@ Depuis la 7.37.0, Gulliver ouvre Pseudalis dans son propre service quand `PSEUDA
 
 - **Qui y a droit** : tout le monde depuis le Mac lui-même ; depuis le réseau de la maison, la session de l'administrateur seulement ; jamais par Internet. Le coffre garde les originaux de tous les documents, sans séparation par profil.
 - **Un seul programme à la fois** tient le dossier de Pseudalis (verrou). Quand un autre le tient (l'ancien service séparé encore lancé, par exemple), Gulliver démarre sans anonymisation, et son journal le dit (« anonymisation: not open: … already open in another program ») ; arrêter l'autre programme puis redémarrer Gulliver la lui rend.
-- **Le relais pseudonymisé** (partie 4) passe alors par elle directement, sans connexion HTTPS (7.38.0).
+- **Le relais pseudonymisé** (partie 4) passe alors par elle directement, sans connexion HTTPS (7.38.0) ; c'est son seul chemin depuis la 7.46.0 : sans Pseudalis ouvert dans le service, aucune question ne part par le relais pseudonymisé, et la fiche du relais (onglet Service) le dit.
 - **Les réglages de Pseudalis** qui redémarraient son service (lecteur, ordre des dates) redémarrent le service de Gulliver, modèles compris.
 
 ### Arrêter et redémarrer

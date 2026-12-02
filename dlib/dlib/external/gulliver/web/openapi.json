@@ -2,7 +2,7 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Interface locale d'Gulliver Community Edition",
-  "version": "7.45.0",
+  "version": "7.46.0",
   "description": "L'interface du service Gulliver, servie sur https://localhost (port 8443 sauf changement dans l'onglet « Service » de l'application web) et, une fois l'accès réseau activé, en HTTP simple sur chaque adresse du Mac, à son port réseau (8444 par défaut). Les routes sous /v1 suivent l'interface d'OpenAI, pour que ses bibliothèques clientes fonctionnent avec base_url https://localhost:8443/v1 et n'importe quelle clé d'API. Les fonctions gulliver-general, gulliver-code et gulliver-security désignent les modèles activés pour chaque fonction, gulliver-background le modèle livré avec Gulliver, que l'application web utilise pour son travail en arrière-plan, et gulliver-embedding le modèle d'embedding de la recherche dans les documents.\n\nUne version personnelle pour macOS. Les données d'un profil demandent sa session (en-tête X-Gulliver-Session, ouverte par /gulliver/v1/login puis /gulliver/v1/login/code). Les actions qui changent le service (modèles, réglages, redémarrage, mesures, journal) sont libres depuis le Mac lui-même ; depuis le port réseau, elles demandent la session de l'administrateur (401 session_required, 403 admin_required) ; par la passerelle de Cloudflare, elles sont refusées. Les autres routes (discussion, état, catalogue) sont ouvertes.\n\nLes requêtes portent des corps JSON de 64 Mo et 524 288 valeurs au plus, avec leur longueur : un corps sans longueur est refusé avec 411, un plus long avec 413, un autre type avec 415. GET, HEAD, DELETE et OPTIONS ne prennent pas de corps (400). Tant que les corps JSON lus en même temps occupent les valeurs de leur budget, une route qui en lit un répond 503 avec le code busy et un Retry-After de 2 secondes. Une réponse en cours d'écriture dont le modèle n'a plus de mémoire pour ses clés et valeurs se termine par le code d'erreur out_of_memory.\n\nAvant toute route, le serveur refuse, en texte simple, un corps de plus de 8 Mo pendant que quatre corps de cette taille sont en cours de lecture (503, avec un en-tête Retry-After).",
   "license": {
    "name": "Boost Software License 1.0",
@@ -1761,13 +1761,17 @@
           },
           "pseudalis": {
            "type": "object",
-           "description": "Si Pseudalis répond sur ce Mac, et les valeurs que le relais garde en mémoire.",
+           "description": "Si Pseudalis est ouvert dans ce service, et les valeurs que le relais garde en mémoire.",
            "properties": {
             "found": {
              "type": "boolean"
             },
+            "inside": {
+             "type": "boolean"
+            },
             "port": {
-             "type": "integer"
+             "type": "integer",
+             "description": "Toujours 0 : plus de service séparé (7.46.0)."
             },
             "reason": {
              "type": "string"
@@ -1776,12 +1780,9 @@
              "type": "string",
              "enum": [
               "",
-              "not_installed",
-              "no_authority",
-              "unprotected",
-              "failed"
+              "not_open"
              ],
-             "description": "Pourquoi Pseudalis n'est pas joint : absent du Mac, son autorité locale manquante, son dossier modifiable par un autre compte, ou un autre échec nommé par reason ; vide une fois trouvé."
+             "description": "not_open quand Pseudalis n'est pas ouvert dans ce service (Gulliver lancé sans PSEUDALIS_HOME, ou son dossier tenu par un autre programme) ; vide quand il l'est."
             },
             "memory": {
              "type": "object"
@@ -3168,8 +3169,8 @@
     "tags": [
      "Service"
     ],
-    "summary": "Pseudalis sur ce Mac",
-    "description": "Si Pseudalis est installé sur ce Mac (son dossier de données : PSEUDALIS_HOME, ou ~/.local/share/pseudalis), le port de ses réglages, son accès réseau (lan, lan_port) et s'il répond sur 127.0.0.1, pour que l'application web propose d'y passer, depuis le Mac ou depuis un autre appareil. Rien d'autre de Pseudalis n'est lu. inside dit que Pseudalis est ouvert dans ce service (7.38.0) : sa page est alors /pseudalis/ ; jamais vrai par la passerelle.",
+    "summary": "Pseudalis dans ce service",
+    "description": "inside dit que Pseudalis est ouvert dans ce service (7.38.0) : sa page est alors /pseudalis/, que l'application web propose depuis le Mac, ou à l'administrateur depuis la maison ; jamais vrai par la passerelle. Le service séparé de Pseudalis n'existe plus (7.46.0).",
     "responses": {
      "200": {
       "description": "Pseudalis",
@@ -3178,21 +3179,6 @@
         "schema": {
          "type": "object",
          "properties": {
-          "found": {
-           "type": "boolean"
-          },
-          "port": {
-           "type": "integer"
-          },
-          "lan": {
-           "type": "boolean"
-          },
-          "lan_port": {
-           "type": "integer"
-          },
-          "running": {
-           "type": "boolean"
-          },
           "inside": {
            "type": "boolean"
           }
@@ -8891,13 +8877,17 @@
      },
      "pseudalis": {
       "type": "object",
-      "description": "Avec la pseudonymisation : si Pseudalis répond, et les valeurs gardées en mémoire.",
+      "description": "Avec la pseudonymisation : si Pseudalis est ouvert dans ce service, et les valeurs gardées en mémoire.",
       "properties": {
        "found": {
         "type": "boolean"
        },
+       "inside": {
+        "type": "boolean"
+       },
        "port": {
-        "type": "integer"
+        "type": "integer",
+        "description": "Toujours 0 : plus de service séparé (7.46.0)."
        },
        "reason": {
         "type": "string"
@@ -8906,12 +8896,9 @@
         "type": "string",
         "enum": [
          "",
-         "not_installed",
-         "no_authority",
-         "unprotected",
-         "failed"
+         "not_open"
         ],
-        "description": "Pourquoi Pseudalis n'est pas joint : absent du Mac, son autorité locale manquante, son dossier modifiable par un autre compte, ou un autre échec nommé par reason ; vide une fois trouvé."
+        "description": "not_open quand Pseudalis n'est pas ouvert dans ce service (Gulliver lancé sans PSEUDALIS_HOME, ou son dossier tenu par un autre programme) ; vide quand il l'est."
        },
        "memory": {
         "type": "object",

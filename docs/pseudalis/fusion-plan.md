@@ -8,7 +8,7 @@ Décision de l'humain (2026-12-01) : une seule application, Gulliver, avec un bo
 |---|---|---|
 | 1. Une seule application | Le service de Gulliver fait tout ce que faisait celui de Pseudalis | Le service séparé (port 18444) ne tourne plus ; le test complet de Pseudalis passe sur Gulliver |
 | 2. Pseudalis sans dlib | Le moteur (détection, remplacement, documents) réécrit hors de dlib, octets identiques | `libpseudalis-engine.dylib` ne contient plus dlib : **fait le 2026-12-02** (Pseudalis 4.0.7) |
-| 3. Le ménage | Le dossier `pseudalis/` disparaît | dlib ne sert plus qu'à l'atelier d'entraînement à venir |
+| 3. Le ménage | Le dossier `pseudalis/` disparaît | dlib ne sert plus qu'à l'atelier d'entraînement à venir ; en cours (étape 3.1 faite le 2026-12-02) |
 
 ## Phase 1, étape par étape
 
@@ -20,7 +20,7 @@ Décision de l'humain (2026-12-01) : une seule application, Gulliver, avec un bo
 | 1d (Gulliver 7.37.0, Pseudalis 3.9.0) | Gulliver ouvre Pseudalis dans son propre service quand `PSEUDALIS_HOME` est donné, et sert ses routes sous `/pseudalis/v1` et sa page sous `/pseudalis/` | Test complet de Pseudalis rejoué sur le service d'essai de Gulliver |
 | 1e (Gulliver 7.38.0) | Le relais de Gulliver protège ses textes par appel direct (plus de HTTPS vers Pseudalis) ; les images décrites par le moteur de Gulliver directement | Tests du relais et `test_macos_copie.sh` |
 | 1f (Gulliver 7.38.0, Pseudalis 3.10.0) | Le sélecteur « Gulliver \| Pseudalis » (il existait pour le service séparé), mené à `/pseudalis/` dans le même onglet dans la page de Gulliver ; la page de Pseudalis envoie la séance de Gulliver | Banc de la page |
-| 1g (Pseudalis 4.0.0, Gulliver 7.38.1 ; bascule le 2026-12-01) | Le service séparé retiré (`main.cpp`, certificats, téléchargements, client de Gulliver) ; vrais services basculés avec l'accord de l'humain. Reste : retirer de Gulliver son chemin HTTPS vers le service séparé. Le rangement du code dans le dossier de Gulliver attend la phase 3 | Test complet, test de Gulliver ; vrai service basculé avec l'accord de l'humain |
+| 1g (Pseudalis 4.0.0, Gulliver 7.38.1 ; bascule le 2026-12-01) | Le service séparé retiré (`main.cpp`, certificats, téléchargements, client de Gulliver) ; vrais services basculés avec l'accord de l'humain. Le chemin HTTPS de Gulliver vers le service séparé est retiré à l'étape 3.1. Le rangement du code dans le dossier de Gulliver attend la phase 3 | Test complet, test de Gulliver ; vrai service basculé avec l'accord de l'humain |
 
 ## Phase 2, étape par étape
 
@@ -37,6 +37,17 @@ Le moteur prend à dlib environ 31 000 lignes : `dlib/privacy` (détecteur, lexi
 | 2.5 (Pseudalis 4.0.5) | Le marqueur de séquences : lecture du format de dlib (`base/serialisation.h`) et Viterbi d'ordre 1 à lui ; l'entraînement (SVM structurel) sort du moteur | `test_modeles_moteur` : 36 008 passages, 0 texte qui diffère (une erreur volontaire en fait différer 415) ; juge : 0 différence |
 | 2.6 (Pseudalis 4.0.6) | Le modèle des passages (transformer) : lu au format de dlib et calculé en C++ simple (`engine/privacy/pii_span_network.h`), opération par opération comme le code processeur de dlib (FMA du produit, pas de FMA dans la norme RMS, RoPE en partie fusionnée, scores vectorisés sous 29 octets) ; sans état ni verrou | `test_modeles_moteur` : 3 graines, 0 texte qui diffère (logits et confiance au bit près) ; juge : 0 différence |
 | 2.7 (Pseudalis 4.0.7) | Le moteur construit sans `dlib/all/source.cpp` ni le dossier de dlib ; `dlib_restant.h` retiré ; avertissements de Pseudalis activés | Aucun symbole `dlib::` (6 765 avant), 9,2 Mo au lieu de 12,1 ; juge : 0 différence ; test complet 40 étapes sur 40 |
+
+## Phase 3, étape par étape
+
+Ce que Pseudalis lit encore hors de son moteur, au début de la phase : dans Gulliver, le chemin HTTPS vers l'ancien service séparé ; dans sa construction, dlib pour quatre tests de comparaison (`test_outils_moteur`, `test_modeles_moteur`, `test_crypto`, `test_unicode`), SQLite et cpp-httplib (avec Mbed TLS pour un test), et les poids de ses deux modèles appris, rangés dans un exemple de dlib (`dlib/examples/slm_document_anonymizer_ex.h`).
+
+| Étape | Quoi | Vérification |
+|---|---|---|
+| 3.1 (Gulliver 7.46.0) | Le chemin HTTPS de Gulliver vers le service séparé retiré : le relais ne joint Pseudalis que dans le service (code d'état `not_open` sinon) ; `/gulliver/v1/pseudalis` ne donne plus que `inside` ; le sélecteur n'ouvre plus d'autre onglet | `test_host` (faux Pseudalis par l'appel direct), banc de la page, test complet de Gulliver : 0 échec |
+| 3.2 | Les tests de comparaison sans dlib : chacun garde l'empreinte SHA-256 des résultats de dlib sur les mêmes entrées (`tests/empreinte.h`), relevée par le même test compilé contre dlib hors du dépôt | Empreinte du moteur égale à celle de dlib ; tests sans dlib |
+| 3.3 | Les poids des modèles et ce que la construction prend à dlib (SQLite de macOS, cpp-httplib de Gulliver) : Pseudalis se construit sans le dossier de dlib | Construction sans dlib ; juge : 0 différence ; test complet |
+| 3.4 | Le code de Pseudalis rangé dans le dossier de Gulliver, une seule construction ; `dlib/dlib/external/pseudalis/` disparaît | Tests de Gulliver et de Pseudalis ; test complet |
 
 ## Décisions
 

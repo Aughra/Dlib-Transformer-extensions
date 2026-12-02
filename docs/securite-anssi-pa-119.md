@@ -1,6 +1,6 @@
 # Gulliver et le guide RAG de l'ANSSI (ANSSI-PA-119)
 
-**Version décrite : Gulliver 7.37.0 (2026-12-01).**
+**Version décrite : Gulliver 7.46.0 (2026-12-02).**
 
 Ce document confronte Gulliver au guide de l'ANSSI *Recommandations de sécurité pour un système d'IA générative à enrichissement contextuel (RAG)*, ANSSI-PA-119, version 1.0 du 13/10/2026. Ce guide est publié sous la Licence Ouverte v2.0 (Etalab), et on le cite ici avec sa source et sa date, comme cette licence le demande. Le guide demande lui-même (R1) une analyse de risque, puis la liste des recommandations retenues, des alternatives et des risques résiduels acceptés : c'est l'objet de ce document. Il suit le code, et se relit à chaque évolution de la recherche dans les documents, du moteur, des accès ou de l'hébergement.
 
@@ -90,7 +90,7 @@ Gulliver est un service local qui tourne sur un seul Mac (Apple Silicon) : un se
 
 - **Points d'entrée** : les routes `/v1/…` et `/gulliver/v1/…` du service (décrites dans `web/openapi.json`), le dossier des documents (Finder) et le dossier d'import des modèles.
 - **Administration** : réglages, modèles, journal, redémarrage et gestion des profils ne s'ouvrent qu'au Mac lui-même, ou à la session de l'administrateur depuis la maison. La passerelle les refuse toujours, et le service aussi (en-tête `X-Gulliver-Remote`).
-- **Anonymisation (Pseudalis, 7.37.0)** : ouverte dans le service sous `/pseudalis`, avec la même règle que l'administration : libre au Mac, à la seule session de l'administrateur depuis la maison, refusée par Internet, page comprise (le service et la passerelle la refusent). Son coffre garde les originaux de tous les documents, sans séparation par profil. Son dossier de données (`PSEUDALIS_HOME`) n'est ouvert que s'il est donné, et par un seul programme à la fois (verrou).
+- **Anonymisation (Pseudalis, 7.37.0)** : ouverte dans le service sous `/pseudalis`, avec la même règle que l'administration : libre au Mac, à la seule session de l'administrateur depuis la maison, refusée par Internet, page comprise (le service et la passerelle la refusent). Son coffre garde les originaux de tous les documents, sans séparation par profil. Son dossier de données (`PSEUDALIS_HOME`) n'est ouvert que s'il est donné, et par un seul programme à la fois (verrou). Le relais pseudonymisé ne la joint que dans le service, par un appel direct : le chemin HTTPS vers un Pseudalis séparé, qui lisait un port et une autorité dans un dossier du Mac, est retiré (7.46.0).
 - **Sources extérieures** : les pages web n'entrent que par `fetch_page` et `web_search`, comme données de l'outil. Elles ne sont jamais indexées dans la bibliothèque.
 
 ---

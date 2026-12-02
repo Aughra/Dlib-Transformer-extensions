@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Gulliver 7.46.0 : le relais ne joint plus Pseudalis que dans le service (fusion, phase 3, étape 3.1)
+
+- **Quoi** : début de la phase 3 de la fusion (« continue le plan », demande de l'humain). Le client de Pseudalis du relais (`pseudalis_client`) ne garde que l'appel direct à Pseudalis ouvert dans le service : plus de recherche d'un dossier de Pseudalis, de son port, de son autorité locale, ni de requête HTTPS (environ 300 lignes retirées). Sans Pseudalis ouvert, l'état dit `not_open` et aucun texte ne part. `GET /gulliver/v1/pseudalis` ne donne plus que `inside` (la sonde du port du service séparé, `pseudalis_peer`, est retirée) ; le sélecteur de la page n'ouvre plus d'autre onglet ; la fiche du relais dit « Pseudalis est ouvert dans ce service ». Le faux Pseudalis de `test_host` est joint par l'appel direct (`direct_for_tests`). Plan de la phase 3 écrit (étapes 3.1 à 3.4).
+- **Fichiers** : `gulliver/host/{pseudonyms.h,pseudonyms.cpp,server.cpp}`, `gulliver/tests/test_host.cpp`, `gulliver/web/js/{layout.js,service.js}`, `gulliver/web/openapi.json`, `gulliver/web/changelog.md`, `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, `docs/manuel-gulliver.md`, `docs/securite-anssi-pa-119.md`, `docs/pseudalis/fusion-plan.md`.
+- **Pourquoi** : le service séparé de Pseudalis n'existe plus depuis Pseudalis 4.0.0 ; ce chemin mort lisait encore un dossier du Mac pour savoir où envoyer des textes personnels.
+- **Étapes** : build sans avertissement ; `test_host` all checks passed (dont « without Pseudalis opened in the service, its state says so and no text leaves ») ; `test_openapi` vert ; banc de la page : un échec de minutage connu (« stop a long answer », déjà vu plusieurs fois au journal), le reste vert ; test complet de Gulliver (`test_macos_copie.sh`) : 0 étape en échec ; commit et push.
+
 ## 2026-12-02 — Pseudalis 4.0.7 : le moteur construit sans dlib (phase 2, étape 2.7, fin de la phase)
 
 - **Quoi** : moteur, `test_engine` et moteur du juge sans `dlib/all/source.cpp` ni dossier de dlib ; `engine/base/dlib_restant.h` retiré ; `test_engine` par les copies `psd` ; `-Wall -Wextra` sur le moteur. Épisode 7 du blog de Pseudalis. Docs : guide (version décrite 4.0.7), différences, mémo, CLAUDE.md, plan.

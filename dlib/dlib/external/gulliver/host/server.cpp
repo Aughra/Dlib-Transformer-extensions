@@ -1628,46 +1628,6 @@ namespace gulliver
                 && boolean("offline");
         }
 
-        /*
-            Pseudalis sur ce Mac (fork pour macOS) : son dossier de données (PSEUDALIS_HOME, sinon
-            ~/.local/share/pseudalis, comme platform.cpp de Pseudalis), le port de son settings.json (8444 par
-            défaut), et s'il répond sur 127.0.0.1 à ce port.  Rien de plus n'est lu ni renvoyé : ni son jeton
-            d'administration, ni ses fichiers.
-        */
-        json pseudalis_peer()
-        {
-            json o = json::object();
-            std::string home;
-            if (const char* h = std::getenv("PSEUDALIS_HOME")) home = h;
-            else if (const char* u = std::getenv("HOME")) home = join_path(join_path(join_path(u, ".local"), "share"), "pseudalis");
-            std::string text;
-            const bool found = !home.empty() && read_file(join_path(home, "settings.json"), text, 1u << 20);
-            const json settings = found ? json::parse_or_null(text) : json();
-            const long long port = found ? settings["port"].as_int(8444) : 0;
-            o["found"] = found && port > 0 && port < 65536;
-            o["port"] = port;
-            // Son accès depuis le réseau de la maison, pour le sélecteur vu depuis un autre appareil.
-            const long long lan_port = found ? settings["lan_port"].as_int(8445) : 0;
-            o["lan"] = found && settings["lan"].as_bool(false) && lan_port >= 1024 && lan_port <= 65535;
-            o["lan_port"] = lan_port;
-            bool running = false;
-            if (o["found"].as_bool())
-            {
-                const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-                if (fd >= 0)
-                {
-                    sockaddr_in a{};
-                    a.sin_family = AF_INET;
-                    a.sin_port = htons(static_cast<uint16_t>(port));
-                    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-                    running = ::connect(fd, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0;
-                    ::close(fd);
-                }
-            }
-            o["running"] = running;
-            return o;
-        }
-
         // Les flottants de la forme base64 d'un vecteur.
         std::vector<float> floats_of(const std::string& text)
         {
@@ -2543,10 +2503,10 @@ namespace gulliver
             o["samples"] = samples;
             send_json(res, 200, o);
         });
-        // Pseudalis sur ce Mac (fork pour macOS), pour passer d'une application à l'autre.
+        // Pseudalis ouvert dans ce service (7.38.0), pour passer d'une application à l'autre : sa page est /pseudalis/,
+        // jamais par Internet.  Le service séparé de Pseudalis n'existe plus (7.46.0, fusion, phase 3).
         srv.Get("/gulliver/v1/pseudalis", [s](const httplib::Request& req, httplib::Response& res) {
-            json o = pseudalis_peer();
-            // Pseudalis ouvert dans ce service (7.38.0) : sa page est /pseudalis/, jamais par Internet.
+            json o = json::object();
             o["inside"] = !is_remote(req) && s->anonymiser().is_open();
             send_json(res, 200, o);
         });

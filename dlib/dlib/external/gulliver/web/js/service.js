@@ -405,9 +405,8 @@ export function serviceTab(body, env) {
     'offline mode: Ollama needs the Internet': 'hors ligne : Ollama a besoin d’Internet',
     'offline mode: the address of the engine is neither on this computer nor on its local network':
       'hors ligne : l’adresse du moteur n’est ni sur ce Mac ni sur le réseau de la maison',
-    'Pseudalis is not installed': 'Pseudalis n’est pas trouvé sur ce Mac',
-    'the local authority of Pseudalis is missing': 'l’autorité locale de Pseudalis manque',
-    'the data folder of Pseudalis is not protected': 'le dossier de Pseudalis pourrait être modifié par un autre compte'
+    'Pseudalis is not opened in this service':
+      'Pseudalis n’est pas ouvert dans ce service (Gulliver lancé sans PSEUDALIS_HOME, ou son dossier pris)'
   };
   const relayCodes = {
     relay_address: 'adresse refusée : un hôte et un port seulement, sans utilisateur, requête ni fragment',
@@ -483,7 +482,7 @@ export function serviceTab(body, env) {
 
       function pseudalisLine() {
         const p = info.pseudalis || {};
-        if (p.found) return h('small', null, 'Pseudalis répond sur ce Mac (port ' + p.port + ').');
+        if (p.found) return h('small', null, 'Pseudalis est ouvert dans ce service.');
         return h('small', null, 'Pseudalis : ' + relayWhy(p.reason || '') + '. Sans lui, aucune question ne part.');
       }
 

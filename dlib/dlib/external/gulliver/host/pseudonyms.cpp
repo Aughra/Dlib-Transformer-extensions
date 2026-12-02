@@ -5,43 +5,26 @@
 #include "pseudonyms.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdlib>
 #include <memory>
 #include <thread>
 
 #include "../common/log.h"
 #include "../common/platform.h"
-#include "certificates.h"
+#include "certificates.h"   // wipe_secret
 #include "crypto.h"
-#include "http_fetch.h"
-#include "tls_client.h"
 
 namespace gulliver
 {
 
     namespace
     {
-        std::mutex test_origin_m;
-        std::string test_origin;
+        // Le faux Pseudalis des tests (direct_for_tests), pris par les clients sans accès direct à eux.
+        std::mutex test_direct_m;
+        pseudalis_client::direct_access test_direct;
 
-        // Les raisons de ne pas joindre Pseudalis que l'état nomme par un code, que l'icône traduit.
-        const char* const pseudalis_not_installed = "Pseudalis is not installed";
-        const char* const pseudalis_no_authority = "the local authority of Pseudalis is missing";
-        const char* const pseudalis_unprotected = "the data folder of Pseudalis is not protected";
-
-        std::string pseudalis_code(const std::string& reason)
-        {
-            if (reason == pseudalis_not_installed) return "not_installed";
-            if (reason == pseudalis_no_authority) return "no_authority";
-            if (reason == pseudalis_unprotected) return "unprotected";
-            return "failed";
-        }
-
-        // Lancée depuis le socket d'un client sur le point de se connecter, une fois les requêtes du service annulées.
-        struct request_cancelled
-        {
-        };
+        // La raison de ne pas joindre Pseudalis, que la page traduit.
+        const char* const pseudalis_not_open = "Pseudalis is not opened in this service";
 
         // Si le point de code cp compte comme un caractère de mot : une lettre, un chiffre ou '_'.
         bool word_code_point(uint32_t cp)
@@ -125,14 +108,6 @@ namespace gulliver
             return token.substr(colon + 1, hash - colon - 1);
         }
 
-        std::string error_of(const httplib::Result& r, const json& answer)
-        {
-            if (!r) return "Pseudalis does not answer";
-            const std::string message = answer["error"].is_string() ? answer["error"].as_string()
-                : answer["error"]["message"].as_string();
-            return "Pseudalis refuses the text (HTTP " + std::to_string(r->status) + ")"
-                + (message.empty() ? std::string() : ": " + message.substr(0, 300));
-        }
     }
 
     // ----------------------------------------------------------------------------------------
@@ -182,113 +157,10 @@ namespace gulliver
 
     // ----------------------------------------------------------------------------------------
 
-    std::string pseudalis_client::pseudalis_data_dir()
+    void pseudalis_client::direct_for_tests(direct_access d)
     {
-        const char* home = std::getenv("PSEUDALIS_HOME");
-        if (home && *home) return dir_exists(home) ? std::string(home) : std::string();
-        const char* user = std::getenv("HOME");
-        const std::string dir = user ? join_path(user, ".local/share/pseudalis") : std::string();
-        return dir_exists(dir) ? dir : std::string();
-    }
-
-    void pseudalis_client::endpoint_for_tests(const std::string& origin)
-    {
-        std::lock_guard<std::mutex> lock(test_origin_m);
-        test_origin = origin;
-    }
-
-    bool pseudalis_client::probe(endpoint& e, std::string& reason)
-    {
-        {
-            std::lock_guard<std::mutex> lock(test_origin_m);
-            if (!test_origin.empty())
-            {
-                e.origin = test_origin;
-                e.ca.clear();
-                return true;
-            }
-        }
-        const std::string dir = pseudalis_data_dir();
-        if (dir.empty())
-        {
-            reason = pseudalis_not_installed;
-            return false;
-        }
-        const std::string settings_path = join_path(dir, "settings.json");
-        e.ca = join_path(join_path(dir, "certificates"), "pseudalis-authority.crt");
-        if (!file_exists(e.ca))
-        {
-            reason = pseudalis_no_authority;
-            return false;
-        }
-        /*
-            Un dossier, une autorité ou des réglages qu'un autre compte que celui du service ou root
-            aurait pu écrire ne sont pas ceux de Pseudalis : les textes iraient à celui qui les a
-            placés.  Sur le Mac (fork pour macOS), le dossier et ses certificats sont vérifiés
-            eux-mêmes, avec leurs parents (owned_by_system()), sans parcourir le lecteur ni le
-            coffre de Pseudalis, comme le ferait folder_admin_only().
-        */
-        if (!owned_by_system(dir) || !owned_by_system(join_path(dir, "certificates")) || !owned_by_system(e.ca)
-            || (file_exists(settings_path) && !owned_by_system(settings_path)))
-        {
-            reason = pseudalis_unprotected;
-            return false;
-        }
-        int port = 8444;
-        std::string text;
-        json settings;
-        if (read_file(settings_path, text, 1u << 20) && json::parse(text, settings))
-        {
-            const long long p = settings["port"].as_int(8444);
-            port = p >= 1 && p <= 65535 ? static_cast<int>(p) : 8444;
-        }
-        e.origin = "https://localhost:" + std::to_string(port);
-        return true;
-    }
-
-    bool pseudalis_client::reach(endpoint& e, std::string& error)
-    {
-        /*
-            L'état est vérifié de nouveau une fois par minute, par un seul appelant à la fois et
-            hors du verrou, les autres attendant son résultat, qui lit quelques fichiers.
-        */
-        {
-            std::unique_lock<std::mutex> lock(m_);
-            checked_cv_.wait(lock, [this]() { return !checking_; });
-            if (checked_ && now_unix() - checked_ < 60)
-            {
-                e = endpoint_;
-                error = reason_;
-                return found_;
-            }
-            checking_ = true;
-        }
-        endpoint found_at;
-        std::string why;
-        bool found = false;
-        // Quoi que lance la recherche, les appelants qui l'attendent reçoivent son résultat.
-        try
-        {
-            found = probe(found_at, why);
-        }
-        catch (const std::exception& x)
-        {
-            why = x.what();
-        }
-        catch (...)
-        {
-            why = "the search of Pseudalis failed";
-        }
-        std::lock_guard<std::mutex> lock(m_);
-        checking_ = false;
-        checked_ = now_unix();
-        found_ = found;
-        endpoint_ = found_at;
-        reason_ = why;
-        e = found_at;
-        error = why;
-        checked_cv_.notify_all();
-        return found;
+        std::lock_guard<std::mutex> lock(test_direct_m);
+        test_direct = std::move(d);
     }
 
     void pseudalis_client::set_direct(direct_access d)
@@ -303,116 +175,25 @@ namespace gulliver
             std::lock_guard<std::mutex> lock(m_);
             d = direct_;
         }
+        if (!d.available)
+        {
+            std::lock_guard<std::mutex> lock(test_direct_m);
+            d = test_direct;
+        }
         return d.available && d.anonymize && d.available();
     }
 
     json pseudalis_client::status()
     {
         direct_access d;
-        if (direct(d))
-        {
-            // Pseudalis ouvert dans le service (7.38.0) : trouvé, sans port à joindre.
-            json j = json::object();
-            j["found"] = true;
-            j["port"] = 0LL;
-            j["reason"] = std::string();
-            j["code"] = std::string();
-            j["inside"] = true;
-            return j;
-        }
-        endpoint e;
-        std::string reason;
-        const bool found = reach(e, reason);
+        const bool inside = direct(d);
         json j = json::object();
-        j["found"] = found;
-        const size_t colon = e.origin.rfind(':');
-        j["port"] = found && colon != std::string::npos ? std::atoll(e.origin.c_str() + colon + 1) : 0LL;
-        j["reason"] = found ? std::string() : reason;
-        j["code"] = found ? std::string() : pseudalis_code(reason);
+        j["found"] = inside;
+        j["inside"] = inside;
+        j["port"] = 0LL;
+        j["reason"] = inside ? std::string() : std::string(pseudalis_not_open);
+        j["code"] = inside ? std::string() : std::string("not_open");
         return j;
-    }
-
-    bool pseudalis_client::post(const endpoint& e, const std::string& path, const json& body, cancellable* cancel,
-        json& answer, std::string& error)
-    {
-        const std::string payload = body.dump();
-        const auto start = std::chrono::steady_clock::now();
-        for (;;)
-        {
-            std::shared_ptr<httplib::Client> c;
-            if (!e.ca.empty() && e.origin.compare(0, 8, "https://") == 0)
-            {
-                // Le certificat nomme localhost, joint en 127.0.0.1 seulement, où aucun autre compte n'écoute ;
-                // il est vérifié contre l'autorité de Pseudalis seule, par le TLS d'Apple (tls_client.h).
-                tls_route route;
-                route.host = "localhost";
-                route.address = "127.0.0.1";
-                const size_t colon = e.origin.rfind(':');
-                route.port = colon != std::string::npos ? std::atoi(e.origin.c_str() + colon + 1) : 443;
-                route.ca_path = e.ca;
-                route.connect_seconds = 3;
-                c = https_client(route, error);
-                if (!c) return false;
-            }
-            else c = std::make_shared<httplib::Client>(e.origin);
-            c->set_connection_timeout(3);
-            // La détection dans un long texte prend son temps sur le processeur.
-            c->set_read_timeout(300);
-            c->set_write_timeout(60);
-            c->set_keep_alive(false);
-            /*
-                Pseudalis répond sur cet ordinateur, en mode hors ligne aussi, qui annule les
-                téléchargements : l'annulation de sa réponse termine la requête, et l'arrêt du
-                service aussi, par son inscription (http_cancel_all()).
-            */
-            c->set_socket_options([cancel](socket_t sock) {
-                if (!(cancel && cancel->cancelled())) return;
-                httplib::detail::close_socket(sock);
-                throw request_cancelled();
-            });
-            http_registration registered(c);
-            if (cancel) cancel->hold(c);
-            httplib::Result r;
-            bool thrown = false;
-            if (!(cancel && cancel->cancelled()))
-            {
-                try
-                {
-                    r = c->Post(path, payload, "application/json");
-                }
-                catch (...)
-                {
-                    thrown = true;
-                }
-            }
-            if (cancel) cancel->release();
-            if (thrown || (cancel && cancel->cancelled()))
-            {
-                error = "the request to Pseudalis was cancelled";
-                return false;
-            }
-            answer = r ? json::parse_or_null(r->body) : json();
-            if (r && r->status == 200 && answer.is_object()) return true;
-            /*
-                Pseudalis occupé par des fichiers répond 503 un moment : le texte l'attend, deux
-                minutes au plus, à moins que sa requête ne se termine.
-            */
-            const bool busy = r && r->status == 503;
-            if (!busy || std::chrono::steady_clock::now() - start > std::chrono::seconds(120))
-            {
-                error = busy ? std::string("Pseudalis is busy with other files: try again in a moment")
-                    : error_of(r, answer);
-                if (!r)
-                {
-                    // Recherché de nouveau au texte suivant : il s'est peut-être arrêté, ou a changé de port.
-                    std::lock_guard<std::mutex> lock(m_);
-                    checked_ = 0;
-                }
-                return false;
-            }
-            for (int i = 0; i < 20 && !(cancel && cancel->cancelled()); ++i)
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
     }
 
     bool pseudalis_client::protect(const std::string& text, bool tags, cancellable* cancel, std::string& out,
@@ -422,11 +203,9 @@ namespace gulliver
         (void)tags;
         values.clear();
         direct_access d;
-        const bool inside = direct(d);
-        endpoint e;
-        if (!inside && !reach(e, error))
+        if (!direct(d))
         {
-            error = "the pseudonymization is unavailable: " + error;
+            error = std::string("the pseudonymization is unavailable: ") + pseudalis_not_open;
             return false;
         }
         /*
@@ -436,28 +215,15 @@ namespace gulliver
             second appel à /v1/text/restore, que les pseudonymes sans retour de Pseudalis 3.0.0 ne
             permettent plus.
         */
-        json body = json::object();
-        body["text"] = text;
-        body["session"] = true;
-        json answer;
-        if (inside)
-        {
-            // Le même travail que la route, sans HTTPS : Pseudalis ouvert dans le service (7.38.0).
-            std::string text_answer;
-            if (!d.anonymize(text, cancel, text_answer, error)) return false;
-            answer = json::parse_or_null(text_answer);
-        }
-        else if (!post(e, "/v1/text/anonymize", body, cancel, answer, error))
-            return false;
+        std::string text_answer;
+        if (!d.anonymize(text, cancel, text_answer, error)) return false;
+        const json answer = json::parse_or_null(text_answer);
         out = answer["text"].as_string();
         if (!answer["values"].is_array())
         {
-            /*
-                Un Pseudalis antérieur à 3.1.0 ignore session : ses pseudonymes ne reviendraient pas,
-                et une réponse les montrerait.  Le texte ne part pas.
-            */
+            // Sans les valeurs, les pseudonymes ne reviendraient pas, et une réponse les montrerait : le texte ne part pas.
             out.clear();
-            error = "the pseudonymization is unavailable: Pseudalis 3.1.0 or later is needed for the relay";
+            error = "the pseudonymization is unavailable: Pseudalis gave no values for its pseudonyms";
             return false;
         }
         for (const json& v : answer["values"].elements())

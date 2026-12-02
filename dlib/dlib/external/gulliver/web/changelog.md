@@ -2,6 +2,18 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.46.0 — 2 décembre 2026
+
+### Sécurité
+
+- **Le relais pseudonymisé ne joint plus Pseudalis que dans le service.** Le chemin HTTPS vers le service séparé de Pseudalis, retiré avec lui en Pseudalis 4.0.0, est supprimé (fusion de Pseudalis dans Gulliver, phase 3). Avec lui partent la lecture d'un dossier de Pseudalis (`PSEUDALIS_HOME` ou `~/.local/share/pseudalis`), de son port, de son autorité locale et la vérification de leurs droits. Sans Pseudalis ouvert dans le service, aucun texte ne part par le relais pseudonymisé : l'état le dit par le code `not_open`, à la place de `not_installed`, `no_authority`, `unprotected` et `failed`.
+
+### Accès et documents
+
+- **`GET /gulliver/v1/pseudalis` ne donne plus que `inside`** : Pseudalis ouvert dans ce service. Les champs du service séparé (`found`, `port`, `lan`, `lan_port`, `running`) sont retirés, comme le lien du sélecteur « Gulliver | Pseudalis » vers un autre onglet. La fiche du relais dit « Pseudalis est ouvert dans ce service ».
+
+---
+
 ## 7.45.0 — 1er décembre 2026
 
 ### Plateforme

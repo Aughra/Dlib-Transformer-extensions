@@ -59,40 +59,29 @@ namespace gulliver
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
-                Pseudalis tel que le relais le joint, quand il tourne sur le même Mac : son
-                dossier de données (PSEUDALIS_HOME, sinon ~/.local/share/pseudalis, fork pour
-                macOS), le port de son settings.json (8444 par défaut) et son autorité locale
-                (certificates/pseudalis-authority.crt), qui vérifie son certificat, joint en
-                127.0.0.1 sous le nom localhost.  Le dossier, son dossier de certificats,
-                l'autorité et les réglages doivent appartenir au compte du service ou à root, sans
-                droit d'écriture pour les autres comptes, ni par leurs permissions ni par une ACL
-                (owned_by_system()), pour qu'aucun autre compte ne place un service à lui sur le
-                chemin des textes.  L'état trouvé est gardé une minute, vérifié de
-                nouveau par un seul appelant à la fois, hors du verrou de l'état, les autres
-                appelants attendant son résultat.
+                Pseudalis tel que le relais le joint : ouvert dans le service de Gulliver
+                (7.38.0), par un appel direct, sans réseau.  Le chemin HTTPS vers le service
+                séparé de Pseudalis, retiré avec lui (Pseudalis 4.0.0), est parti en 7.46.0
+                (fusion, phase 3) : sans Pseudalis ouvert dans le service, aucun texte ne part.
         !*/
     public:
         /*
-            {"found", "port", "reason", "code"} : code nomme la raison pour laquelle Pseudalis n'est pas joint,
-            not_installed, no_authority (son autorité locale manque), unprotected (son dossier pourrait être écrit
-            par un autre compte) ou failed, et il est vide quand Pseudalis est trouvé.
+            {"found", "inside", "port", "reason", "code"} : found et inside sont vrais quand Pseudalis est ouvert dans
+            le service ; sinon reason le dit et code vaut not_open.  port reste à 0 (plus de service séparé).
         */
         json status();
 
         /*!
             ensures
-                - Donne dans out le texte protégé par Pseudalis (/v1/text/anonymize, avec
+                - Donne dans out le texte protégé par Pseudalis (comme /v1/text/anonymize, avec
                   "session": true) : chaque valeur personnelle remplacée par son pseudonyme, sous
                   la clé de séance de Pseudalis (fork pour macOS, Pseudalis 3.1.0).  tags est
                   ignoré : Pseudalis n'écrit plus d'étiquettes.
                 - Donne dans values chaque pseudonyme écrit dans out avec la valeur qu'il
                   représente, telle que la réponse de Pseudalis la donne (values), dans l'ordre
-                  de out.  Un Pseudalis qui ne donne pas ces valeurs (antérieur à 3.1.0) fait
-                  échouer la protection.
-                - Attend Pseudalis tant qu'il est occupé à un autre travail, jusqu'à ce que
-                  cancel, s'il est donné, soit annulé, ce qui arrête aussi la requête en cours.
-                - Renvoie false avec error quand Pseudalis n'est pas trouvé, ne répond pas ou
-                  refuse le texte : le texte ne part alors jamais.
+                  de out.  Une réponse sans ces valeurs fait échouer la protection.
+                - Renvoie false avec error quand Pseudalis n'est pas ouvert ou refuse le texte :
+                  le texte ne part alors jamais.
         !*/
         bool protect(const std::string& text, bool tags, cancellable* cancel, std::string& out,
             std::vector<std::pair<std::string, std::string>>& values, std::string& error);
@@ -100,8 +89,6 @@ namespace gulliver
         /*
             Pseudalis ouvert dans le service de Gulliver (7.38.0) : available dit s'il l'est, anonymize protège un texte
             comme /v1/text/anonymize avec "session": true et donne la réponse de Pseudalis en JSON (text, values).
-            Tant que available est vrai, protect() et status() passent par lui, sans HTTPS ; sinon, par le service
-            séparé de Pseudalis, comme avant.
         */
         struct direct_access
         {
@@ -111,35 +98,16 @@ namespace gulliver
         };
         void set_direct(direct_access d);
 
-        // Le dossier de données de Pseudalis sur cet ordinateur, vide quand il n'en a pas.
-        static std::string pseudalis_data_dir();
-
         /*!
             Réservé aux tests (tests/test_host.cpp).  Aucun réglage ni aucune route n'y mène.
             ensures
-                - Envoie les requêtes à origin ("http://127.0.0.1:port"), où un serveur de test
-                  répond comme Pseudalis ; une origine vide les rend à Pseudalis.
+                - Les clients sans accès direct à eux passent par d (un faux Pseudalis) ; un accès
+                  vide les rend à leur état normal.
         !*/
-        static void endpoint_for_tests(const std::string& origin);
+        static void direct_for_tests(direct_access d);
 
     private:
-        struct endpoint
-        {
-            std::string origin;     // "https://localhost:port", ou l'origine des tests
-            std::string ca;         // l'autorité de Pseudalis
-        };
-        bool reach(endpoint& e, std::string& error);
-        static bool probe(endpoint& e, std::string& reason);
-        bool post(const endpoint& e, const std::string& path, const json& body, cancellable* cancel, json& answer,
-            std::string& error);
-
         std::mutex m_;
-        std::condition_variable checked_cv_;
-        bool checking_ = false;
-        int64_t checked_ = 0;
-        bool found_ = false;
-        endpoint endpoint_;
-        std::string reason_;
         direct_access direct_;
         // L'accès direct, s'il est ouvert maintenant.
         bool direct(direct_access& d);

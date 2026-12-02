@@ -2552,7 +2552,27 @@ int main(int argc, char** argv)
         std::thread relay_listener([&]() { if (relay_listening) relay_server.listen_after_bind(); });
         const std::string origin = "http://127.0.0.1:" + std::to_string(relay_port);
         check(relay_listening, "the server of the relay listens on the port " + std::to_string(relay_port));
-        gulliver::pseudalis_client::endpoint_for_tests(origin);
+        {
+            // Le faux Pseudalis, joint comme Pseudalis ouvert dans le service : par un appel direct (7.46.0).
+            gulliver::pseudalis_client::direct_access fake;
+            fake.available = []() { return true; };
+            fake.anonymize = [origin](const std::string& text, gulliver::cancellable*, std::string& answer,
+                std::string& error) {
+                httplib::Client c(origin);
+                json body = json::object();
+                body["text"] = text;
+                body["session"] = true;
+                const auto r = c.Post("/v1/text/anonymize", body.dump(), "application/json");
+                if (!r || r->status != 200)
+                {
+                    error = "Pseudalis refuses the text";
+                    return false;
+                }
+                answer = r->body;
+                return true;
+            };
+            gulliver::pseudalis_client::direct_for_tests(fake);
+        }
         gulliver::relay_origin_for_tests("claude", origin);
         gulliver::relay_origin_for_tests("ollama", origin);
 
@@ -2595,7 +2615,7 @@ int main(int argc, char** argv)
                 std::lock_guard<std::mutex> lock(mock.m);
                 mock.mode = "ok";
             }
-            check(!old && out3.empty() && old_error.find("3.1.0") != std::string::npos,
+            check(!old && out3.empty() && old_error.find("no values") != std::string::npos,
                 "a Pseudalis that gives no values refuses the text, which does not leave (" + old_error + ")");
         }
 
@@ -2988,16 +3008,17 @@ int main(int argc, char** argv)
                 || line.find("Jean Dupont") != std::string::npos;
         check(!leaked, "the log names no key and no value of the discussions");
         relay.stop();
-        gulliver::pseudalis_client::endpoint_for_tests("");
-        // L'état de Pseudalis nomme par un code pourquoi il n'est pas joint, qu'il soit sur ce Mac ou non.
+        gulliver::pseudalis_client::direct_for_tests(gulliver::pseudalis_client::direct_access());
+        // Sans Pseudalis ouvert dans le service, l'état le dit par son code, et aucun texte ne part.
         {
             gulliver::pseudalis_client client;
             const json s = client.status();
-            const std::string code = s["code"].as_string();
-            const bool coherent = s["found"].as_bool(false) ? code.empty() && s["reason"].as_string().empty()
-                : (code == "not_installed" || code == "no_authority" || code == "unprotected" || code == "failed")
-                    && !s["reason"].as_string().empty();
-            check(coherent, "the state of Pseudalis names by a code why it is not reached (" + s.dump() + ")");
+            std::string out, error;
+            std::vector<std::pair<std::string, std::string>> values;
+            const bool refused = !client.protect("Bonjour Jean Dupont", false, nullptr, out, values, error);
+            check(!s["found"].as_bool(true) && s["code"].as_string() == "not_open" && !s["reason"].as_string().empty()
+                    && refused && out.empty() && error.find("not opened") != std::string::npos,
+                "without Pseudalis opened in the service, its state says so and no text leaves (" + s.dump() + ")");
         }
         // Pseudalis ouvert dans le service (7.38.0) : le relais passe par lui, sans HTTPS, tant qu'il est ouvert.
         {
