@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../base/dlib_restant.h"
+#include "../base/numeric_constants.h"
 #include "../documents/pdf_text.h"
 #include "../documents/pdf_rewrite.h"
 #include "pii_detector.h"

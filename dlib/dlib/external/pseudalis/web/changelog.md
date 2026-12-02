@@ -2,6 +2,16 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.4 — 2 décembre 2026
+
+### Plateforme
+
+- **Le ZIP, les documents et la détection, hors des deux modèles appris, ne prennent plus rien à dlib** (phase 2, étapes 2.2 à 2.4). Le compresseur et le décompresseur deflate, les paquets Office, le texte et la réécriture des PDF, le lecteur XML, la reconnaissance des types de fichiers, les règles de détection, les lexiques, les dates, le pseudonymiseur et les anonymiseurs se compilent seuls, sans le dossier de dlib. Il leur suffisait de l'erreur de base, de la constante pi (même valeur que dlib) et des vérifications internes (`PSD_CHECK`).
+- Le compresseur reste celui copié de dlib : zlib écrit d'autres octets (essayé sur 4 fichiers du corpus, 3 diffèrent), et la règle de cette phase est l'identité des documents produits.
+- Vérifié par le juge : 0 différence sur les 28 documents (182 demandes) ; `test_engine` et `test_outils_moteur` verts.
+
+---
+
 ## 4.0.3 — 2 décembre 2026
 
 ### Plateforme

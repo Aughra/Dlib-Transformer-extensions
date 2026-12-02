@@ -14,7 +14,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../base/dlib_restant.h"
+#include "../base/error.h"
 
 namespace psd
 {

@@ -11,7 +11,7 @@
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.3 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.4 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 

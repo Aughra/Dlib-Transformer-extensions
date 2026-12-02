@@ -22,7 +22,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include "../base/dlib_restant.h"
+#include "../base/error.h"
 #include "pii_types.h"
 #include "pii_lexicons.h"
 #include "date_formats.h"

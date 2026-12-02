@@ -14,8 +14,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../base/dlib_restant.h"
-#include "../base/dlib_restant.h"
+#include "../base/error.h"
 #include "pii_types.h"
 #include "unicode_text.h"
 
@@ -301,8 +300,8 @@ namespace psd
         const std::vector<double>& confidences = std::vector<double>()
     )
     {
-        DLIB_CASSERT(units.size() == classes.size());
-        DLIB_CASSERT(confidences.empty() || confidences.size() == classes.size());
+        PSD_CHECK(units.size() == classes.size());
+        PSD_CHECK(confidences.empty() || confidences.size() == classes.size());
         std::vector<pii_span> spans;
         std::size_t k = 0;
         while (k < classes.size())
@@ -338,7 +337,7 @@ namespace psd
         std::vector<pii_span> out;
         for (const pii_span& s : spans)
         {
-            DLIB_ASSERT(s.begin <= s.end && s.end <= text.size(), "\t coarsen_pii_spans(): a span lies outside the text");
+            PSD_ASSERT(s.begin <= s.end && s.end <= text.size(), "\t coarsen_pii_spans(): a span lies outside the text");
             pii_span c = s;
             c.type = s.type != pii_type::none ? s.type : pii_type_from_label(s.label);
             c.label = pii_type_keyword(c.type);
@@ -410,7 +409,7 @@ namespace psd
         const std::vector<std::string>& labels = std::vector<std::string>()
     )
     {
-        DLIB_CASSERT(truth.size() == predicted.size());
+        PSD_CHECK(truth.size() == predicted.size());
         auto counted = [&](const pii_span& s) {
             return labels.empty() || std::find(labels.begin(), labels.end(), s.label) != labels.end();
         };

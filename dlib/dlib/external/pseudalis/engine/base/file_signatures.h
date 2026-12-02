@@ -13,7 +13,8 @@
 #include <vector>
 #include <stdexcept>
 
-#include "../base/dlib_restant.h"
+#include <cmath>
+#include <cstring>
 
 namespace psd
 {

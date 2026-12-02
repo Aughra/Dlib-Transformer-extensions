@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.4 : ZIP, documents et détection sans dlib (phase 2, étapes 2.2 à 2.4)
+
+- **Quoi** : les copies du ZIP, des documents, de la reconnaissance des types de fichiers et de privacy (hors marqueur de séquences et modèle des passages) n'incluent plus `dlib_restant.h` : `psd::error`, `base/numeric_constants.h` (`pi`, valeur de dlib), `PSD_CHECK` et `PSD_ASSERT` (à la place de `DLIB_CASSERT` et `DLIB_ASSERT`). `base/serialisation.h` (lecture du format de dlib) écrit pour l'étape 2.5, pas encore branché.
+- **Fichiers** : `pseudalis/engine/zip/deflate.h`, `engine/documents/{pdf_text,xml_scanner}.h`, `engine/base/{file_signatures,numeric_constants,error,serialisation}.h`, `engine/privacy/{pii_types,pii_detector,pii_dataset,pdf_anonymizer,pii_sequence_tagger,pii_span_model}.h`, `common/version.h`, `web/openapi.json`, `web/changelog.md`, `docs/pseudalis/fusion-plan.md`, `docs/notes-pour-l-auteur.md` (commit de la ligne base64 du registre).
+- **Pourquoi** : phase 2 de la fusion ; trois étapes faites ensemble, ce n'étaient que des liens à couper (le code ne change pas).
+- **Étapes** : chiffrement, ZIP, documents et privacy hors modèles compilés seuls avec `-I engine` (sans dlib), sans avertissement ; juge 0 différence ; `test_engine` et `test_outils_moteur` verts.
+
 ## 2026-12-02 — Pseudalis 4.0.3 : les petits outils du moteur sans dlib (phase 2, étape 2.1)
 
 - **Quoi** : SHA-256, HMAC, PBKDF2 et AES du moteur par CommonCrypto (HKDF, FF1, chiffrement des IP bâtis dessus) ; CRC-32 par la zlib de macOS ; décodage base64 réécrit (`base64_decode`, `base64.cpp` retiré) ; suite figée du juge sous `PSEUDALIS_JUDGE_BUILD` ; `psd::error` à la place de `dlib::error`, mêmes textes. Nouveau test `test_outils_moteur` (chaque outil contre dlib, 63 400 comparaisons), étape « engine tools » du test complet (39 étapes). Défaut de l'original trouvé : la table du base64 de dlib a 255 cases, l'octet `0xFF` la lit hors limites (AddressSanitizer : `heap-buffer-overflow`) ; corrigé dans dlib (`base64_kernel_1.cpp`), entrée 38 des notes et ligne au registre de dlib.

@@ -189,7 +189,7 @@ namespace psd
             unsigned long hash_bits = 20
         ) : bits_(hash_bits)
         {
-            DLIB_CASSERT(10 <= hash_bits && hash_bits <= 26);
+            PSD_CHECK(10 <= hash_bits && hash_bits <= 26);
         }
 
         unsigned long hash_bits() const { return bits_; }
@@ -415,10 +415,10 @@ namespace psd
             const pii_tagger_training_options& options = pii_tagger_training_options()
         )
         {
-            DLIB_CASSERT(!examples.empty());
-            DLIB_CASSERT(options.c > 0 && options.epsilon > 0 && options.max_iterations > 0 &&
+            PSD_CHECK(!examples.empty());
+            PSD_CHECK(options.c > 0 && options.epsilon > 0 && options.max_iterations > 0 &&
                          options.num_threads > 0 && options.entity_loss >= 0);
-            DLIB_CASSERT(10 <= options.hash_bits && options.hash_bits <= 26);
+            PSD_CHECK(10 <= options.hash_bits && options.hash_bits <= 26);
             // The object changes only once training has succeeded.
             const pii_tagger_features fe(options.hash_bits);
             std::vector<pii_tagger_features::sequence_type> x;
@@ -433,7 +433,7 @@ namespace psd
                 y.push_back(pii_spans_to_bio(units, ex.spans, &misaligned));
                 x.push_back(fe.make_sequence(ex.text, tokens));
             }
-            DLIB_CASSERT(!x.empty(), "pii_sequence_tagger::train(): no token in the training examples");
+            PSD_CHECK(!x.empty(), "pii_sequence_tagger::train(): no token in the training examples");
             structural_sequence_labeling_trainer<pii_tagger_features> trainer(fe);
             trainer.set_c(options.c);
             trainer.set_epsilon(options.epsilon);
@@ -454,7 +454,7 @@ namespace psd
             const std::string& text
         ) const
         {
-            DLIB_CASSERT(is_trained(), "pii_sequence_tagger::find(): the tagger is not trained");
+            PSD_CHECK(is_trained(), "pii_sequence_tagger::find(): the tagger is not trained");
             const std::vector<pii_token> tokens = tokenize_for_tagging(text);
             if (tokens.empty()) return std::vector<pii_span>();
             // The extractor the labeler was trained with, so that both read the same features.

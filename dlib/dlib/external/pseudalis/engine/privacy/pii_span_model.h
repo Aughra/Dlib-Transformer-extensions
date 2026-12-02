@@ -80,7 +80,7 @@ namespace psd
             b.classes.reserve(classes.size());
             for (unsigned long c : classes)
             {
-                DLIB_ASSERT(c < 256);
+                PSD_ASSERT(c < 256);
                 b.classes.push_back(static_cast<unsigned char>(c));
             }
             return b;
@@ -318,7 +318,7 @@ namespace psd
 
         void set_window(long length)
         {
-            DLIB_CASSERT(16 <= length && length <= max_window);
+            PSD_CHECK(16 <= length && length <= max_window);
             std::lock_guard<std::mutex> lock(mutex_);
             window_ = length;
         }
@@ -342,26 +342,26 @@ namespace psd
             std::ostream* log = nullptr
         )
         {
-            DLIB_CASSERT(!training_set.empty());
-            DLIB_CASSERT(pii_bio_class_count() == static_cast<unsigned long>(num_classes));
-            DLIB_CASSERT(!options.window_lengths.empty() &&
+            PSD_CHECK(!training_set.empty());
+            PSD_CHECK(pii_bio_class_count() == static_cast<unsigned long>(num_classes));
+            PSD_CHECK(!options.window_lengths.empty() &&
                          options.window_lengths.size() == options.window_weights.size());
-            DLIB_CASSERT(options.batch_size > 0 && options.learning_rate > 0 && options.min_learning_rate >= 0 &&
+            PSD_CHECK(options.batch_size > 0 && options.learning_rate > 0 && options.min_learning_rate >= 0 &&
                          options.weight_decay >= 0);
             double weight_sum = 0;
             for (std::size_t k = 0; k < options.window_lengths.size(); ++k)
             {
-                DLIB_CASSERT(16 <= options.window_lengths[k] && options.window_lengths[k] <= max_window,
+                PSD_CHECK(16 <= options.window_lengths[k] && options.window_lengths[k] <= max_window,
                              "pii_span_model::train(): window lengths lie in [16, " << max_window << "]");
-                DLIB_CASSERT(options.window_weights[k] >= 0);
+                PSD_CHECK(options.window_weights[k] >= 0);
                 weight_sum += options.window_weights[k];
             }
-            DLIB_CASSERT(weight_sum > 0, "pii_span_model::train(): every window weight is 0");
+            PSD_CHECK(weight_sum > 0, "pii_span_model::train(): every window weight is 0");
             std::vector<privacy_impl::byte_example> data;
             data.reserve(training_set.size());
             for (const pii_example& ex : training_set)
                 if (!ex.text.empty()) data.push_back(privacy_impl::to_byte_example(ex));
-            DLIB_CASSERT(!data.empty());
+            PSD_CHECK(!data.empty());
 
             std::lock_guard<std::mutex> lock(mutex_);
             spares_.clear();
@@ -407,7 +407,7 @@ namespace psd
             unsigned long generation = 0;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                DLIB_CASSERT(trained_, "pii_span_model::find(): the model is not trained");
+                PSD_CHECK(trained_, "pii_span_model::find(): the model is not trained");
                 window = window_;
                 generation = generation_;
                 if (!spares_.empty())

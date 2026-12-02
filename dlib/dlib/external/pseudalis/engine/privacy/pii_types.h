@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <string>
 #include <vector>
-#include "../base/dlib_restant.h"
+#include "../base/error.h"
 
 namespace psd
 {

@@ -19,8 +19,8 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "../base/dlib_restant.h"
-#include "../base/dlib_restant.h"
+#include "../base/error.h"
+#include "../base/numeric_constants.h"
 #include "../zip/deflate.h"
 
 namespace psd
