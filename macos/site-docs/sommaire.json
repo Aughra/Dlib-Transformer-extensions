@@ -18,8 +18,8 @@
   "dlib/dlib/external/gulliver/README.md",
   "dlib/dlib/external/gulliver/web/changelog.md",
   "dlib/dlib/external/gulliver/tools/page_test/README.md",
-  "dlib/dlib/external/pseudalis/README.md",
-  "dlib/dlib/external/pseudalis/web/changelog.md",
+  "dlib/dlib/external/gulliver/pseudalis/README.md",
+  "dlib/dlib/external/gulliver/pseudalis/web/changelog.md",
   "build/bench/hebdo/*.md"
  ],
  "sections": [
@@ -212,7 +212,7 @@
      "desc": "Construire, lancer, utiliser et tester sur le Mac."
     },
     {
-     "path": "dlib/dlib/external/pseudalis/web/changelog.md",
+     "path": "dlib/dlib/external/gulliver/pseudalis/web/changelog.md",
      "title": "Notes de version de Pseudalis",
      "desc": "Ce que chaque version apporte."
     },
@@ -237,7 +237,7 @@
      "desc": "Son carnet de portage, à part."
     },
     {
-     "path": "dlib/dlib/external/pseudalis/README.md",
+     "path": "dlib/dlib/external/gulliver/pseudalis/README.md",
      "title": "README de Pseudalis",
      "desc": "De l'original, traduit en français."
     }

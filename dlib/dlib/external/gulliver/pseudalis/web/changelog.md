@@ -2,6 +2,15 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.10 — 2 décembre 2026
+
+### Plateforme
+
+- **Le code de Pseudalis est rangé dans le dossier de Gulliver** (fusion, phase 3, étape 3.4, fin de la phase) : `dlib/dlib/external/pseudalis/` devient `dlib/dlib/external/gulliver/pseudalis/`, sans changement de contenu. Le dossier de dlib ne contient plus rien de Pseudalis. La construction reste à part (`cmake -S dlib/dlib/external/gulliver/pseudalis -B build/macos-pseudalis`), et Gulliver copie toujours son moteur.
+- Vérifié : constructions de Pseudalis et de Gulliver sans avertissement depuis le nouveau dossier ; test complet de Pseudalis par Gulliver ; test complet de Gulliver.
+
+---
+
 ## 4.0.9 — 2 décembre 2026
 
 ### Plateforme

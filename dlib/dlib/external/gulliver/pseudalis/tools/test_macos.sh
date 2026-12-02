@@ -6,7 +6,7 @@
 # service séparé est retiré), où son lecteur fonctionne comme un dossier sans lettre, et affiche un résumé, une
 # ligne par étape.
 #
-#   bash dlib/dlib/external/pseudalis/tools/test_macos.sh [build folder]
+#   bash dlib/dlib/external/gulliver/pseudalis/tools/test_macos.sh [build folder]
 #
 # Dossier de build par défaut : build/macos-pseudalis à la racine du dépôt, et build/macos-gulliver pour Gulliver
 # (PSEUDALIS_TEST_GULLIVER), construit à son tour après lui.  Les tests du moteur et de l'hôte passent d'abord ;
@@ -24,7 +24,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 SOURCE=$(cd "$HERE/.." && pwd)
-ROOT=$(cd "$HERE/../../../../.." && pwd)
+ROOT=$(cd "$HERE/../../../../../.." && pwd)
 BUILD=${1:-$ROOT/build/macos-pseudalis}
 GULLIVER_BUILD=${PSEUDALIS_TEST_GULLIVER:-$ROOT/build/macos-gulliver}
 PORT=${PSEUDALIS_TEST_PORT:-18444}

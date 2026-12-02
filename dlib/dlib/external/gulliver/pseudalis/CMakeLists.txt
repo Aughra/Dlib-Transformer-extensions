@@ -6,14 +6,14 @@
 # propre copie (engine/), ses tests gardent l'empreinte des résultats de dlib (tests/empreinte.h), et le reste
 # vient de macOS (SQLite, zlib, CommonCrypto, Security).
 #
-#   cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja -DCMAKE_BUILD_TYPE=Release
+#   cmake -S dlib/dlib/external/gulliver/pseudalis -B build/macos-pseudalis -G Ninja -DCMAKE_BUILD_TYPE=Release
 #
 # Depuis Pseudalis 4.0.0, le service est celui de Gulliver, qui ouvre Pseudalis et sert sa page (web/) : cette
 # construction bâtit son moteur, <build>/bin/lib/libpseudalis-engine.dylib, que Gulliver charge, ses tests et ses
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.9 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.10 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 

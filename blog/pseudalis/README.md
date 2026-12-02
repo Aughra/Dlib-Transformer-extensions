@@ -11,3 +11,4 @@ Chaque sujet est proposé par l'humain. Le premier jet vient de l'humain, et rel
 5. [La serrure changée sans prévenir](05-la-serrure-changee.md)
 6. [Chez Gulliver](06-chez-gulliver.md)
 7. [Le moteur sans dlib](07-le-moteur-sans-dlib.md)
+8. [Le déménagement fini](08-le-demenagement-fini.md)

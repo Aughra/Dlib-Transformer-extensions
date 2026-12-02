@@ -9,9 +9,9 @@
 #include <mutex>
 
 // Le code de Pseudalis, compilé dans le service (fusion, étape 1d) : seul ce fichier l'inclut.
-#include "../../pseudalis/host/crypto.h"
-#include "../../pseudalis/host/describer.h"
-#include "../../pseudalis/host/service.h"
+#include "../pseudalis/host/crypto.h"
+#include "../pseudalis/host/describer.h"
+#include "../pseudalis/host/service.h"
 
 namespace gulliver
 {

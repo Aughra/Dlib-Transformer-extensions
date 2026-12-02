@@ -1,0 +1,61 @@
+# Pseudalis sur macOS, épisode 8 : le déménagement fini
+
+> **Repère de débit** : inchangé depuis l'épisode 7 : protection d'un texte de 30 029 octets en **0,45 s** (66 Ko/s) sur le Mac mini M5 Pro. Cette étape n'a touché ni au moteur ni à ses calculs.
+
+Suite de [l'épisode 7](07-le-moteur-sans-dlib.md) : le moteur sans dlib. Le moteur avait quitté dlib, mais il restait des cartons dans l'ancienne maison. Cette étape les a vidés, puis a rendu les clés.
+
+## Une porte qui ne menait plus nulle part
+
+Avant de vivre chez Gulliver, Pseudalis avait son propre service, à son adresse. Pour pseudonymiser un texte avant de l'envoyer à un modèle extérieur, Gulliver allait frapper à cette porte : il cherchait le dossier de Pseudalis sur le Mac, y lisait son numéro de port et son certificat, et lui écrivait par une connexion chiffrée.
+
+Le service séparé avait été retiré, et Gulliver passait depuis par un appel direct, d'une pièce à l'autre. Mais le vieux chemin était toujours là, prêt à servir si l'appel direct manquait. Un chemin qui lit un dossier du disque pour savoir où envoyer des textes personnels, c'est une porte de service qu'on ne surveille plus : mieux vaut la murer. On l'a fait, avec trois cents lignes. Désormais, si Pseudalis n'est pas ouvert dans le service, aucune question ne part par le relais pseudonymisé, et la fiche du relais le dit.
+
+## Garder le scellé sans garder l'huissier
+
+Quatre tests comparaient encore Pseudalis à dlib, résultat par résultat : les petits outils du moteur, ses deux modèles appris, le chiffrement du service et les outils de texte. Pour les faire tourner, il fallait compiler dlib à côté, ce qui revenait à garder un pied dans l'ancienne maison.
+
+On a donc demandé à dlib une dernière déposition. Chaque test a été compilé une fois contre dlib, hors du dépôt, et ses millions de résultats résumés en une empreinte, un code de 64 caractères qui change si un seul octet change, comme un scellé sur un carton. Cette empreinte est inscrite dans le test. Le code de Pseudalis, lancé sur les mêmes entrées, retrouve exactement les quatre empreintes de dlib. dlib n'a plus besoin d'être là.
+
+Un détail a demandé du soin : l'un des tests fabriquait ses entrées avec l'encodeur base64 de dlib. On l'a réécrit dans le test, et on a vérifié, entrée par entrée, qu'il écrivait les mêmes caractères que l'original avant de lui faire confiance.
+
+## Les derniers cartons
+
+Restaient trois objets empruntés. Les poids des deux modèles appris dormaient dans un exemple de dlib : ils ont été copiés à l'identique chez Pseudalis, et l'exemple garde son rôle, celui qui entraîne les modèles et écrit leurs poids. Le SQLite des tests venait de la copie que dlib embarque : c'est maintenant celui de macOS, que Gulliver utilisait déjà pour le service de Pseudalis. Et la bibliothèque HTTP de dlib ne servait plus à aucun test.
+
+Pour vérifier qu'il ne restait rien, on a construit Pseudalis dans un dossier neuf, puis demandé à l'outil de construction la liste de tous les fichiers qu'il avait lus : aucun ne venait de dlib.
+
+## Rendre les clés
+
+Le code de Pseudalis a enfin changé d'adresse : il vit maintenant dans le dossier de Gulliver, sous `pseudalis/`, et le dossier de dlib ne contient plus rien de lui. Le plan prévoyait aussi une seule construction pour les deux. On y a renoncé pour l'instant : les deux projets ont des tests qui portent le même nom, et les fondre demandait de tout renommer pour un gain mince. Chacun garde sa construction, et Gulliver copie toujours le moteur de Pseudalis.
+
+## Pour les curieux : étapes, empreintes et fichiers
+
+| Version | Étape | Vérification |
+|---|---|---|
+| Gulliver 7.46.0 | 3.1 : chemin HTTPS vers le service séparé retiré | Test du service, test complet de Gulliver : 0 échec |
+| Pseudalis 4.0.8 | 3.2 : tests de comparaison par empreinte | Quatre empreintes de dlib retrouvées ; test complet 42 sur 42 |
+| Pseudalis 4.0.9 | 3.3 : construction sans dlib | Aucun fichier de dlib dans les dépendances de Ninja ; juge : 0 différence sur 182 demandes |
+| Pseudalis 4.0.10, Gulliver 7.46.1 | 3.4 : code rangé dans `gulliver/pseudalis/` | Tests complets de Pseudalis et de Gulliver |
+
+Les empreintes, relevées sur dlib et retrouvées par Pseudalis :
+
+| Test | Résultats | Début de l'empreinte |
+|---|---|---|
+| `test_outils_moteur` | 64 400 | `c204ea32` |
+| `test_modeles_moteur` | 12 000 textes | `7cd00376` |
+| `test_crypto` | 12 000 | `8eae6c1b` |
+| `test_unicode` | 9 954 810 | `12faa392` |
+
+Le test des modèles tourne en 47 s avec le code de Pseudalis, contre 112 s pour sa version compilée contre dlib.
+
+La vérification de la construction :
+
+```
+ninja -t deps | grep /dlib/ | grep -v external/gulliver/pseudalis
+```
+
+ne rend aucune ligne. Aucun fichier de dlib n'a changé à cette étape.
+
+## La suite
+
+La fusion est faite : une seule application, un moteur à elle, et dlib rendu à son rôle de bibliothèque d'apprentissage, pour l'atelier d'entraînement à venir. Viennent maintenant les optimisations de Gulliver.
