@@ -11,7 +11,7 @@
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.4 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.5 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -135,6 +135,12 @@ if (PSEUDALIS_TESTS)
    target_compile_definitions(test_outils_moteur PRIVATE DLIB_NO_GUI_SUPPORT)
    target_link_libraries(test_outils_moteur PRIVATE z)
    target_compile_options(test_outils_moteur PRIVATE ${PSEUDALIS_WARNINGS})
+   # Les deux modèles appris du moteur (marqueur de séquences, modèle des passages) comparés à ceux de dlib, sur les
+   # mêmes octets (4.0.5, phase 2) : mêmes passages, même confiance au bit près.
+   add_executable(test_modeles_moteur tests/test_modeles_moteur.cpp ${PSEUDALIS_DLIB_DIR}/all/source.cpp)
+   target_include_directories(test_modeles_moteur PRIVATE ${PSEUDALIS_INCLUDE_DIR})
+   target_compile_definitions(test_modeles_moteur PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
+   target_link_libraries(test_modeles_moteur PRIVATE Threads::Threads z)
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
    # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.
    add_executable(essai tools/essai.cpp)

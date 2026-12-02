@@ -2,6 +2,16 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.5 — 2 décembre 2026
+
+### Plateforme
+
+- **Le marqueur de séquences ne passe plus par le SVM de dlib** (phase 2, étape 2.5). Le moteur lit les poids du marqueur au format de dlib par sa propre lecture (`base/serialisation.h` : entiers, chaînes, booléens, flottants, matrices), et calcule l'étiquetage le plus probable lui-même (Viterbi d'ordre 1, pas à pas comme dlib, égalités comprises). L'entraînement du marqueur, qui demande le SVM structurel de dlib, sort du moteur : Pseudalis ne s'entraîne jamais.
+- Nouveau test `test_modeles_moteur` : les deux modèles appris lus des mêmes octets par dlib et par le moteur, sur les textes du corpus du juge et 4 000 textes composés au hasard ; marqueur : 36 008 passages, 0 texte qui diffère (confiance comprise, au bit près). Une transition volontairement inversée y fait différer 415 textes : le test voit bien. Le test complet le lance : 40 étapes.
+- Vérifié par le juge : 0 différence (182 demandes) ; `test_engine` vert.
+
+---
+
 ## 4.0.4 — 2 décembre 2026
 
 ### Plateforme

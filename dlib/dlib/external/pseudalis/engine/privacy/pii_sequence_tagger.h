@@ -2,6 +2,9 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 // Repris de dlib (dlib/privacy/pii_sequence_tagger.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
 // moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
+// Étape 2.5 : le moteur ne fait que lire et appliquer le marqueur.  L'étiquetage le plus probable est calculé ici
+// (Viterbi d'ordre 1, celui de dlib/optimization/find_max_factor_graph_viterbi.h pas à pas, égalités comprises), et
+// les poids sont lus par base/serialisation.h ; l'entraînement (SVM structurel de dlib) reste à dlib et à l'atelier.
 #ifndef PSD_PII_SEQUENCE_TAGGER_H_
 #define PSD_PII_SEQUENCE_TAGGER_H_
 
@@ -9,11 +12,11 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
-#include "../base/dlib_restant.h"
-#include "../base/dlib_restant.h"
-#include "../base/dlib_restant.h"
+#include "../base/error.h"
+#include "../base/serialisation.h"
 #include "pii_types.h"
 #include "pii_dataset.h"
 #include "pii_detector.h"
@@ -207,36 +210,43 @@ namespace psd
             return static_cast<unsigned long>(privacy_impl::mix_label(feature, label) & ((1ULL << bits_) - 1));
         }
 
-        template <typename EXP>
+        /*
+            Ce que faisaient reject_labeling() et get_features() pour le labeler de dlib, à l'ordre 1 : label est
+            l'étiquette du mot, previous celle du mot d'avant quand il y en a un (has_previous).
+        */
         bool reject_labeling(
             const sequence_type& x,
-            const matrix_exp<EXP>& y,
+            unsigned long label,
+            bool has_previous,
+            unsigned long previous,
             unsigned long position
         ) const
         {
             // A span never crosses a line break or a tab: values end with their cell.
-            if (x[position].opens_segment && pii_bio_class_inside(y(0))) return true;
-            const unsigned long previous = y.size() > 1 ? y(1) : 0;
-            return !pii_bio_transition_allowed(previous, y(0));
+            if (x[position].opens_segment && pii_bio_class_inside(label)) return true;
+            return !pii_bio_transition_allowed(has_previous ? previous : 0, label);
         }
 
-        template <typename feature_setter, typename EXP>
-        void get_features(
-            feature_setter& set_feature,
+        // La somme des poids des traits, dans l'ordre où dlib les additionnait (fe_helpers::dot).
+        double score(
+            const std::vector<double>& w,
             const sequence_type& x,
-            const matrix_exp<EXP>& y,
+            unsigned long label,
+            bool has_previous,
+            unsigned long previous,
             unsigned long position
         ) const
         {
-            const unsigned long label = y(0);
+            double value = 0;
             for (std::uint32_t f : x[position].features)
-                set_feature(emission_index(f, label));
+                value += w[emission_index(f, label)];
             const unsigned long l = num_labels();
             const unsigned long base = 1UL << bits_;
-            if (y.size() > 1)
-                set_feature(base + y(1) * l + label);
+            if (has_previous)
+                value += w[base + previous * l + label];
             else
-                set_feature(base + l * l + label);
+                value += w[base + l * l + label];
+            return value;
         }
 
         sequence_type make_sequence(
@@ -368,20 +378,14 @@ namespace psd
             return seq;
         }
 
-        friend void serialize(const pii_tagger_features& item, std::ostream& out)
-        {
-            serialize("pii_tagger_features", out);
-            serialize(item.bits_, out);
-        }
-
         friend void deserialize(pii_tagger_features& item, std::istream& in)
         {
             std::string version;
-            deserialize(version, in);
+            serialisation::deserialize(version, in);
             if (version != "pii_tagger_features")
                 throw serialization_error("Unexpected version found while deserializing dlib::pii_tagger_features.");
             unsigned long bits = 0;
-            deserialize(bits, in);
+            serialisation::deserialize(bits, in);
             if (bits < 10 || bits > 26)
                 throw serialization_error("Invalid hash size found while deserializing dlib::pii_tagger_features.");
             item.bits_ = bits;
@@ -393,60 +397,10 @@ namespace psd
 
 // ----------------------------------------------------------------------------------------
 
-    struct pii_tagger_training_options
-    {
-        double c = 10;
-        double epsilon = 0.05;
-        unsigned long max_iterations = 200;
-        unsigned long num_threads = 2;
-        unsigned long hash_bits = 20;
-        double entity_loss = 2;
-        unsigned long max_cache_size = 0;
-        bool verbose = false;
-    };
-
     class pii_sequence_tagger
     {
     public:
         pii_sequence_tagger() = default;
-
-        void train(
-            const std::vector<pii_example>& examples,
-            const pii_tagger_training_options& options = pii_tagger_training_options()
-        )
-        {
-            PSD_CHECK(!examples.empty());
-            PSD_CHECK(options.c > 0 && options.epsilon > 0 && options.max_iterations > 0 &&
-                         options.num_threads > 0 && options.entity_loss >= 0);
-            PSD_CHECK(10 <= options.hash_bits && options.hash_bits <= 26);
-            // The object changes only once training has succeeded.
-            const pii_tagger_features fe(options.hash_bits);
-            std::vector<pii_tagger_features::sequence_type> x;
-            std::vector<std::vector<unsigned long>> y;
-            std::size_t misaligned = 0;
-            for (const pii_example& ex : examples)
-            {
-                const std::vector<pii_token> tokens = tokenize_for_tagging(ex.text);
-                if (tokens.empty()) continue;
-                std::vector<std::pair<std::size_t, std::size_t>> units;
-                for (const pii_token& t : tokens) units.push_back(std::make_pair(t.begin, t.end));
-                y.push_back(pii_spans_to_bio(units, ex.spans, &misaligned));
-                x.push_back(fe.make_sequence(ex.text, tokens));
-            }
-            PSD_CHECK(!x.empty(), "pii_sequence_tagger::train(): no token in the training examples");
-            structural_sequence_labeling_trainer<pii_tagger_features> trainer(fe);
-            trainer.set_c(options.c);
-            trainer.set_epsilon(options.epsilon);
-            trainer.set_max_iterations(options.max_iterations);
-            trainer.set_num_threads(options.num_threads);
-            trainer.set_max_cache_size(options.max_cache_size);
-            for (unsigned long label = 1; label < fe.num_labels(); ++label)
-                trainer.set_loss(label, options.entity_loss);
-            if (options.verbose) trainer.be_verbose();
-            labeler_ = trainer.train(x, y);
-            misaligned_ = misaligned;
-            trained_ = true;
-        }
 
         bool is_trained() const { return trained_; }
 
@@ -458,10 +412,10 @@ namespace psd
             const std::vector<pii_token> tokens = tokenize_for_tagging(text);
             if (tokens.empty()) return std::vector<pii_span>();
             // The extractor the labeler was trained with, so that both read the same features.
-            const pii_tagger_features& fe = labeler_.get_feature_extractor();
+            const pii_tagger_features& fe = fe_;
             const pii_tagger_features::sequence_type x = fe.make_sequence(text, tokens);
-            const std::vector<unsigned long> classes = labeler_(x);
-            const matrix<double,0,1>& w = labeler_.get_weights();
+            const std::vector<unsigned long> classes = label(x);
+            const std::vector<double>& w = weights_;
             std::vector<double> confidence(classes.size(), 1.0);
             std::vector<std::pair<std::size_t, std::size_t>> units;
             for (std::size_t i = 0; i < tokens.size(); ++i)
@@ -470,55 +424,107 @@ namespace psd
                 if (classes[i] == 0) continue;
                 double margin = 0;
                 for (std::uint32_t f : x[i].features)
-                    margin += w(fe.emission_index(f, classes[i])) - w(fe.emission_index(f, 0));
+                    margin += w[fe.emission_index(f, classes[i])] - w[fe.emission_index(f, 0)];
                 confidence[i] = 1.0 / (1.0 + std::exp(-margin));
             }
             return pii_bio_to_spans(units, classes, confidence);
         }
 
-        const pii_tagger_features& get_feature_extractor() const { return labeler_.get_feature_extractor(); }
-        std::size_t misaligned_spans() const { return misaligned_; }
+        const pii_tagger_features& get_feature_extractor() const { return fe_; }
 
-        /* The weights are written in single precision: the file is half as large, and a
-           relative error of 1e-7 on each weight changes no decision of the labeler. */
-        friend void serialize(const pii_sequence_tagger& item, std::ostream& out)
-        {
-            serialize("pii_sequence_tagger", out);
-            serialize(item.trained_, out);
-            if (!item.trained_) return;
-            serialize(item.labeler_.get_feature_extractor(), out);
-            const matrix<float,0,1> weights = matrix_cast<float>(item.labeler_.get_weights());
-            serialize(weights, out);
-        }
-
+        // Le marqueur écrit par dlib (pii_sequence_tagger) : son nom, s'il est entraîné, ses traits et ses poids en
+        // simple précision, rendus en double comme le faisait matrix_cast<double>.
         friend void deserialize(pii_sequence_tagger& item, std::istream& in)
         {
             std::string name;
-            deserialize(name, in);
+            serialisation::deserialize(name, in);
             if (name != "pii_sequence_tagger")
                 throw serialization_error("Unexpected version found while deserializing dlib::pii_sequence_tagger.");
             bool trained = false;
-            deserialize(trained, in);
-            sequence_labeler<pii_tagger_features> labeler;
+            serialisation::deserialize(trained, in);
+            pii_tagger_features fe;
+            std::vector<double> weights;
             if (trained)
             {
-                pii_tagger_features fe;
                 deserialize(fe, in);
-                matrix<float,0,1> weights;
-                deserialize(weights, in);
-                if (static_cast<unsigned long>(weights.size()) != fe.num_features())
+                std::vector<float> single;
+                serialisation::read_float_column(in, single);
+                if (static_cast<unsigned long>(single.size()) != fe.num_features())
                     throw serialization_error("The weights of a pii_sequence_tagger do not match its features.");
-                labeler = sequence_labeler<pii_tagger_features>(matrix_cast<double>(weights), fe);
+                weights.assign(single.begin(), single.end());
             }
-            item.labeler_ = labeler;
+            item.fe_ = fe;
+            item.weights_ = std::move(weights);
             item.trained_ = trained;
-            item.misaligned_ = 0;
         }
 
     private:
+        /*
+            L'étiquetage le plus probable de la suite x : le Viterbi d'ordre 1 de dlib
+            (find_max_factor_graph_viterbi, avec sequence_labeler::map_prob), dans le même ordre de calcul pour les
+            mêmes bits : pour chaque mot et chaque étiquette, la meilleure étiquette d'avant, la première à égalité
+            (comparaison stricte), une étiquette refusée valant -infini.
+        */
+        std::vector<unsigned long> label(const pii_tagger_features::sequence_type& x) const
+        {
+            const unsigned long n = static_cast<unsigned long>(x.size());
+            const unsigned long states = fe_.num_labels();
+            if (n == 0) return std::vector<unsigned long>();
+            const double minus_infinity = -std::numeric_limits<double>::infinity();
+            const auto factor = [&](unsigned long node, unsigned long current, bool has_previous, unsigned long previous) {
+                if (fe_.reject_labeling(x, current, has_previous, previous, node)) return minus_infinity;
+                return fe_.score(weights_, x, current, has_previous, previous, node);
+            };
+            struct cell
+            {
+                double val = -std::numeric_limits<double>::infinity();
+                unsigned long back = 0;
+            };
+            std::vector<cell> trellis(static_cast<std::size_t>(n) * states);
+            for (unsigned long s = 0; s < states; ++s)
+                trellis[s].val = factor(0, s, false, 0);
+            for (unsigned long node = 1; node < n; ++node)
+            {
+                const cell* before = &trellis[static_cast<std::size_t>(node - 1) * states];
+                cell* row = &trellis[static_cast<std::size_t>(node) * states];
+                for (unsigned long current = 0; current < states; ++current)
+                {
+                    unsigned long back = 0;
+                    double best = minus_infinity;
+                    for (unsigned long previous = 0; previous < states; ++previous)
+                    {
+                        const double temp = factor(node, current, true, previous) + before[previous].val;
+                        if (temp > best)
+                        {
+                            best = temp;
+                            back = previous;
+                        }
+                    }
+                    row[current].val = best;
+                    row[current].back = back;
+                }
+            }
+            std::vector<unsigned long> assignment(n);
+            unsigned long back = 0;
+            double best = minus_infinity;
+            const cell* last = &trellis[static_cast<std::size_t>(n - 1) * states];
+            for (unsigned long s = 0; s < states; ++s)
+                if (last[s].val > best)
+                {
+                    best = last[s].val;
+                    back = s;
+                }
+            for (unsigned long node = n; node-- > 0;)
+            {
+                assignment[node] = back;
+                back = trellis[static_cast<std::size_t>(node) * states + back].back;
+            }
+            return assignment;
+        }
+
         bool trained_ = false;
-        sequence_labeler<pii_tagger_features> labeler_;
-        std::size_t misaligned_ = 0;
+        pii_tagger_features fe_;
+        std::vector<double> weights_;
     };
 
 // ----------------------------------------------------------------------------------------

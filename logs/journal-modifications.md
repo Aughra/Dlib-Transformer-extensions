@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.5 : le marqueur de séquences sans le SVM de dlib (phase 2, étape 2.5)
+
+- **Quoi** : `pii_sequence_tagger` du moteur lit ses poids par `base/serialisation.h` (format de dlib) et calcule le Viterbi d'ordre 1 lui-même (ordre des sommes et égalités de `find_max_factor_graph_viterbi`) ; `train()` et l'écriture retirés du moteur. Nouveau test `test_modeles_moteur` (les deux modèles, dlib contre moteur), étape « engine models » du test complet (40 étapes).
+- **Fichiers** : `pseudalis/engine/privacy/pii_sequence_tagger.h`, `engine/base/serialisation.h`, `tests/test_modeles_moteur.cpp`, `CMakeLists.txt`, `tools/test_macos.sh`, `common/version.h`, `web/openapi.json`, `web/changelog.md`, `docs/pseudalis/fusion-plan.md`, `docs/pseudalis/guide.md`, `docs/memo-portage-macos-arm64.md`, `CLAUDE.md`.
+- **Pourquoi** : phase 2 de la fusion ; le moteur ne fait qu'appliquer le marqueur.
+- **Étapes** : `test_modeles_moteur` : 4 014 textes, marqueur 36 008 passages, 0 différence ; mutation (transition inversée) : 415 textes diffèrent ; mutation (égalités en `>=`) : aucune différence (deux scores égaux en double ne se présentent pas) ; juge 0 différence ; `test_engine` vert.
+
 ## 2026-12-02 — Pseudalis 4.0.4 : ZIP, documents et détection sans dlib (phase 2, étapes 2.2 à 2.4)
 
 - **Quoi** : les copies du ZIP, des documents, de la reconnaissance des types de fichiers et de privacy (hors marqueur de séquences et modèle des passages) n'incluent plus `dlib_restant.h` : `psd::error`, `base/numeric_constants.h` (`pi`, valeur de dlib), `PSD_CHECK` et `PSD_ASSERT` (à la place de `DLIB_CASSERT` et `DLIB_ASSERT`). `base/serialisation.h` (lecture du format de dlib) écrit pour l'étape 2.5, pas encore branché.

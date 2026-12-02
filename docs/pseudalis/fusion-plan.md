@@ -34,7 +34,7 @@ Le moteur prend à dlib environ 31 000 lignes : `dlib/privacy` (détecteur, lexi
 | 2.2 (Pseudalis 4.0.4) | ZIP et deflate : la copie ne prend plus que `psd::error` ; le compresseur reste celui de dlib (zlib écrit d'autres octets : 3 fichiers sur 4 essayés), zlib ira avec les optimisations | Compilé sans le dossier de dlib ; juge : 0 différence |
 | 2.3 (Pseudalis 4.0.4) | Documents : XML, paquets Office, texte et réécriture des PDF, images, types de fichiers ; `pi` dans `base/numeric_constants.h` (valeur de dlib) | Compilé sans le dossier de dlib ; juge : 0 différence |
 | 2.4 (Pseudalis 4.0.4) | Règles de détection, lexiques, dates, pseudonymiseur, anonymiseurs Office et PDF ; `DLIB_CASSERT` devient `PSD_CHECK` (lève une `psd::error`), `DLIB_ASSERT` (déjà coupée dans le moteur) `PSD_ASSERT` | Compilé sans le dossier de dlib (`document_anonymizer.h` compris) ; juge : 0 différence |
-| 2.5 | Le marqueur de séquences (SVM structurel) : sa lecture et son calcul | Juge |
+| 2.5 (Pseudalis 4.0.5) | Le marqueur de séquences : lecture du format de dlib (`base/serialisation.h`) et Viterbi d'ordre 1 à lui ; l'entraînement (SVM structurel) sort du moteur | `test_modeles_moteur` : 36 008 passages, 0 texte qui diffère (une erreur volontaire en fait différer 415) ; juge : 0 différence |
 | 2.6 | Le modèle des passages (transformer) : son calcul hors de `dlib/dnn`, avec les noyaux de Gulliver ou en C++ simple | Juge (mêmes passages trouvés) |
 | 2.7 | Le moteur construit sans `dlib/all/source.cpp` | Juge, test complet de Pseudalis par Gulliver |
 

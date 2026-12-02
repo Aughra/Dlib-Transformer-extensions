@@ -60,6 +60,8 @@ step "engine tests" "all tests passed" "$BUILD/bin/test_engine"
 step "host tests" "all tests passed" "$BUILD/bin/test_host"
 # Les petits outils du moteur (CommonCrypto, zlib, base64) comparés à ceux de dlib (4.0.3).
 step "engine tools" ", 0 différence" "$BUILD/bin/test_outils_moteur"
+# Les deux modèles appris du moteur comparés à ceux de dlib (4.0.5), sur les textes du corpus du juge s'il existe.
+step "engine models" "marqueur : [0-9]+ passages, 0 textes qui diff.*: [0-9]+ passages, 0 textes qui diff" "$BUILD/bin/test_modeles_moteur" "$ROOT/build/pseudalis-juge/corpus"
 # Les petits travaux du test (JSON, adresses, archives ZIP), en C++ depuis Pseudalis 3.4.0 : tools/essai.cpp.
 ESSAI=$BUILD/tools/essai
 
