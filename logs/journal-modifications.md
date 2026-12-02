@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.2 : copier l'arbre privacy de dlib dans le moteur (phase 2, étape 2.0b)
+
+- **Quoi** : `dlib/crypto`, `dlib/zip`, `dlib/documents`, `dlib/privacy`, `crc32`, `base64` et le début de `data_io/language_model_data.h` (types de fichiers) recopiés tels quels dans `engine/` (espace de noms `psd`, gardes `PSD_`, note de reprise en tête de chaque fichier, commentaires d'origine gardés) ; le moteur inclut ces copies ; ce qui vient encore de dlib passe par `engine/base/dlib_restant.h`.
+- **Fichiers** : `dlib/dlib/external/pseudalis/engine/{base,crypto,zip,documents,privacy}/`, `engine/{crypto,zip,documents,privacy}.h`, `engine/engine.cpp`, `engine/archives.cpp`, `CMakeLists.txt`, `common/version.h`, `web/openapi.json`, `web/changelog.md`, `docs/pseudalis/fusion-plan.md`.
+- **Pourquoi** : les en-têtes de privacy incluent ceux de crypto, zip et documents par des chemins relatifs ; on copie donc tout l'arbre d'abord, puis chaque étape rend un morceau indépendant de dlib dans la copie.
+- **Étapes** : build du moteur du juge sans avertissement ; juge 28 documents, 182 demandes, 0 différence ; 2 171 symboles `psd::` et aucun symbole privacy de dlib dans le moteur ; `test_engine` vert.
+
 ## 2026-12-01 — Pseudalis 4.0.1 : le juge de la phase 2 (moteur sans dlib)
 
 - **Quoi** : `tools/juge_moteur.cpp` (deux moteurs chargés par `dlopen`, même clé, mêmes options ; pour chaque document du corpus, dans l'ordre : protection avec et sans étiquettes, restauration de chacune, nom, et pour un texte détection et protection du texte avec et sans étiquettes ; résultats JSON et octets comparés) ; cible `pseudalis-engine-juge` (construite à la demande, `bin/lib/juge/`) avec `DLIB_DETERMINISTIC_RANDOM_FOR_TESTS` et `PSEUDALIS_JUDGE_BUILD` ; `dlib/dlib/crypto/secure_random.h` : suite figée (splitmix64) sous ce drapeau seulement ; garde dans `engine/engine_api.cpp` (`#error` si le drapeau arrive sans `PSEUDALIS_JUDGE_BUILD`) ; `tools/juge_corpus.sh` (28 documents : textes, CSV, TSV, Markdown, JSON, XML, YAML, journal, HTML, Word par `textutil`, PDF par `cupsfilter`, ZIP et tar.gz d'un dossier, 6 PDF de `/Library/Documentation`) ; référence gardée dans `build/pseudalis-juge/reference/`. Plan de la phase 2 (étapes 2.0 à 2.7) dans `docs/pseudalis/fusion-plan.md`.

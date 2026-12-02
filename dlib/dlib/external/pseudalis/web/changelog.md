@@ -2,6 +2,14 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.2 — 2 décembre 2026
+
+### Plateforme
+
+- **Le moteur porte sa propre copie du code de dlib.** Le chiffrement, le ZIP, les documents et la détection des données personnelles (`dlib/crypto`, `dlib/zip`, `dlib/documents`, `dlib/privacy`, `crc32`, `base64` et la reconnaissance des types de fichiers) sont repris dans `engine/`, dans l'espace de noms `psd`. Le moteur ne les prend plus à dlib. Ce qu'il emprunte encore à dlib (sérialisation, SVM structurel du marqueur de séquences, réseau de neurones du modèle des passages, erreurs et assertions) passe par un seul fichier, `engine/base/dlib_restant.h`, que les étapes suivantes videront. Vérifié par le juge : 0 différence sur les 28 documents (182 demandes), `test_engine` vert.
+
+---
+
 ## 4.0.1 — 1er décembre 2026
 
 ### Plateforme

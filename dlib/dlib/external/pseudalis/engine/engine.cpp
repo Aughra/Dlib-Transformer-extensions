@@ -13,10 +13,10 @@
 #include <stdexcept>
 #include <vector>
 
-#include <dlib/base64.h>
-#include <dlib/crypto/secure_random.h>
-#include <dlib/privacy.h>
-#include <dlib/privacy/pii_recognizers.h>
+#include "base/base64.h"
+#include "crypto/secure_random.h"
+#include "privacy.h"
+#include "privacy/pii_recognizers.h"
 
 #include "../common/file_kinds.h"
 #include "archives.h"
@@ -36,7 +36,7 @@ namespace pseudalis
 
     namespace
     {
-        using namespace dlib;
+        using namespace psd;
 
         std::string lower(std::string s)
         {
@@ -884,7 +884,7 @@ namespace pseudalis
         text_verdict through_and_through(const std::string& bytes, const std::string& base)
         {
             if (bytes.empty()) return text_verdict::text;
-            for (const auto& sig : dlib::impl::signatures)
+            for (const auto& sig : psd::impl::signatures)
             {
                 // "BM" et "MZ" ouvrent aussi des textes : une image bitmap ou un programme échoue à la
                 // lecture ci-dessous.
@@ -901,7 +901,7 @@ namespace pseudalis
             const unsigned char* d = reinterpret_cast<const unsigned char*>(text.data());
             const size_t n = text.size();
             if (n == 0) return text_verdict::text;
-            if (!dlib::impl::is_text_content(d, n) || dlib::impl::calculate_entropy(d, n) >= 6.5)
+            if (!psd::impl::is_text_content(d, n) || psd::impl::calculate_entropy(d, n) >= 6.5)
                 return text_verdict::other;
             // U+FFFE et U+FFFF, et U+FFFD que le décodage a écrit pour un caractère qu'il n'a pas pu lire.
             const unsigned char last = &text == &decoded ? 0xBD : 0xBE;
@@ -1675,7 +1675,7 @@ namespace pseudalis
         p_->popt = popt;
         {
             // La clé de séance : les substituts faits sous une autre clé restent tels quels, reconnus sans être ouverts.
-            std::string session = dlib::generate_secure_random_bytes(32);
+            std::string session = psd::generate_secure_random_bytes(32);
             pseudonymizer_options sopt = popt;
             sopt.opaque_substitutes = true;
             p_->session.reset(new pseudonymizer(pseudonymization_key::from_bytes(session), sopt));
@@ -1930,7 +1930,7 @@ namespace pseudalis
 
     engine::one_time_key::one_time_key(const engine& e) : s_(new state)
     {
-        std::string key = dlib::generate_secure_random_bytes(32);
+        std::string key = psd::generate_secure_random_bytes(32);
         // Les substituts connus, faits sous une autre clé jetable, restent tels quels : reconnus sans être ouverts.
         pseudonymizer_options popt = e.p_->popt;
         popt.opaque_substitutes = true;

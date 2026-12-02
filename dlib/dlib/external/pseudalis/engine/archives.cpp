@@ -8,9 +8,9 @@
 #include <cstring>
 #include <utility>
 
-#include <dlib/crc32.h>
-#include <dlib/zip/deflate.h>
-#include <dlib/zip/zip_archive.h>
+#include "base/crc32.h"
+#include "zip/deflate.h"
+#include "zip/zip_archive.h"
 
 namespace pseudalis
 {
@@ -308,8 +308,8 @@ namespace pseudalis
     std::string gzip_compress(const std::string& data)
     {
         std::string out("\x1F\x8B\x08\x00\x00\x00\x00\x00\x00\xFF", 10);
-        out += dlib::deflate_raw(data, 6);
-        dlib::crc32 crc;
+        out += psd::deflate_raw(data, 6);
+        psd::crc32 crc;
         crc.add(data);
         put_le32(out, static_cast<uint32_t>(crc.get_checksum()));
         put_le32(out, static_cast<uint32_t>(data.size() & 0xFFFFFFFFu));
@@ -351,7 +351,7 @@ namespace pseudalis
             std::string member;
             try
             {
-                member = dlib::inflate_raw(data.data() + p, data.size() - p,
+                member = psd::inflate_raw(data.data() + p, data.size() - p,
                                            static_cast<size_t>(max_size - std::min<uint64_t>(max_size, out.size())),
                                            &consumed);
             }
@@ -361,7 +361,7 @@ namespace pseudalis
             }
             p += consumed;
             if (p + 8 > data.size()) throw archive_error("gzip: the stream is cut short");
-            dlib::crc32 crc;
+            psd::crc32 crc;
             crc.add(member);
             if (get_le32(data, p) != static_cast<uint32_t>(crc.get_checksum()))
                 throw archive_error("gzip: the checksum does not match");
@@ -382,14 +382,14 @@ namespace pseudalis
         std::vector<archive_entry> out;
         try
         {
-            dlib::zip_limits zl;
+            psd::zip_limits zl;
             zl.max_entry_size = limits.max_entry_size;
             zl.max_total_size = limits.max_total_size;
             zl.max_entries = limits.max_entries;
-            const dlib::zip_archive_reader z(bytes, zl);
+            const psd::zip_archive_reader z(bytes, zl);
             for (size_t i = 0; i < z.entries().size(); ++i)
             {
-                const dlib::zip_entry_info& info = z.entries()[i];
+                const psd::zip_entry_info& info = z.entries()[i];
                 if (info.flags & 1) throw archive_error("ZIP: " + info.name + " is encrypted");
                 archive_entry e;
                 e.name = info.name;
@@ -415,7 +415,7 @@ namespace pseudalis
         if (k == archive_kind::tar) return write_tar(entries);
         if (k == archive_kind::tar_gz) return gzip_compress(write_tar(entries));
         if (k != archive_kind::zip) throw archive_error("not an archive");
-        dlib::zip_archive_writer w(6);
+        psd::zip_archive_writer w(6);
         for (const archive_entry& e : entries)
         {
             if (!e.regular) continue;

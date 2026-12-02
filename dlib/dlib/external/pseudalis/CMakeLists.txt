@@ -11,7 +11,7 @@
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.1 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.2 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -69,7 +69,7 @@ configure_file(cmake/build_stamp.h.in ${CMAKE_BINARY_DIR}/generated/build_stamp.
 # ---------------------------------------------------------------------------------------------
 # Les sources du moteur : la bibliothèque et test_engine.
 
-set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp
+set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp engine/base/base64.cpp
    ${PSEUDALIS_DLIB_DIR}/all/source.cpp)
 # Les sources de dlib gardent les avertissements de leur propre build.
 set_source_files_properties(${PSEUDALIS_DLIB_DIR}/all/source.cpp PROPERTIES COMPILE_OPTIONS "-w")
