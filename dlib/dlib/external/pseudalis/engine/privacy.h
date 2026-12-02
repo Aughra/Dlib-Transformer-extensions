@@ -19,12 +19,9 @@
 #include "privacy/pii_dataset.h"
 
 /*
-    The learned recognizers are kept out of this header, since they pull in the machine
-    learning parts of dlib. Include them where they are used:
-
-        #include <dlib/privacy/pii_sequence_tagger.h>   // structural SVM sequence labeler
-        #include <dlib/privacy/pii_span_model.h>        // byte level transformer
-        #include <dlib/privacy/pii_recognizers.h>       // both read and attached to a detector
+    Les deux reconnaisseurs appris restent hors de cet en-tête : privacy/pii_sequence_tagger.h (le marqueur de
+    séquences), privacy/pii_span_model.h (le modèle des passages) et privacy/pii_recognizers.h (les deux, lus et
+    branchés sur un détecteur).  Depuis l'étape 2.6, ils ne prennent plus rien à dlib non plus.
 */
 
 #endif // PSD_PRIVACY_

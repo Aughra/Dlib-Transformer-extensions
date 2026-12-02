@@ -7,7 +7,7 @@ Décision de l'humain (2026-12-01) : une seule application, Gulliver, avec un bo
 | Phase | But | Fin de la phase |
 |---|---|---|
 | 1. Une seule application | Le service de Gulliver fait tout ce que faisait celui de Pseudalis | Le service séparé (port 18444) ne tourne plus ; le test complet de Pseudalis passe sur Gulliver |
-| 2. Pseudalis sans dlib | Le moteur (détection, remplacement, documents) réécrit hors de dlib, octets identiques | `libpseudalis-engine.dylib` ne contient plus dlib |
+| 2. Pseudalis sans dlib | Le moteur (détection, remplacement, documents) réécrit hors de dlib, octets identiques | `libpseudalis-engine.dylib` ne contient plus dlib : **fait le 2026-12-02** (Pseudalis 4.0.7) |
 | 3. Le ménage | Le dossier `pseudalis/` disparaît | dlib ne sert plus qu'à l'atelier d'entraînement à venir |
 
 ## Phase 1, étape par étape
@@ -36,7 +36,7 @@ Le moteur prend à dlib environ 31 000 lignes : `dlib/privacy` (détecteur, lexi
 | 2.4 (Pseudalis 4.0.4) | Règles de détection, lexiques, dates, pseudonymiseur, anonymiseurs Office et PDF ; `DLIB_CASSERT` devient `PSD_CHECK` (lève une `psd::error`), `DLIB_ASSERT` (déjà coupée dans le moteur) `PSD_ASSERT` | Compilé sans le dossier de dlib (`document_anonymizer.h` compris) ; juge : 0 différence |
 | 2.5 (Pseudalis 4.0.5) | Le marqueur de séquences : lecture du format de dlib (`base/serialisation.h`) et Viterbi d'ordre 1 à lui ; l'entraînement (SVM structurel) sort du moteur | `test_modeles_moteur` : 36 008 passages, 0 texte qui diffère (une erreur volontaire en fait différer 415) ; juge : 0 différence |
 | 2.6 (Pseudalis 4.0.6) | Le modèle des passages (transformer) : lu au format de dlib et calculé en C++ simple (`engine/privacy/pii_span_network.h`), opération par opération comme le code processeur de dlib (FMA du produit, pas de FMA dans la norme RMS, RoPE en partie fusionnée, scores vectorisés sous 29 octets) ; sans état ni verrou | `test_modeles_moteur` : 3 graines, 0 texte qui diffère (logits et confiance au bit près) ; juge : 0 différence |
-| 2.7 | Le moteur construit sans `dlib/all/source.cpp` | Juge, test complet de Pseudalis par Gulliver |
+| 2.7 (Pseudalis 4.0.7) | Le moteur construit sans `dlib/all/source.cpp` ni le dossier de dlib ; `dlib_restant.h` retiré ; avertissements de Pseudalis activés | Aucun symbole `dlib::` (6 765 avant), 9,2 Mo au lieu de 12,1 ; juge : 0 différence ; test complet 40 étapes sur 40 |
 
 ## Décisions
 

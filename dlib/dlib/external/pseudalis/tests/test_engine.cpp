@@ -11,10 +11,11 @@
 #include <string>
 #include <vector>
 
-#include <dlib/crypto/crypto_utils.h>
-#include <dlib/crypto/sha256.h>
-#include <dlib/documents/document_image.h>
-#include <dlib/zip/zip_archive.h>
+#include "../engine/crypto/crypto_utils.h"
+#include "../engine/crypto/sha256.h"
+#include "../engine/documents/document_image.h"
+#include "../engine/zip/zip_archive.h"
+
 
 #include "../common/engine_api.h"
 #include "../common/json.h"
@@ -81,8 +82,8 @@ namespace
 
     std::string sha256_of(const std::string& data)
     {
-        const std::array<unsigned char, 32> d = dlib::sha256_digest(data);
-        return dlib::to_hex(d.data(), d.size());
+        const std::array<unsigned char, 32> d = psd::sha256_digest(data);
+        return psd::to_hex(d.data(), d.size());
     }
 
     // L'entrée path de l'archive data nommée name, telle que le service la demande au moteur.
@@ -182,7 +183,7 @@ int main()
     CHECK(back == letter);
 
     // Une image seule devient un fichier texte avec sa description protégée.
-    const std::string png = dlib::encode_png(std::string("\x10\x20\x30\x40\x50\x60", 6), 2, 1, 3);
+    const std::string png = psd::encode_png(std::string("\x10\x20\x30\x40\x50\x60", 6), 2, 1, 3);
     seen_pictures.clear();
     CHECK(process(e, "anonymize", "photo.png", png, res, out));
     CHECK(res["name"].str() == "photo.png.txt" && res["kind"].str() == "image" && res["pictures"].size() == 1);
@@ -214,7 +215,7 @@ int main()
     // Une image dans un document Word : sa description protégée à sa place.
     {
         const std::string rels_type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
-        dlib::zip_archive_writer w;
+        psd::zip_archive_writer w;
         w.add("[Content_Types].xml",
               "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
               "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -240,7 +241,7 @@ int main()
         const std::string docx = w.finish();
         seen_pictures.clear();
         CHECK(process(e, "anonymize", "lettre.docx", docx, res, out));
-        const dlib::zip_archive_reader z(out);
+        const psd::zip_archive_reader z(out);
         const std::string xml = z.contains("word/document.xml") ? z.read("word/document.xml") : std::string();
         CHECK(seen_pictures.size() == 1 && xml.find("[Image@") != std::string::npos);
         CHECK(xml.find("Dupont") == std::string::npos && xml.find("jean.dupont@") == std::string::npos &&
@@ -253,7 +254,7 @@ int main()
         seen_pictures.clear();
         CHECK(process(e, "anonymize", "lettre.docx", docx, res, out));
         description_given = careless;
-        const dlib::zip_archive_reader again(out);
+        const psd::zip_archive_reader again(out);
         const std::string xml2 = again.contains("word/document.xml") ? again.read("word/document.xml") : "";
         CHECK(seen_pictures.size() == 1 && xml2.find("in her garden") != std::string::npos &&
               xml2.find("Marchand") == std::string::npos && xml2.find("[Image@" + id + " : ") != std::string::npos);
@@ -261,7 +262,7 @@ int main()
         // valeurs reviennent.
         std::string restored_docx;
         CHECK(process(e, "restore", "lettre.docx", out, res, restored_docx));
-        const dlib::zip_archive_reader rz(restored_docx);
+        const psd::zip_archive_reader rz(restored_docx);
         const std::string rxml = rz.contains("word/document.xml") ? rz.read("word/document.xml") : std::string();
         CHECK(rxml.find("[Image@") == std::string::npos && rxml.find("in her garden") == std::string::npos &&
               rxml.find("Marie Curie") != std::string::npos && rxml.find("Jeanne Marchand") != std::string::npos);
@@ -294,7 +295,7 @@ int main()
     const std::string tgz = pseudalis::write_archive(pseudalis::archive_kind::tar_gz, inner);
     const std::vector<pseudalis::archive_entry> again = pseudalis::read_archive(pseudalis::archive_kind::tar_gz, tgz);
     CHECK(again.size() == 1 && again[0].name == inner[0].name && again[0].data == inner[0].data);
-    dlib::zip_archive_writer w;
+    psd::zip_archive_writer w;
     w.add("dossier/", "", false);
     w.add("dossier/lettre.txt", letter);
     w.add("dossier/photo.png", png);
@@ -308,7 +309,7 @@ int main()
     CHECK(res["report"]["dropped"].size() == 1 && item(res["report"], "dropped", 0) == "outil.exe");
     CHECK(seen_pictures.size() == 1 && seen_pictures[0].find("image/png photo.png ") == 0);
     {
-        const dlib::zip_archive_reader z(out);
+        const psd::zip_archive_reader z(out);
         CHECK(!z.contains("outil.exe") && !z.contains("dossier/photo.png") && z.contains("dossier/"));
         CHECK(z.contains("dossier/photo (2).png.txt") || z.contains("dossier/photo.png (2).txt"));
         CHECK(z.read("dossier/photo.png.txt") == "already there");
@@ -345,7 +346,7 @@ int main()
     }
     CHECK(process(e, "restore", "envoi.zip", out, res, back));
     {
-        const dlib::zip_archive_reader z(back);
+        const psd::zip_archive_reader z(back);
         CHECK(z.read("dossier/lettre.txt") == letter);
         // Le fichier texte de l'image, qu'aucune restauration ne rend, quitte l'archive.
         CHECK(res["report"]["pictures_removed"].as_int() == 1 && z.read("dossier/photo.png.txt") == "already there");
@@ -373,7 +374,7 @@ int main()
         std::string zback;
         CHECK(process(e, "restore", "envoi.zip", pseudalis::write_archive(pseudalis::archive_kind::zip, entries), res,
                       zback));
-        const dlib::zip_archive_reader z(zback);
+        const psd::zip_archive_reader z(zback);
         CHECK(z.contains("outil.exe") && z.read("outil.exe") == tool.data);
         CHECK(z.read("dossier/script.py") == "note = \"\"\"" + letter + "\"\"\"\n");
         CHECK(z.read("dossier/lettre.txt") == letter && res["report"]["dropped"].size() == 0);
@@ -384,7 +385,7 @@ int main()
     // Le type d'un fichier : son contenu doit être du type que donne son nom, et décide en l'absence
     // d'extension.
     {
-        dlib::zip_archive_writer od;
+        psd::zip_archive_writer od;
         od.add("mimetype", "application/vnd.oasis.opendocument.text", false);
         od.add("content.xml", "<office:text>Jean Dupont</office:text>");
         const std::string odt = od.finish();
@@ -400,7 +401,7 @@ int main()
         CHECK(process(e, "anonymize", "Lettre à M. Dupont", letter, res, out));
         CHECK(res["kind"].str() == "txt" && out.find("Dupont") == std::string::npos);
         // Un document Office renommé en .zip est lu comme une archive.
-        dlib::zip_archive_writer ox;
+        psd::zip_archive_writer ox;
         ox.add("[Content_Types].xml", "<Types><Default ContentType=\"wordprocessingml\"/></Types>");
         ox.add("word/document.xml", "<w:document><w:t>Jean Dupont</w:t></w:document>");
         CHECK(process(e, "anonymize", "rapport.zip", ox.finish(), res, out));
@@ -439,12 +440,12 @@ int main()
         CHECK(!process(e, "anonymize", "photo.jpeg2", png, res, out, true, true));
         CHECK(!process(e, "anonymize", "journal.log2", "Jean Dupont\x1b[31m rouge\n", res, out, true, true));
         // Dans une archive, le texte sans type est protégé, le fichier binaire laissé de côté.
-        dlib::zip_archive_writer zw;
+        psd::zip_archive_writer zw;
         zw.add("notes/journal.log2", letter);
         zw.add("notes/donnees.bin", std::string("\0\x01\x02\x03", 4));
         CHECK(process(e, "anonymize", "envoi.zip", zw.finish(), res, out));
         CHECK(res["report"]["dropped"].size() == 1 && item(res["report"], "dropped", 0) == "notes/donnees.bin");
-        const dlib::zip_archive_reader z(out);
+        const psd::zip_archive_reader z(out);
         CHECK(z.contains("notes/journal.log2") && z.read("notes/journal.log2").find("Dupont") == std::string::npos);
     }
 
@@ -638,13 +639,13 @@ int main()
     CHECK(cut.find("dupont") == std::string::npos && cut.find("Dupont") == std::string::npos);
     // Les dossiers d'une archive, les mêmes dans toutes leurs entrées.
     {
-        dlib::zip_archive_writer zw;
+        psd::zip_archive_writer zw;
         zw.add("jean.dupont@example.fr/", "", false);
         zw.add("jean.dupont@example.fr/lettre.txt", letter);
         zw.add("jean.dupont@example.fr/copie.txt", letter);
         std::string zout, zback;
         CHECK(process(e, "anonymize", "envoi.zip", zw.finish(), res, zout));
-        const dlib::zip_archive_reader z(zout);
+        const psd::zip_archive_reader z(zout);
         std::string first;
         bool same = true;
         for (const auto& entry : z.entries())
@@ -656,7 +657,7 @@ int main()
         }
         CHECK(same && z.entries().size() == 3);
         CHECK(process(e, "restore", "envoi.zip", zout, res, zback));
-        const dlib::zip_archive_reader r(zback);
+        const psd::zip_archive_reader r(zback);
         CHECK(r.contains("jean.dupont@example.fr/lettre.txt") && r.read("jean.dupont@example.fr/copie.txt") == letter);
     }
 
@@ -779,7 +780,7 @@ int main()
 
         // Un document Word : les passages de son texte, son nom avec des substituts comme avec des
         // étiquettes.
-        dlib::zip_archive_writer w;
+        psd::zip_archive_writer w;
         w.add("[Content_Types].xml",
               "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
               "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
@@ -795,14 +796,14 @@ int main()
               "</w:document>");
         const std::string docx = w.finish();
         CHECK(process(e, "anonymize", "Jeanne Marchand.docx", docx, res, bare, true, false, untagged));
-        const dlib::zip_archive_reader z(bare);
+        const psd::zip_archive_reader z(bare);
         const std::string xml = z.contains("word/document.xml") ? z.read("word/document.xml") : std::string();
         CHECK(xml.find("[[") == std::string::npos && xml.find("Marchand") == std::string::npos &&
               res["name"].str().find("Marchand") == std::string::npos);
         json docx_known = json::object();
         docx_known["substitutions"] = text_substitutes(res);
         CHECK(process(e, "restore", res["name"].str(), bare, res, restored, false, false, docx_known));
-        const dlib::zip_archive_reader rz(restored);
+        const psd::zip_archive_reader rz(restored);
         CHECK(rz.contains("word/document.xml") &&
               rz.read("word/document.xml").find("Madame Jeanne Marchand habite à Quimper.") != std::string::npos &&
               res["name"].str() == "Jeanne Marchand.docx");

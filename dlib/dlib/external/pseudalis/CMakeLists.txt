@@ -11,7 +11,7 @@
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.5 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.7 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -69,12 +69,13 @@ configure_file(cmake/build_stamp.h.in ${CMAKE_BINARY_DIR}/generated/build_stamp.
 # ---------------------------------------------------------------------------------------------
 # Les sources du moteur : la bibliothèque et test_engine.
 
-set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp
-   ${PSEUDALIS_DLIB_DIR}/all/source.cpp)
-# Les sources de dlib gardent les avertissements de leur propre build.
+# Depuis 4.0.6 (phase 2 de la fusion, étape 2.7), le moteur ne compile plus une ligne de dlib : ni dlib/all/source.cpp,
+# ni le dossier de dlib dans ses chemins d'inclusion.  Seuls les tests qui le comparent à dlib (test_outils_moteur,
+# test_modeles_moteur) lisent encore dlib.
+set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp)
+# Les sources de dlib (pour les tests de comparaison) gardent les avertissements de leur propre build.
 set_source_files_properties(${PSEUDALIS_DLIB_DIR}/all/source.cpp PROPERTIES COMPILE_OPTIONS "-w")
-set(PSEUDALIS_ENGINE_DEFINITIONS PSEUDALIS_ENGINE_BUILD DLIB_NO_GUI_SUPPORT DLIB_DISABLE_ASSERTS
-   "PSEUDALIS_MODELS_HEADER=\"${PSEUDALIS_MODELS_HEADER}\"")
+set(PSEUDALIS_ENGINE_DEFINITIONS PSEUDALIS_ENGINE_BUILD "PSEUDALIS_MODELS_HEADER=\"${PSEUDALIS_MODELS_HEADER}\"")
 
 # ---------------------------------------------------------------------------------------------
 # Les programmes.
@@ -92,11 +93,12 @@ target_include_directories(pseudalis_common PUBLIC ${PSEUDALIS_INCLUDE_DIR})
 target_compile_options(pseudalis_common PRIVATE ${PSEUDALIS_WARNINGS})
 target_link_libraries(pseudalis_common PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 
-# Le moteur, en bibliothèque à part (3.7.0) : lib/libpseudalis-engine.dylib.  Il porte dlib ; ses symboles restent
-# cachés, sauf les fonctions psd_* de engine_api.h.  Gulliver la charge au démarrage, sans compiler une ligne de dlib.
+# Le moteur, en bibliothèque à part (3.7.0) : lib/libpseudalis-engine.dylib.  Ses symboles restent cachés, sauf les
+# fonctions psd_* de engine_api.h.  Gulliver la charge au démarrage.  Sans dlib depuis 4.0.6.
 add_library(pseudalis-engine SHARED ${PSEUDALIS_ENGINE_SOURCES})
-target_include_directories(pseudalis-engine PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
+target_include_directories(pseudalis-engine PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(pseudalis-engine PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
+target_compile_options(pseudalis-engine PRIVATE ${PSEUDALIS_WARNINGS})
 target_link_libraries(pseudalis-engine PRIVATE Threads::Threads z)
 set_target_properties(pseudalis-engine PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden
    VISIBILITY_INLINES_HIDDEN ON LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/lib)
@@ -113,8 +115,9 @@ set_target_properties(bump_version PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_B
 
 if (PSEUDALIS_TESTS)
    add_executable(test_engine tests/test_engine.cpp ${PSEUDALIS_ENGINE_SOURCES})
-   target_include_directories(test_engine PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
+   target_include_directories(test_engine PRIVATE ${CMAKE_BINARY_DIR}/generated)
    target_compile_definitions(test_engine PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
+   target_compile_options(test_engine PRIVATE ${PSEUDALIS_WARNINGS})
    target_link_libraries(test_engine PRIVATE Threads::Threads z)
    add_executable(test_host tests/test_host.cpp host/vault.cpp host/keys.cpp host/store.cpp host/crypto.cpp
       host/settings.cpp)
@@ -139,7 +142,8 @@ if (PSEUDALIS_TESTS)
    # mêmes octets (4.0.5, phase 2) : mêmes passages, même confiance au bit près.
    add_executable(test_modeles_moteur tests/test_modeles_moteur.cpp ${PSEUDALIS_DLIB_DIR}/all/source.cpp)
    target_include_directories(test_modeles_moteur PRIVATE ${PSEUDALIS_INCLUDE_DIR})
-   target_compile_definitions(test_modeles_moteur PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
+   target_compile_definitions(test_modeles_moteur PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS} DLIB_NO_GUI_SUPPORT
+      DLIB_DISABLE_ASSERTS)
    target_link_libraries(test_modeles_moteur PRIVATE Threads::Threads z)
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
    # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.
@@ -152,7 +156,7 @@ if (PSEUDALIS_TESTS)
    # deux moteurs et compare leurs résultats octet pour octet.  Son moteur à lui (pseudalis-engine-juge, construit à la
    # demande, jamais livré) tire son hasard d'une suite figée, pour que deux versions donnent les mêmes octets.
    add_library(pseudalis-engine-juge SHARED EXCLUDE_FROM_ALL ${PSEUDALIS_ENGINE_SOURCES})
-   target_include_directories(pseudalis-engine-juge PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
+   target_include_directories(pseudalis-engine-juge PRIVATE ${CMAKE_BINARY_DIR}/generated)
    target_compile_definitions(pseudalis-engine-juge PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS} PSEUDALIS_JUDGE_BUILD)
    target_link_libraries(pseudalis-engine-juge PRIVATE Threads::Threads z)
    set_target_properties(pseudalis-engine-juge PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden

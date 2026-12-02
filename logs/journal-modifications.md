@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.7 : le moteur construit sans dlib (phase 2, étape 2.7, fin de la phase)
+
+- **Quoi** : moteur, `test_engine` et moteur du juge sans `dlib/all/source.cpp` ni dossier de dlib ; `engine/base/dlib_restant.h` retiré ; `test_engine` par les copies `psd` ; `-Wall -Wextra` sur le moteur. Épisode 7 du blog de Pseudalis. Docs : guide (version décrite 4.0.7), différences, mémo, CLAUDE.md, plan.
+- **Fichiers** : `pseudalis/CMakeLists.txt`, `engine/privacy.h`, `engine/base/dlib_restant.h` (retiré), `tests/test_engine.cpp`, `common/version.h`, `web/openapi.json`, `web/changelog.md`, `docs/pseudalis/{fusion-plan,guide,differences-mac-windows}.md`, `docs/memo-portage-macos-arm64.md`, `CLAUDE.md`, `blog/pseudalis/{07-le-moteur-sans-dlib,README}.md`.
+- **Pourquoi** : fin de la phase 2 de la fusion (Pseudalis sans dlib).
+- **Étapes** : aucun symbole `dlib::` (6 765 dans la référence), 9,2 Mo contre 12,1 ; juge 0 différence ; `test_engine` vert ; test complet par Gulliver 40 sur 40 ; débit alterné sur le Mac mini (charge 1,33) : 0,45 s contre 0,97 s pour 30 029 octets, 6 essais.
+
 ## 2026-12-02 — Pseudalis 4.0.6 : le modèle des passages sans dlib/dnn (phase 2, étape 2.6)
 
 - **Quoi** : `engine/privacy/pii_span_network.h` lit le réseau de `pii_span_model<64,2,2>` au format de dlib (perte, linéaires, normes RMS, attention GQA avec RoPE, SwiGLU, étiquettes et sauts) et le calcule en C++ simple ; `pii_span_model.h` s'en sert (sans `dnn`, sans verrou ni copies), l'entraînement en est retiré ; `pii_recognizers.h` lit l'en-tête par `serialisation`. Option `--detail` de `test_modeles_moteur`.

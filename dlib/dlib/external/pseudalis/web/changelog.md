@@ -2,6 +2,20 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.7 — 2 décembre 2026
+
+### Performances
+
+- Protection d'un texte de 30 029 octets sur le Mac mini, mesures alternées (6 essais) : 0,45 s (66 Ko/s) contre 0,97 s (31 Ko/s) pour le moteur 4.0.1 sur dlib, soit 2,1 fois plus vite.
+
+### Plateforme
+
+- **Le moteur de Pseudalis ne contient plus dlib** (phase 2 de la fusion, étape 2.7 : fin de la phase). `libpseudalis-engine.dylib` se construit sans `dlib/all/source.cpp` ni le dossier de dlib dans ses chemins d'inclusion ; il ne contient plus aucun symbole de dlib et passe de 12,1 à 9,2 Mo. Il se compile désormais avec les avertissements de Pseudalis (`-Wall -Wextra`), sans avertissement. `engine/base/dlib_restant.h` est retiré ; `test_engine` passe par les copies du moteur.
+- Restent sur dlib, jusqu'à la phase 3 : les tests qui comparent le moteur et le service à dlib (`test_outils_moteur`, `test_modeles_moteur`, `test_crypto`, `test_unicode`), le SQLite et le cpp-httplib des tests.
+- Vérifié : juge, 0 différence sur les 28 documents (182 demandes) ; `test_engine` vert ; test complet de Pseudalis par Gulliver 40 étapes sur 40.
+
+---
+
 ## 4.0.6 — 2 décembre 2026
 
 ### Plateforme

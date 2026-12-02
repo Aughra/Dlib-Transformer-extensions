@@ -1,8 +1,8 @@
 # Pseudalis sur Mac — guide
 
-Pseudalis protège les données personnelles des documents : chaque nom, adresse, numéro, identifiant ou date est remplacé par un pseudonyme, le même dans tout le document et un autre ailleurs, sans retour possible ; seul l'original conservé rend un fichier (3.0.0). Ce guide décrit la version du fork pour macOS à puce Apple (Pseudalis **3.0.0**) : la construire, la lancer, s'en servir, la tester. Il suit le code ; les choix et l'historique sont dans les [notes de version](../../dlib/dlib/external/pseudalis/web/changelog.md), le [tableau des différences avec Windows](differences-mac-windows.md) et le [blog de Pseudalis](../../blog/pseudalis/README.md).
+Pseudalis protège les données personnelles des documents : chaque nom, adresse, numéro, identifiant ou date est remplacé par un pseudonyme, le même dans tout le document et un autre ailleurs, sans retour possible ; seul l'original conservé rend un fichier (3.0.0). Ce guide décrit la version du fork pour macOS à puce Apple (Pseudalis **4.0.7**) : la construire, la lancer, s'en servir, la tester. Il suit le code ; les choix et l'historique sont dans les [notes de version](../../dlib/dlib/external/pseudalis/web/changelog.md), le [tableau des différences avec Windows](differences-mac-windows.md) et le [blog de Pseudalis](../../blog/pseudalis/README.md).
 
-Pseudalis vit dans le même dépôt que Gulliver et repose, comme lui, sur dlib : sur [`dlib/privacy`](../../dlib/dlib/privacy.h) et sur les modèles de reconnaissance de l'exemple `slm_document_anonymizer_ex`, compilés dans le service.
+Pseudalis vit dans le même dépôt que Gulliver. Son moteur vient de [`dlib/privacy`](../../dlib/dlib/privacy.h) et des modèles de reconnaissance de l'exemple `slm_document_anonymizer_ex`, compilés dans le moteur ; depuis la 4.0.7 (phase 2 de la fusion), il porte sa propre copie de ce code (`engine/base`, `crypto`, `zip`, `documents`, `privacy`, espace de noms `psd`) et ne compile plus une ligne de dlib : chiffrement par CommonCrypto, CRC-32 par la zlib de macOS, marqueur de séquences et modèle des passages calculés par lui, avec des résultats identiques au bit près à ceux de dlib.
 
 ## Construire
 
@@ -12,7 +12,7 @@ cmake -S dlib/dlib/external/pseudalis -B build/macos-pseudalis -G Ninja \
 cmake --build build/macos-pseudalis
 ```
 
-Depuis la 4.0.0, Pseudalis n'a plus de service à lui : il vit dans celui de Gulliver. Sa construction donne son moteur, `build/macos-pseudalis/bin/lib/libpseudalis-engine.dylib` (bibliothèque qui porte dlib et n'expose que les 12 fonctions `psd_*`), et les tests `test_engine`, `test_host`, `test_crypto` et `test_unicode` (comparaisons avec les fonctions de dlib que Pseudalis remplace). Elle ne doit produire aucun avertissement. Construire ensuite Gulliver (`cmake --build build/macos-gulliver`) : il compile le code du service de Pseudalis, copie son moteur dans `build/macos-gulliver/bin/lib/` et sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/pseudalis/`.
+Depuis la 4.0.0, Pseudalis n'a plus de service à lui : il vit dans celui de Gulliver. Sa construction donne son moteur, `build/macos-pseudalis/bin/lib/libpseudalis-engine.dylib` (bibliothèque sans dlib depuis la 4.0.7, qui n'expose que les 12 fonctions `psd_*`), et les tests `test_engine`, `test_host`, `test_crypto`, `test_unicode`, `test_outils_moteur` et `test_modeles_moteur` (comparaisons avec les fonctions de dlib que Pseudalis remplace : chiffrement et base64 du service, outils de texte, petits outils du moteur, les deux modèles appris). Elle ne doit produire aucun avertissement. Construire ensuite Gulliver (`cmake --build build/macos-gulliver`) : il compile le code du service de Pseudalis, copie son moteur dans `build/macos-gulliver/bin/lib/` et sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/pseudalis/`.
 
 La version se change par `build/macos-pseudalis/tools/bump_version patch|minor|major` (en C++ depuis 3.4.0) (`common/version.h`, `project()` du `CMakeLists.txt`, `web/openapi.json`) ; chaque version a sa section dans les notes de version.
 
@@ -104,6 +104,8 @@ build/macos-pseudalis/bin/test_engine            # le moteur
 build/macos-pseudalis/bin/test_host <dossier>    # le service et ses fichiers
 build/macos-pseudalis/bin/test_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
 build/macos-pseudalis/bin/test_unicode          # outils de texte, comparés à dlib/privacy
+build/macos-pseudalis/bin/test_outils_moteur    # SHA-256, HMAC, PBKDF2, AES, FF1, CRC-32, base64 du moteur, comparés à dlib
+build/macos-pseudalis/bin/test_modeles_moteur build/pseudalis-juge/corpus [graine] [--detail]   # les deux modèles, comparés à dlib
 bash dlib/dlib/external/pseudalis/tools/juge_corpus.sh && cmake --build build/macos-pseudalis --target pseudalis-engine-juge juge_moteur
 build/macos-pseudalis/tools/juge_moteur build/pseudalis-juge/reference/libpseudalis-engine.dylib \
   build/macos-pseudalis/bin/lib/juge/libpseudalis-engine.dylib build/pseudalis-juge/corpus   # phase 2 : 0 différence attendue
