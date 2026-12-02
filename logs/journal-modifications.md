@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-02 — Pseudalis 4.0.3 : les petits outils du moteur sans dlib (phase 2, étape 2.1)
+
+- **Quoi** : SHA-256, HMAC, PBKDF2 et AES du moteur par CommonCrypto (HKDF, FF1, chiffrement des IP bâtis dessus) ; CRC-32 par la zlib de macOS ; décodage base64 réécrit (`base64_decode`, `base64.cpp` retiré) ; suite figée du juge sous `PSEUDALIS_JUDGE_BUILD` ; `psd::error` à la place de `dlib::error`, mêmes textes. Nouveau test `test_outils_moteur` (chaque outil contre dlib, 63 400 comparaisons), étape « engine tools » du test complet (39 étapes). Défaut de l'original trouvé : la table du base64 de dlib a 255 cases, l'octet `0xFF` la lit hors limites (AddressSanitizer : `heap-buffer-overflow`) ; corrigé dans dlib (`base64_kernel_1.cpp`), entrée 38 des notes et ligne au registre de dlib.
+- **Fichiers** : `pseudalis/engine/crypto/{aes,sha256,secure_random,crypto_utils}.h`, `engine/base/{error,crc32,base64}.h`, `engine/base/dlib_restant.h`, `engine/engine.cpp`, `engine/engine_api.cpp`, `CMakeLists.txt`, `tests/test_outils_moteur.cpp`, `tools/test_macos.sh`, `common/version.h`, `web/openapi.json`, `web/changelog.md`, `dlib/dlib/base64/base64_kernel_1.cpp`, `docs/notes-pour-l-auteur.md`, `docs/pseudalis/fusion-plan.md`, `docs/pseudalis/guide.md`, `docs/memo-portage-macos-arm64.md`, `CLAUDE.md`.
+- **Pourquoi** : phase 2 de la fusion, Pseudalis sans dlib ; les outils de macOS sont la règle (CommonCrypto profite des instructions AES de la puce).
+- **Étapes** : `test_outils_moteur` 0 différence (deux graines) ; juge 0 différence (182 demandes) ; `test_engine` vert ; `dtest --test_base64` 1 007 contrôles ; original sous AddressSanitizer en défaut, fork propre ; test complet de Pseudalis par Gulliver 39 sur 39. Le deflate de dlib n'écrit pas les mêmes octets que zlib (4 fichiers essayés, 3 diffèrent) : il reste copié (étape 2.2), zlib ira avec les optimisations.
+
 ## 2026-12-02 — Pseudalis 4.0.2 : copier l'arbre privacy de dlib dans le moteur (phase 2, étape 2.0b)
 
 - **Quoi** : `dlib/crypto`, `dlib/zip`, `dlib/documents`, `dlib/privacy`, `crc32`, `base64` et le début de `data_io/language_model_data.h` (types de fichiers) recopiés tels quels dans `engine/` (espace de noms `psd`, gardes `PSD_`, note de reprise en tête de chaque fichier, commentaires d'origine gardés) ; le moteur inclut ces copies ; ce qui vient encore de dlib passe par `engine/base/dlib_restant.h`.

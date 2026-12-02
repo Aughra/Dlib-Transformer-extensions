@@ -58,11 +58,7 @@ namespace pseudalis
 
         std::string decode_model(const std::string& text)
         {
-            base64 coder;
-            std::istringstream in(text);
-            std::ostringstream packed;
-            coder.decode(in, packed);
-            return zlib_decompress(packed.str());
+            return zlib_decompress(base64_decode(text));
         }
 
         struct model_set

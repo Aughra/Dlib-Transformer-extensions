@@ -10,7 +10,7 @@
 #include <string>
 #include "crypto_utils.h"
 
-// macOS fork: the bytes of arc4random_buf, which the system draws from its own generator.
+// Les octets d'arc4random_buf, que macOS tire de son propre générateur.
 #include <stdlib.h>
 
 namespace psd
@@ -25,12 +25,13 @@ namespace psd
     {
         if (size == 0)
             return;
-#ifdef DLIB_DETERMINISTIC_RANDOM_FOR_TESTS
+#ifdef PSEUDALIS_JUDGE_BUILD
         /*
-            macOS fork, 2026-12-01: a fixed stream (splitmix64 from a constant seed), for the
-            build of a comparison tool only, which runs two versions of a program on the same
-            inputs and needs the same bytes from both.  Never defined in a real build: these
-            bytes are not random at all.
+            Le moteur du juge seulement (cible pseudalis-engine-juge, étape 2.1) : une suite figée (splitmix64 à
+            partir d'une graine constante), la même que celle de dlib/crypto/secure_random.h sous
+            DLIB_DETERMINISTIC_RANDOM_FOR_TESTS, pour que deux moteurs donnent les mêmes octets.  Jamais dans un
+            vrai moteur (engine_api.cpp refuse de compiler sans PSEUDALIS_JUDGE_BUILD) : ces octets n'ont rien de
+            hasardeux.
         */
         static unsigned long long state = 0x9E3779B97F4A7C15ull;
         unsigned char* out = static_cast<unsigned char*>(buffer);

@@ -107,10 +107,10 @@ build/macos-pseudalis/bin/test_unicode          # outils de texte, comparés à 
 bash dlib/dlib/external/pseudalis/tools/juge_corpus.sh && cmake --build build/macos-pseudalis --target pseudalis-engine-juge juge_moteur
 build/macos-pseudalis/tools/juge_moteur build/pseudalis-juge/reference/libpseudalis-engine.dylib \
   build/macos-pseudalis/bin/lib/juge/libpseudalis-engine.dylib build/pseudalis-juge/corpus   # phase 2 : 0 différence attendue
-PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 38 étapes, par Gulliver
+PSEUDALIS_TEST_PORT=18474 bash dlib/dlib/external/pseudalis/tools/test_macos.sh   # 39 étapes, par Gulliver
 ```
 
-`test_macos.sh` construit Pseudalis puis Gulliver (`PSEUDALIS_TEST_GULLIVER` désigne une autre construction de Gulliver), et lance un service d'essai isolé de Gulliver avec un dossier de Pseudalis à lui, au port 18444 par défaut (`PSEUDALIS_TEST_PORT` en donne un autre). Résultat attendu : **38 étapes sur 38**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-pseudalis/tools/essai` (C++ depuis 3.4.0, sans Python).
+`test_macos.sh` construit Pseudalis puis Gulliver (`PSEUDALIS_TEST_GULLIVER` désigne une autre construction de Gulliver), et lance un service d'essai isolé de Gulliver avec un dossier de Pseudalis à lui, au port 18444 par défaut (`PSEUDALIS_TEST_PORT` en donne un autre). Résultat attendu : **39 étapes sur 39**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-pseudalis/tools/essai` (C++ depuis 3.4.0, sans Python).
 
 ## Sécurité
 

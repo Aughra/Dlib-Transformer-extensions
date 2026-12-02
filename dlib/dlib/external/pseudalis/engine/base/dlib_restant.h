@@ -12,9 +12,10 @@
     dlib/all/source.cpp.
 */
 
+#include "error.h"
+
 #include <dlib/algs.h>
 #include <dlib/assert.h>
-#include <dlib/error.h>
 #include <dlib/numeric_constants.h>
 #include <dlib/serialize.h>
 #include <dlib/dnn.h>
@@ -23,7 +24,8 @@
 
 namespace psd
 {
-    // Les noms de dlib restent visibles dans psd ; ceux de psd passent devant.
+    // Les noms de dlib restent visibles dans psd ; ceux de psd passent devant (psd::error, déclarée avant tout
+    // fichier repris, remplace dlib::error dans tout le moteur).
     using namespace dlib;
     using dlib::serialize;
     using dlib::deserialize;

@@ -58,6 +58,8 @@ step "build" "." cmake --build "$BUILD" --parallel "$(sysctl -n hw.ncpu)"
 step "gulliver build" "." cmake --build "$GULLIVER_BUILD" --parallel "$(sysctl -n hw.ncpu)"
 step "engine tests" "all tests passed" "$BUILD/bin/test_engine"
 step "host tests" "all tests passed" "$BUILD/bin/test_host"
+# Les petits outils du moteur (CommonCrypto, zlib, base64) comparés à ceux de dlib (4.0.3).
+step "engine tools" ", 0 différence" "$BUILD/bin/test_outils_moteur"
 # Les petits travaux du test (JSON, adresses, archives ZIP), en C++ depuis Pseudalis 3.4.0 : tools/essai.cpp.
 ESSAI=$BUILD/tools/essai
 

@@ -43,7 +43,7 @@ namespace dlib
         try
         {
             encode_table = new char[64];
-            decode_table = new unsigned char[UCHAR_MAX];
+            decode_table = new unsigned char[UCHAR_MAX + 1];  // macOS fork: one entry per byte value, 0xFF included
         }
         catch (...)
         {
@@ -137,7 +137,7 @@ namespace dlib
 
 
         // we can now fill out the decode_table by using the encode_table
-        for (int i = 0; i < UCHAR_MAX; ++i)
+        for (int i = 0; i <= UCHAR_MAX; ++i)
         {
             decode_table[i] = bad_value;
         }

@@ -21,8 +21,9 @@
 #include "../common/version.h"
 #include "engine.h"
 
-// Le hasard figé de dlib (DLIB_DETERMINISTIC_RANDOM_FOR_TESTS) ne sert qu'au moteur du juge (tools/juge_moteur.cpp, phase 2 de
-// la fusion) : un vrai moteur qui le prendrait donnerait des clés prévisibles.
+// Le hasard figé ne sert qu'au moteur du juge (tools/juge_moteur.cpp, phase 2 de la fusion) : celui du moteur
+// (crypto/secure_random.h) vient avec PSEUDALIS_JUDGE_BUILD, que seule la cible pseudalis-engine-juge définit ; celui
+// de dlib ne doit pas entrer non plus.  Un vrai moteur qui le prendrait donnerait des clés prévisibles.
 #if defined(DLIB_DETERMINISTIC_RANDOM_FOR_TESTS) && !defined(PSEUDALIS_JUDGE_BUILD)
 #error "the fixed random stream of dlib is for the engine of the judge only"
 #endif

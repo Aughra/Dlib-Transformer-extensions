@@ -1,92 +1,73 @@
-// Copyright (C) 2006  Davis E. King (davis@dlib.net)
+// Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
-// Repris de dlib (dlib/base64/base64_kernel_1.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
-// moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
-#ifndef PSD_BASE64_KERNEl_1_
-#define PSD_BASE64_KERNEl_1_
+#ifndef PSD_BASE64_H_
+#define PSD_BASE64_H_
 
-#include "dlib_restant.h"
-#include <iosfwd>
+/*
+    Le décodage base64 des modèles compilés dans le moteur (phase 2 de la fusion, étape 2.1), à la place de la classe
+    base64 de dlib (dlib/base64/base64_kernel_1.cpp), dont il garde exactement les règles :
+
+      - les caractères hors de l'alphabet (retours à la ligne, espaces...) sont sautés ;
+      - '=' compte comme un caractère d'un groupe de quatre, sauf tout au début du texte ;
+      - un groupe qui finit par "=" donne deux octets, par "==" un seul ;
+      - un groupe incomplet à la fin est une erreur, avec le message de dlib.
+
+    Une différence, voulue : la table de dlib a 255 cases (UCHAR_MAX), et l'octet 0xFF la lisait une case après la
+    fin ; ici, il est sauté comme tout caractère hors de l'alphabet (docs/notes-pour-l-auteur.md).
+*/
+
+#include <array>
+#include <string>
+
+#include "error.h"
 
 namespace psd
 {
-
-    class base64 
+    class base64_decode_error : public error
     {
-        /*!
-            INITIAL VALUE
-                - bad_value == 100
-                - encode_table == a pointer to an array of 64 chars
-                - where x is a 6 bit value the following is true:
-                    - encode_table[x] == the base64 encoding of x
-                - decode_table == a pointer to an array of UCHAR_MAX chars
-                - where x is any char value:
-                    - if (x is a valid character in the base64 coding scheme) then
-                        - decode_table[x] == the 6 bit value that x encodes
-                    - else
-                        - decode_table[x] == bad_value 
-
-            CONVENTION
-                - The state of this object never changes so just refer to its
-                  initial value.
-                  
-
-        !*/
-
     public:
-        // this is here for backwards compatibility with older versions of dlib.
-        typedef base64 kernel_1a;
+        explicit base64_decode_error(const std::string& message) : error(message) {}
+    };
 
-        class decode_error : public dlib::error { public:
-        decode_error( const std::string& e) : error(e) {}};
+    inline std::string base64_decode(const std::string& in)
+    {
+        static constexpr unsigned char bad = 100;
+        static const std::array<unsigned char, 256> table = []() {
+            std::array<unsigned char, 256> t;
+            t.fill(bad);
+            const char* alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            for (unsigned char i = 0; i < 64; ++i) t[static_cast<unsigned char>(alphabet[i])] = i;
+            return t;
+        }();
 
-        base64 (
-        );
-
-        virtual ~base64 (
-        );
-
-        enum line_ending_type
+        std::string out;
+        out.reserve(in.size() / 4 * 3);
+        unsigned char group[4];
+        int pos = 0;
+        bool first = true;
+        for (const char ch : in)
         {
-            CR,  // i.e. "\r"
-            LF,  // i.e. "\n"
-            CRLF // i.e. "\r\n"
-        };
-
-        line_ending_type line_ending (
-        ) const;
-
-        void set_line_ending (
-            line_ending_type eol_style_
-        );
-
-        void encode (
-            std::istream& in,
-            std::ostream& out
-        ) const;
-
-        void decode (
-            std::istream& in,
-            std::ostream& out
-        ) const;
-
-    private:
-
-        char* encode_table;
-        unsigned char* decode_table;
-        const unsigned char bad_value;
-        line_ending_type eol_style;
-
-        // restricted functions
-        base64(base64&);        // copy constructor
-        base64& operator=(base64&);    // assignment operator
-
-    };   
-   
+            const unsigned char c = static_cast<unsigned char>(ch);
+            group[pos] = c;
+            if (table[c] != bad || (c == '=' && !first)) ++pos;
+            first = false;
+            if (pos < 4) continue;
+            pos = 0;
+            int size = 3;
+            if (group[3] == '=') size = group[2] == '=' ? 1 : 2;
+            const unsigned char a = table[group[0]], b = table[group[1]], d = table[group[2]], e = table[group[3]];
+            const unsigned char bytes[3] = {
+                static_cast<unsigned char>((a << 2) | (b >> 4)),
+                static_cast<unsigned char>((b << 4) | (d >> 2)),
+                static_cast<unsigned char>((d << 6) | e)
+            };
+            out.append(reinterpret_cast<const char*>(bytes), static_cast<std::size_t>(size));
+        }
+        if (pos != 0)
+            throw base64_decode_error(std::to_string(pos) + " extra characters were found at the end of the encoded data." +
+                "  This may indicate that the data stream has been truncated.");
+        return out;
+    }
 }
 
-#ifdef NO_MAKEFILE
-#endif
-
-#endif // PSD_BASE64_KERNEl_1_
-
+#endif // PSD_BASE64_H_

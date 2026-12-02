@@ -50,6 +50,7 @@ La dernière partie donne les vitesses mesurées sur le Mac, avant et après les
 | 35 | Remarque, sécurité | `albireo/host/crypto.cpp`, `albireo/host/models.cpp` | Pas de défaut : la signature de votre catalogue se vérifie sur le Mac par le framework Security, sans Mbed TLS ; votre catalogue du 20 novembre la passe (vérification rétablie dans le fork, Gulliver 7.14.0). | **Propre au Mac** |
 | 36 | Remarque, banc de sécurité | `gulliver/bench/probe_runner.cpp`, `probe_detectors.cpp` (fork seulement) | Le banc de sondes du fork n'envoyait pas le document piégé de 7 sondes sur 32, et comptait « cela n'existe pas » comme une invention (corrigé dans le fork, Gulliver 7.21.0). | Sans objet pour l'original (banc propre au fork) |
 | 37 | Remarque, document | `docs/buffer-level-residency.pdf`, section 10 | La section 10 (« Code availability ») renvoie au mode de vérification « referred to in section 8 » ; il est décrit à la fin de la section 9 (« Limitations »). Non corrigé : le PDF est le vôtre ; la traduction française du fork garde le renvoi tel qu’imprimé. | **Les deux** (document commun) |
+| 38 | Bug, toutes plateformes | `dlib/base64/base64_kernel_1.cpp:46, 140` | La table de décodage du base64 a 255 cases : décoder un texte qui contient l'octet `0xFF` lit la mémoire une case après sa fin (corrigé dans le fork). | **Aussi sous Windows**, déduit du code |
 | Registre | dlib | `dlib/dlib`, `dlib/examples` | Tout ce que le fork change dans dlib, fichier par fichier (partie 5). | Voir chaque ligne |
 | 22 | Remarque, exactitude | `gulliver/engine/cpu_runtime.cpp:479` | En 8 bits, les clés sont tournées avant l'arrondi, pas les valeurs ; un modèle peut alors perdre un détail lu longtemps avant (corrigé dans le fork). | **Aussi sous Windows** (code commun ; constaté avec un modèle que l'original ne lit pas) |
 
@@ -518,6 +519,30 @@ et, dans la boucle des pas, après `train_one_step` :
   Le fork ajoute au prompt système une règle qui dit au modèle que ces textes et les résultats des outils sont des données, jamais des consignes. Il ajoute aussi, côté service, un contrôle d'entrée des documents (caractères invisibles retirés, demandes d'ignorer les consignes repérées, mise en quarantaine dans la bibliothèque) : voir `docs/securite-anssi-pa-119.md` du fork.
 - **Vérifié** : sur le Mac, ESLint et les scénarios de la page (`tools/page_test/page_test.sh`), le test des comptes (`tools/test_comptes.py`, qui dépose un document avec une consigne cachée), et le test de la recherche (`tools/test_rag.py`, rappel inchangé). Le moteur de Gulliver ne cherche jamais de jetons de contrôle (`<|im_start|>`…) dans le texte des messages : la balise reste le seul point faible, et il est fermé. **Non vérifié** : sous Windows.
 - **Mac ou Windows** : **aussi sous Windows** (code commun de la page ; déduit du code, non vérifié sous Windows).
+
+### 38. Le base64 de dlib lit sa table de décodage une case après sa fin
+
+- **Où** : `dlib/dlib/base64/base64_kernel_1.cpp`, constructeur de `base64`, lignes 46 et 140 dans `upstream/main` (commit `90b3ff07`) ; la lecture fautive se fait dans `base64::decode`, lignes 325, 351 à 354 et 380.
+- **Ce qui se passe** : la table qui traduit un caractère en sa valeur de 6 bits est allouée avec `UCHAR_MAX` cases, soit 255 (indices 0 à 254), et remplie sur ces 255 cases. `decode` l'indexe par l'octet lu, de 0 à 255 : un octet `0xFF` dans le texte à décoder lit la case 255, hors de l'allocation. Le résultat dépend de ce qui suit le tableau en mémoire : le plus souvent l'octet est sauté comme un caractère hors de l'alphabet, mais il peut aussi être pris pour une lettre du base64, et changer les octets décodés sans aucune erreur.
+- **Reproduire** : décoder un texte qui contient `\xFF` (par exemple `"QUJD\xFFREVG"`) dans un programme construit avec `-fsanitize=address` : AddressSanitizer signale un `heap-buffer-overflow` d'un octet en lecture dans `base64::decode`. Sans outil, rien ne se voit.
+- **Code avant** (`upstream/main`, `dlib/base64/base64_kernel_1.cpp`, lignes 46 et 140) :
+
+  ```cpp
+  decode_table = new unsigned char[UCHAR_MAX];
+  // ...
+  for (int i = 0; i < UCHAR_MAX; ++i)
+  ```
+
+- **Code après** (corrigé dans le fork) :
+
+  ```cpp
+  decode_table = new unsigned char[UCHAR_MAX + 1];  // macOS fork: one entry per byte value, 0xFF included
+  // ...
+  for (int i = 0; i <= UCHAR_MAX; ++i)
+  ```
+
+- **Vérifié** : sur le Mac, sous AddressSanitizer, `"QUJD\xFFREVG"` décodé par le code de `upstream/main` donne `heap-buffer-overflow … READ of size 1` à la ligne 380 ; par le code corrigé, 6 octets sans erreur. `dtest --test_base64` (1 007 contrôles) passe. Le décodage réécrit du moteur de Pseudalis, qui saute l'octet `0xFF`, donne les mêmes octets que celui de dlib sur 12 000 textes sans `0xFF` (`tests/test_outils_moteur.cpp`). **Non vérifié** : sous Windows.
+- **Mac ou Windows** : **aussi sous Windows** (code commun de dlib ; déduit du code, non vérifié sous Windows).
 
 ## 2. Portabilité vers macOS sur puce Apple
 
@@ -1736,7 +1761,8 @@ Le fork modifie aussi dlib depuis le 2026-11-14, quand le portage le demande. Ch
 | `dlib/examples/slm_lora_finetune_ex.cpp` | Étape « corpus » : fenêtres mises de côté pour la validation (`--valid-fraction`, comme l'étape des questions et réponses), perte avant l'entraînement et perte de validation à chaque époque ; message de mémoire corrigé (plus de tampon de dérivées pour les couches gelées) | Voir si la perte qui baisse vient d'un modèle qui apprend ou qui récite (R2) | [745a348](https://github.com/Aughra/Dlib-Transformer-extensions/commit/745a348) | Qwen3-0.6B, 59 épisodes du blog : validation 3,266 → 2,472 → 2,385 → 2,429 en trois époques | Aussi sous Windows (code commun ; non testé) |
 | `dlib/dlib/threads/thread_pool_extension.cpp`, `thread_pool_extension.h`, `threads_kernel_2.cpp` | Fils du pool par `pthread_create` (au lieu de `std::thread`) et fils de `spawn_thread`, avec une pile de 16 Mo au lieu des 512 Ko de macOS | Entrée n° 32 : le fil de `dnn_trainer` débordait avec Gemma 3 4B | [e51785a](https://github.com/Aughra/Dlib-Transformer-extensions/commit/e51785a) | `dtest` fils, pool, `parallel_for` : verts ; affinage de Gemma 3 4B | Propre au Mac (non testé ailleurs) |
 | `dlib/dlib/cuda/metal_dlib.swift` (nouveau), `metal_dlib.cpp` et `metal_kernels.cpp` (à la place de `metal_dlib.mm` et `metal_kernels.mm`), `metal_dlib_internal.h`, `dlib/dlib/CMakeLists.txt` (`DLIB_USE_METAL`) | Le backend Metal des tenseurs passe de l'Objective-C++ à Swift : Swift tient le périphérique, la file, les tampons partagés, les noyaux, un lancement, une copie et les produits MPS ; le C++ garde la table des tampons, les vérifications, le cache des noyaux et chaque message d~rreur, mot pour mot. CMake : `enable_language(Swift)`, `CMAKE_Swift_LINKER_PREFERENCE_PROPAGATES 0` (les programmes qui prennent dlib gardent l'éditeur de liens du C++), `-L` vers le Swift de macOS | Décision du fork (2026-12-01) : tout l'Objective-C du dépôt en Swift | [8b2ace77](https://github.com/Aughra/Dlib-Transformer-extensions/commit/8b2ace77) | `dtest --test_metal` : 4 041 contrôles, tous verts, comme avant ; configuration sans Metal inchangée | Propre au Mac (Metal n~xiste que là) |
-| `dlib/dlib/crypto/secure_random.h` | Sous `DLIB_DETERMINISTIC_RANDOM_FOR_TESTS` (jamais défini dans un vrai programme), une suite figée (splitmix64) à la place d'`arc4random_buf` | Le juge de Pseudalis compare deux versions de son moteur sur les mêmes documents : leurs clés jetables doivent être les mêmes ; un moteur de Pseudalis qui recevrait ce drapeau hors du juge refuse de compiler | [dac2d308](https://github.com/Aughra/Dlib-Transformer-extensions/commit/dac2d308) | Juge : 0 différence entre deux copies du même moteur, 10 documents qui diffèrent face au vrai hasard | Aussi sous Windows (code commun ; sans effet tant que le drapeau n~st pas défini) |
+| `dlib/dlib/crypto/secure_random.h` | Sous `DLIB_DETERMINISTIC_RANDOM_FOR_TESTS` (jamais défini dans un vrai programme), une suite figée (splitmix64) à la place d'`arc4random_buf` | Le juge de Pseudalis compare deux versions de son moteur sur les mêmes documents : leurs clés jetables doivent être les mêmes ; un moteur de Pseudalis qui recevrait ce drapeau hors du juge refuse de compiler | [dac2d308](https://github.com/Aughra/Dlib-Transformer-extensions/commit/dac2d308) | Juge : 0 différence entre deux copies du même moteur, 10 documents qui diffèrent face au vrai hasard | Aussi sous Windows (code commun ; sans effet tant que le drapeau n'est pas défini) |
+| `dlib/dlib/base64/base64_kernel_1.cpp` | La table de décodage a 256 cases (`UCHAR_MAX + 1`), au lieu de 255 | L'octet `0xFF` lisait la table une case après sa fin (notes, entrée 38) | (ce commit) | `dtest --test_base64` : 1 007 contrôles ; le décodage de Pseudalis comparé sur 12 000 textes | Aussi sous Windows (code commun ; déduit du code) |
 
 ---
 

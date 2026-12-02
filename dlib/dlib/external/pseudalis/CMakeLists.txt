@@ -11,7 +11,7 @@
 # outils.  Construire Pseudalis avant Gulliver.
 
 cmake_minimum_required(VERSION 3.16)
-project(pseudalis VERSION 4.0.2 LANGUAGES C CXX)
+project(pseudalis VERSION 4.0.3 LANGUAGES C CXX)
 
 option(PSEUDALIS_TESTS "Build the test programs" ON)
 
@@ -69,7 +69,7 @@ configure_file(cmake/build_stamp.h.in ${CMAKE_BINARY_DIR}/generated/build_stamp.
 # ---------------------------------------------------------------------------------------------
 # Les sources du moteur : la bibliothèque et test_engine.
 
-set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp engine/base/base64.cpp
+set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp
    ${PSEUDALIS_DLIB_DIR}/all/source.cpp)
 # Les sources de dlib gardent les avertissements de leur propre build.
 set_source_files_properties(${PSEUDALIS_DLIB_DIR}/all/source.cpp PROPERTIES COMPILE_OPTIONS "-w")
@@ -97,7 +97,7 @@ target_link_libraries(pseudalis_common PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 add_library(pseudalis-engine SHARED ${PSEUDALIS_ENGINE_SOURCES})
 target_include_directories(pseudalis-engine PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(pseudalis-engine PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
-target_link_libraries(pseudalis-engine PRIVATE Threads::Threads)
+target_link_libraries(pseudalis-engine PRIVATE Threads::Threads z)
 set_target_properties(pseudalis-engine PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden
    VISIBILITY_INLINES_HIDDEN ON LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/lib)
 
@@ -115,7 +115,7 @@ if (PSEUDALIS_TESTS)
    add_executable(test_engine tests/test_engine.cpp ${PSEUDALIS_ENGINE_SOURCES})
    target_include_directories(test_engine PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
    target_compile_definitions(test_engine PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
-   target_link_libraries(test_engine PRIVATE Threads::Threads)
+   target_link_libraries(test_engine PRIVATE Threads::Threads z)
    add_executable(test_host tests/test_host.cpp host/vault.cpp host/keys.cpp host/store.cpp host/crypto.cpp
       host/settings.cpp)
    target_include_directories(test_host PRIVATE ${CMAKE_BINARY_DIR}/generated)
@@ -129,6 +129,12 @@ if (PSEUDALIS_TESTS)
    target_include_directories(test_unicode PRIVATE ${PSEUDALIS_INCLUDE_DIR})
    target_compile_options(test_unicode PRIVATE ${PSEUDALIS_WARNINGS})
    target_compile_options(test_host PRIVATE ${PSEUDALIS_WARNINGS})
+   # Les petits outils du moteur (CommonCrypto, zlib, base64 réécrit) comparés à ceux de dlib (4.0.3, phase 2).
+   add_executable(test_outils_moteur tests/test_outils_moteur.cpp)
+   target_include_directories(test_outils_moteur PRIVATE ${PSEUDALIS_INCLUDE_DIR})
+   target_compile_definitions(test_outils_moteur PRIVATE DLIB_NO_GUI_SUPPORT)
+   target_link_libraries(test_outils_moteur PRIVATE z)
+   target_compile_options(test_outils_moteur PRIVATE ${PSEUDALIS_WARNINGS})
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
    # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.
    add_executable(essai tools/essai.cpp)
@@ -141,9 +147,8 @@ if (PSEUDALIS_TESTS)
    # demande, jamais livré) tire son hasard d'une suite figée, pour que deux versions donnent les mêmes octets.
    add_library(pseudalis-engine-juge SHARED EXCLUDE_FROM_ALL ${PSEUDALIS_ENGINE_SOURCES})
    target_include_directories(pseudalis-engine-juge PRIVATE ${PSEUDALIS_INCLUDE_DIR} ${CMAKE_BINARY_DIR}/generated)
-   target_compile_definitions(pseudalis-engine-juge PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS} PSEUDALIS_JUDGE_BUILD
-      DLIB_DETERMINISTIC_RANDOM_FOR_TESTS)
-   target_link_libraries(pseudalis-engine-juge PRIVATE Threads::Threads)
+   target_compile_definitions(pseudalis-engine-juge PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS} PSEUDALIS_JUDGE_BUILD)
+   target_link_libraries(pseudalis-engine-juge PRIVATE Threads::Threads z)
    set_target_properties(pseudalis-engine-juge PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden
       VISIBILITY_INLINES_HIDDEN ON LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/lib/juge OUTPUT_NAME pseudalis-engine)
    add_executable(juge_moteur tools/juge_moteur.cpp common/engine_loader.cpp)

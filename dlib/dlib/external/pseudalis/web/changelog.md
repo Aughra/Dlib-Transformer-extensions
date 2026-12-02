@@ -2,6 +2,20 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.0.3 — 2 décembre 2026
+
+### Plateforme
+
+- **Les petits outils du moteur ne viennent plus de dlib** (phase 2, étape 2.1). SHA-256, HMAC, PBKDF2 et AES passent par CommonCrypto, qui se sert des instructions AES de la puce ; HKDF, FF1 et le chiffrement des adresses IP sont bâtis dessus. Le CRC-32 vient de la zlib de macOS, le décodage base64 des modèles est réécrit, et le hasard reste celui d'`arc4random_buf`. L'erreur de base du moteur (`psd::error`) remplace celle de dlib, avec les mêmes textes.
+- Nouveau test `test_outils_moteur` : chaque outil comparé à celui de dlib sur des entrées tirées au hasard, 63 400 comparaisons, 0 différence. Le test complet le lance : 39 étapes.
+- Vérifié par le juge : 0 différence sur les 28 documents (182 demandes).
+
+### Corrections
+
+- Le base64 de dlib lisait sa table de décodage une case après sa fin pour l'octet `0xFF` (AddressSanitizer : `heap-buffer-overflow`) ; corrigé dans dlib, et le décodage du moteur saute cet octet comme tout caractère hors de l'alphabet.
+
+---
+
 ## 4.0.2 — 2 décembre 2026
 
 ### Plateforme
