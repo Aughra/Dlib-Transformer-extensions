@@ -13,9 +13,9 @@
 #include <vector>
 
 #include "engine_api.h"
-#include "json.h"
+#include "../../common/json.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     class engine_library
     {

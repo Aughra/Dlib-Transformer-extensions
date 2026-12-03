@@ -2,6 +2,16 @@
 
 Pseudalis pour macOS sur puce Apple, version dérivée de Pseudalis Community (Cydral Technology), maintenue par papy cyber. Le fork numérote Pseudalis à part de l'original à partir de 2.0.0. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne ; avant 2.0.0, la section porte le numéro de la version de l'original sur laquelle reposait le fork.
 
+## 4.1.0 — 3 décembre 2026
+
+### Plateforme
+
+- **Un seul code avec Gulliver.** Pseudalis vit dans l'espace de noms `gulliver::pseudalis` et prend le code commun de Gulliver au lieu de ses propres copies : le JSON (`common/json.h`), le journal (`common/log.h`), la plate-forme (`common/platform.h`), les erreurs à montrer (`host/user_error.h`) et le chiffrement (`host/crypto.h`). Ses copies sont retirées (8 fichiers). Il ne garde à lui que deux choses (`common/commun.h`) : son journal, un second exemplaire de celui de Gulliver, écrit dans son dossier (`logs/service.log`), et son dossier de données (`PSEUDALIS_HOME`). Le moteur prend aussi le JSON de Gulliver.
+- Vérifié sur les objets compilés : aucun fichier de Pseudalis n'appelle le journal ni le dossier de données de Gulliver.
+- **Une seule commande pour tous les tests** : le test complet de Gulliver (`tools/test_macos_copie.sh`) enchaîne celui de Pseudalis sur la même copie des programmes ; ses étapes s'ajoutent au résumé (« pseudalis: … ») et ses échecs au total. Lancé seul sur une copie, le test de Pseudalis ne la reconfigure pas.
+
+---
+
 ## 4.0.11 — 2 décembre 2026
 
 ### Plateforme

@@ -55,13 +55,13 @@
 #include <vector>
 
 #include "../common/file_kinds.h"
-#include "../common/log.h"
-#include "../common/platform.h"
-#include "crypto.h"
+#include "../common/commun.h"
+#include "../common/commun.h"
+#include "../../host/crypto.h"
 #include "keys.h"
 #include "service.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {

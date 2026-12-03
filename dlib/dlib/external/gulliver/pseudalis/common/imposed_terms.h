@@ -10,9 +10,9 @@
 
 #include "unicode_text.h"
 
-#include "json.h"
+#include "../../common/json.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     /*
         Les termes que les administrateurs imposent : le nom d'un client, d'un projet, d'un

@@ -14,7 +14,7 @@
     clair.
 */
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     enum class archive_kind { none, zip, tar, tar_gz };
 

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     class vault
     {

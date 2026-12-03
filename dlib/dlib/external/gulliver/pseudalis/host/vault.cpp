@@ -7,10 +7,10 @@
 
 #include <CommonCrypto/CommonHMAC.h>
 
-#include "../common/platform.h"
+#include "../common/commun.h"
 #include "keys.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {

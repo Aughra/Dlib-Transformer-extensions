@@ -5,9 +5,9 @@
 
 #include <string>
 
-#include "../common/json.h"
+#include "../../common/json.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     /*
         Qui décrit les images des documents (Pseudalis 3.8.0) : Gulliver, qui ouvre Pseudalis dans son propre service,

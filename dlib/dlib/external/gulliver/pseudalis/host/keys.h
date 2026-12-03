@@ -17,7 +17,7 @@
     copie ou de déplacer l'installation vers un autre ordinateur.
 */
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     struct key_set
     {

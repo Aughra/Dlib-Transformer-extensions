@@ -51,8 +51,15 @@ step() { # nom motif commande...
   fi
 }
 
-step "configuration" "Generating done|Build files" cmake -S "$SOURCE/.." -B "$BUILD" -DCMAKE_BUILD_TYPE=Release
-step "build" "." cmake --build "$BUILD" --parallel "$(sysctl -n hw.ncpu)"
+# Une copie des programmes (le test complet de Gulliver, tools/test_macos_copie.sh, qui lance ce test à sa fin) ne
+# se configure pas : elle est testée telle quelle.
+if [ -f "$BUILD/CMakeCache.txt" ]; then
+  step "configuration" "Generating done|Build files" cmake -S "$SOURCE/.." -B "$BUILD" -DCMAKE_BUILD_TYPE=Release
+  step "build" "." cmake --build "$BUILD" --parallel "$(sysctl -n hw.ncpu)"
+else
+  record "configuration" SKIP "programs copied in $BUILD"
+  record "build" SKIP "programs copied in $BUILD"
+fi
 step "engine tests" "all tests passed" "$BUILD/tests/test_pseudalis_engine"
 step "host tests" "all tests passed" "$BUILD/tests/test_pseudalis_host"
 # Les tests qui comparaient à dlib (4.0.3, 4.0.5, 3.5.0, 3.6.0) gardent l'empreinte de ses résultats (phase 3, étape 3.2) :

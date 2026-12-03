@@ -18,7 +18,7 @@
     nom sans extension va au moteur, qui prend son contenu pour ce qu'il est.
 */
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     enum class name_kind { unsupported, document, picture, archive };
 

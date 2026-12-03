@@ -7,9 +7,9 @@
 #include <mutex>
 #include <string>
 
-#include "../common/json.h"
+#include "../../common/json.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     struct host_settings
     {

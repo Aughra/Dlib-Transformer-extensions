@@ -17,16 +17,16 @@
 #include "../common/engine_loader.h"
 #include "../common/imposed_columns.h"
 #include "../common/imposed_terms.h"
-#include "../common/json.h"
+#include "../../common/json.h"
 #include "describer.h"
 #include "settings.h"
 #include "store.h"
-#include "user_error.h"
+#include "../../host/user_error.h"
 #include "vault.h"
 
 namespace httplib { class Server; struct Request; struct Response; }
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     class drive_host;
 

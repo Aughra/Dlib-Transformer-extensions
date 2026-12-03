@@ -10,10 +10,10 @@
 
 #include <dlfcn.h>
 
-#include "platform.h"
+#include "commun.h"
 #include "version.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {

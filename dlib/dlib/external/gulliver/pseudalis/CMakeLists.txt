@@ -19,7 +19,7 @@ if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
 endif()
 
 # La version de Pseudalis, à part de celle de Gulliver (tools/pseudalis_bump_version la change ici).
-project(pseudalis VERSION 4.0.11 LANGUAGES C CXX)
+project(pseudalis VERSION 4.1.0 LANGUAGES C CXX)
 
 # Les cadriciels que Gulliver lie à tous ses programmes (Metal, Accelerate...) ne servent à aucun de Pseudalis :
 # son moteur reste lié comme avant la fusion des constructions.
@@ -58,10 +58,13 @@ function(pseudalis_engine target dir)
 endfunction()
 pseudalis_engine(pseudalis-engine ${CMAKE_BINARY_DIR}/bin/lib)
 
-# Code partagé par les tests et le juge.
-add_library(pseudalis_common STATIC common/log.cpp common/platform.cpp)
+# Ce que Pseudalis garde à lui autour du code commun de Gulliver (4.1.0, common/commun.h) : son journal et son
+# dossier de données.  Le JSON, le journal, la plate-forme, les erreurs à montrer et le chiffrement sont ceux de
+# Gulliver (gulliver_common, host/crypto.cpp) ; le service de Gulliver et les tests de Pseudalis prennent ce code.
+add_library(pseudalis_common STATIC common/commun.cpp)
 target_compile_options(pseudalis_common PRIVATE ${GULLIVER_WARNINGS})
-target_link_libraries(pseudalis_common PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+target_link_libraries(pseudalis_common PUBLIC gulliver_common)
+set(PSEUDALIS_GULLIVER_CRYPTO ${CMAKE_CURRENT_SOURCE_DIR}/../host/crypto.cpp)
 
 # Place un programme de Pseudalis avec ceux de Gulliver : tests/ ou tools/.
 function(pseudalis_program target dir)
@@ -83,14 +86,15 @@ if (GULLIVER_TESTS)
    pseudalis_program(test_pseudalis_engine tests)
    # Le coffre, les clés, le magasin et les réglages du service.
    add_executable(test_pseudalis_host tests/test_pseudalis_host.cpp host/vault.cpp host/keys.cpp host/store.cpp
-      host/crypto.cpp host/settings.cpp)
+      ${PSEUDALIS_GULLIVER_CRYPTO} host/settings.cpp)
    target_include_directories(test_pseudalis_host PRIVATE ${PSEUDALIS_GENERATED})
-   target_link_libraries(test_pseudalis_host PRIVATE pseudalis_common gulliver_sqlite "-framework Security")
+   target_link_libraries(test_pseudalis_host PRIVATE pseudalis_common gulliver_sqlite "-framework Security" "-framework CoreFoundation")
    pseudalis_program(test_pseudalis_host tests)
    # Les primitives de chiffrement venues de macOS (3.5.0) : l'empreinte de leurs résultats, égale à celle de dlib et de
    # Mbed TLS sur les mêmes entrées (sans eux depuis la phase 3, tests/empreinte.h).
-   add_executable(test_pseudalis_crypto tests/test_pseudalis_crypto.cpp host/keys.cpp host/crypto.cpp)
-   target_link_libraries(test_pseudalis_crypto PRIVATE pseudalis_common "-framework Security")
+   add_executable(test_pseudalis_crypto tests/test_pseudalis_crypto.cpp host/keys.cpp
+      ${PSEUDALIS_GULLIVER_CRYPTO})
+   target_link_libraries(test_pseudalis_crypto PRIVATE pseudalis_common "-framework Security" "-framework CoreFoundation")
    pseudalis_program(test_pseudalis_crypto tests)
    # Les outils de texte copiés de dlib/privacy (3.6.0) : l'empreinte de leurs résultats, égale à celle de l'original
    # (sans dlib depuis la phase 3).

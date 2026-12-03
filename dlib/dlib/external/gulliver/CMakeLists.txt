@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 7.46.2 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 7.47.0 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -195,14 +195,13 @@ if (GULLIVER_PROGRAMS)
    set(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/pseudalis")
    add_subdirectory(pseudalis)
    add_library(gulliver_pseudalis STATIC
-      ${GULLIVER_PSEUDALIS_DIR}/common/engine_loader.cpp ${GULLIVER_PSEUDALIS_DIR}/common/log.cpp
-      ${GULLIVER_PSEUDALIS_DIR}/common/platform.cpp ${GULLIVER_PSEUDALIS_DIR}/host/service.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/common/engine_loader.cpp ${GULLIVER_PSEUDALIS_DIR}/host/service.cpp
       ${GULLIVER_PSEUDALIS_DIR}/host/server.cpp ${GULLIVER_PSEUDALIS_DIR}/host/settings.cpp
       ${GULLIVER_PSEUDALIS_DIR}/host/store.cpp ${GULLIVER_PSEUDALIS_DIR}/host/vault.cpp
-      ${GULLIVER_PSEUDALIS_DIR}/host/keys.cpp ${GULLIVER_PSEUDALIS_DIR}/host/crypto.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/keys.cpp
       ${GULLIVER_PSEUDALIS_DIR}/host/drive_folders.cpp ${GULLIVER_PSEUDALIS_DIR}/host/proxy.cpp)
    target_compile_options(gulliver_pseudalis PRIVATE ${GULLIVER_WARNINGS})
-   target_link_libraries(gulliver_pseudalis PUBLIC gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
+   target_link_libraries(gulliver_pseudalis PUBLIC pseudalis_common gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
       "-framework Security")
    # Sa page, servie sous /pseudalis/ (un autre moteur se donne par PSEUDALIS_ENGINE, au démarrage).
    add_custom_target(gulliver-pseudalis-files ALL
@@ -225,7 +224,7 @@ if (GULLIVER_PROGRAMS)
    # embarquer (PDFium abandonnée en 7.3.0).
    # La recherche par les mots dans les documents donnés (host/text_search.cpp) lit les catégories Unicode par
    # l'ICU de macOS.
-   target_link_libraries(gulliver-service PRIVATE gulliver_pseudalis gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
+   target_link_libraries(gulliver-service PRIVATE gulliver_pseudalis pseudalis_common gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
       "-framework CoreFoundation" icucore "-framework IOKit" "-framework PDFKit" "-framework Quartz")
    target_compile_options(gulliver-service PRIVATE ${GULLIVER_WARNINGS})
    gulliver_uses_swift(gulliver-service)

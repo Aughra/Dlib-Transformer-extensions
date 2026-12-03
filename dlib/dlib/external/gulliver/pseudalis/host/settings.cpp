@@ -4,10 +4,10 @@
 
 #include <cctype>
 
-#include "../common/log.h"
-#include "../common/platform.h"
+#include "../common/commun.h"
+#include "../common/commun.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {

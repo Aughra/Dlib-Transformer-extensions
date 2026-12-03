@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace unicode
     {

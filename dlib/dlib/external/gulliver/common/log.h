@@ -26,9 +26,12 @@ namespace gulliver
                 Le journal d'un programme : des lignes avec leur heure et leur gravité, écrites
                 dans un fichier renommé avec le suffixe ".1" quand il atteint sa taille limite,
                 si bien que deux fichiers au plus sont gardés.  Les dernières lignes restent
-                aussi en mémoire, pour les fenêtres qui les affichent.
+                aussi en mémoire, pour les fenêtres qui les affichent.  instance() est celui de
+                Gulliver ; Pseudalis, ouvert dans le même service, tient le sien
+                (pseudalis/common/commun.h), dans son propre dossier.
         !*/
     public:
+        log_file() {}
         static log_file& instance();
 
         void open(const std::string& path, uint64_t max_bytes = 4u << 20);
@@ -39,7 +42,8 @@ namespace gulliver
         std::deque<std::string> recent() const;
 
     private:
-        log_file() {}
+        log_file(const log_file&) = delete;
+        log_file& operator=(const log_file&) = delete;
         mutable std::mutex m_;
         std::string path_;
         uint64_t max_bytes_ = 4u << 20;

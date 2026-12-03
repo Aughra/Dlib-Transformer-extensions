@@ -80,10 +80,15 @@ namespace gulliver
             std::lock_guard<std::mutex> lock(data_dir_mutex());
             if (!data_dir_override().empty()) return data_dir_override();
         }
-        const char* home = std::getenv("GULLIVER_HOME");
+        return data_dir_from("GULLIVER_HOME", "gulliver");
+    }
+
+    std::string data_dir_from(const char* variable, const char* name)
+    {
+        const char* home = std::getenv(variable);
         if (home && *home) return home;
         const char* h = std::getenv("HOME");
-        return join_path(join_path(join_path(h ? h : "/tmp", ".local"), "share"), "gulliver");
+        return join_path(join_path(join_path(h ? h : "/tmp", ".local"), "share"), name);
     }
 
     std::string join_path(const std::string& a, const std::string& b)
@@ -684,11 +689,19 @@ namespace gulliver
 
     uint64_t free_disk_space(const std::string& p)
     {
+        uint64_t available = 0;
+        return free_disk_space(p, available) ? available : 0;
+    }
+
+    bool free_disk_space(const std::string& p, uint64_t& available)
+    {
+        available = 0;
         std::string dir = p;
         while (!dir.empty() && !dir_exists(dir)) dir = parent_path(dir);
         struct statvfs s;
-        if (statvfs(dir.empty() ? "/" : dir.c_str(), &s) != 0) return 0;
-        return static_cast<uint64_t>(s.f_bavail) * s.f_frsize;
+        if (statvfs(dir.empty() ? "/" : dir.c_str(), &s) != 0) return false;
+        available = static_cast<uint64_t>(s.f_bavail) * s.f_frsize;
+        return true;
     }
 
     int64_t now_unix()

@@ -10,9 +10,9 @@
 
 #include "../common/imposed_columns.h"
 #include "../common/imposed_terms.h"
-#include "../common/json.h"
+#include "../../common/json.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     /*
         Les types de fichiers que le moteur traite : les documents de dlib/privacy (texte brut,

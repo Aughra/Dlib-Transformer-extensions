@@ -34,6 +34,14 @@ Restait une habitude de l'ancienne vie : deux constructions. Construire, c'est p
 
 L'humain a tranché autrement : tout mélanger, comme si les deux avaient été écrits ensemble. Les recettes de Pseudalis portent donc maintenant son nom (`test_pseudalis_host`, `pseudalis_essai`…), et sa construction est devenue un chapitre de celle de Gulliver. Une commande bâtit tout, et le moteur de Pseudalis sort directement là où Gulliver le charge, sans aller-retour. Un détail a demandé une précaution : Gulliver lie à tous ses programmes les outils du GPU, dont Pseudalis n'a que faire ; son chapitre les écarte, et son moteur sort au même octet de taille qu'avant, avec les mêmes liens.
 
+## Un seul jeu d'outils
+
+Une cuisine commune ne suffisait pas : chaque cuisinier gardait encore son propre jeu de couteaux. Le JSON, le journal, les fonctions du système, les messages d'erreur et le chiffrement existaient en deux exemplaires presque identiques, l'un étiqueté `pseudalis`, l'autre `gulliver`. Pseudalis est donc rangé dans la maison de Gulliver (`gulliver::pseudalis`), et ses copies sont parties : il se sert des outils de Gulliver, et les tests des deux vérifient le même code.
+
+Deux choses restent à lui, parce qu'il partage le service sans partager les fichiers : son cahier de bord, un second exemplaire du même modèle de journal, qui s'écrit dans son dossier, et l'adresse de ce dossier. La précaution compte : un seul journal pour deux aurait mêlé les lignes de Pseudalis à celles de Gulliver. On l'a vérifié sur le code compilé lui-même, où aucun fichier de Pseudalis n'appelle le cahier de Gulliver. Le contrôle a d'ailleurs servi : il a trouvé deux appels oubliés, corrigés avant le premier essai.
+
+Les tests suivent le même chemin : une commande lance ceux de Gulliver, puis ceux de Pseudalis, sur les mêmes programmes, et rend un seul total.
+
 ## Pour les curieux : étapes, empreintes et fichiers
 
 | Version | Étape | Vérification |
@@ -43,6 +51,7 @@ L'humain a tranché autrement : tout mélanger, comme si les deux avaient été 
 | Pseudalis 4.0.9 | 3.3 : construction sans dlib | Aucun fichier de dlib dans les dépendances de Ninja ; juge : 0 différence sur 182 demandes |
 | Pseudalis 4.0.10, Gulliver 7.46.1 | 3.4 : code rangé dans `gulliver/pseudalis/` | Tests complets de Pseudalis et de Gulliver |
 | Pseudalis 4.0.11, Gulliver 7.46.2 | 3.5 : une seule construction, programmes renommés | Moteur de même taille (9 222 504 octets), mêmes liens, mêmes fonctions exportées ; juge ; tests complets |
+| Pseudalis 4.1.0, Gulliver 7.47.0 | 3.6 : un seul code (`gulliver::pseudalis`), une seule commande de tests | `nm -u` des objets de Pseudalis sans le journal ni le dossier de Gulliver ; empreintes ; juge : 0 différence ; commande unique des tests |
 
 Les empreintes, relevées sur dlib et retrouvées par Pseudalis :
 

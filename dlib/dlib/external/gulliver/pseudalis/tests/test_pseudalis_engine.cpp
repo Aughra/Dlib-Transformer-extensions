@@ -18,11 +18,14 @@
 
 
 #include "../common/engine_api.h"
-#include "../common/json.h"
+#include "../../common/json.h"
 #include "../common/version.h"
 #include "../engine/archives.h"
 
-using pseudalis::json;
+// Pseudalis vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+namespace pseudalis = gulliver::pseudalis;
+
+using gulliver::json;
 
 namespace
 {

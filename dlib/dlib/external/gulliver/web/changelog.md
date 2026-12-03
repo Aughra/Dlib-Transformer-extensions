@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 7.47.0 — 3 décembre 2026
+
+### Plateforme
+
+- **Un seul code pour Gulliver et Pseudalis.** Pseudalis (`gulliver::pseudalis`) prend le JSON, le journal, la plate-forme, les erreurs à montrer et le chiffrement de Gulliver ; ses copies sont retirées. Le journal peut avoir plusieurs exemplaires (celui de Pseudalis reste dans son dossier) ; `data_dir_from()` lit le dossier de données d'une application par sa variable (`GULLIVER_HOME`, `PSEUDALIS_HOME`) ; `free_disk_space()` gagne une variante qui dit si la mesure a réussi.
+- **Une seule commande pour tous les tests** : `tools/test_macos_copie.sh` copie aussi `tools/` et enchaîne, à la fin, le test complet de Pseudalis sur la même copie, au port suivant (`GULLIVER_TEST_NO_PSEUDALIS` l'écarte). Ses étapes rejoignent le résumé et ses échecs le total.
+
+---
+
 ## 7.46.2 — 2 décembre 2026
 
 ### Plateforme

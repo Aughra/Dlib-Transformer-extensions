@@ -17,6 +17,9 @@
 #include "../common/unicode_text.h"
 #include "empreinte.h"
 
+// Pseudalis vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+namespace pseudalis = gulliver::pseudalis;
+
 namespace a = pseudalis::unicode;
 
 namespace

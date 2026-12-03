@@ -41,6 +41,13 @@ namespace gulliver
     */
     void set_data_dir(const std::string& p);
 
+    /*
+        Le dossier de données d'une application : $variable quand elle est définie, sinon
+        ~/.local/share/name.  data_dir() est celui de Gulliver (GULLIVER_HOME, « gulliver ») ;
+        Pseudalis lit le sien par PSEUDALIS_HOME (pseudalis/common/commun.h).
+    */
+    std::string data_dir_from(const char* variable, const char* name);
+
     std::string join_path(const std::string& a, const std::string& b);
     std::string parent_path(const std::string& p);
     std::string file_name(const std::string& p);
@@ -234,8 +241,10 @@ namespace gulliver
     */
     bool write_file_restricted(const std::string& p, const std::string& data, bool interactive_readers = false);
 
-    // Octets disponibles pour l'utilisateur sur le volume d'un chemin.
+    // Octets disponibles pour l'utilisateur sur le volume d'un chemin, 0 quand on ne peut pas le savoir.
     uint64_t free_disk_space(const std::string& p);
+    // Idem, false quand on ne peut pas le savoir : un disque plein donne true et 0.
+    bool free_disk_space(const std::string& p, uint64_t& available);
 
     // Secondes depuis 1970, et la forme ISO 8601 d'une heure en UTC.
     int64_t now_unix();

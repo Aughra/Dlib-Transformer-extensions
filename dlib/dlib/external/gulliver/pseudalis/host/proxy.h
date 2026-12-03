@@ -5,7 +5,7 @@
 
 #include <string>
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     struct proxy_address
     {

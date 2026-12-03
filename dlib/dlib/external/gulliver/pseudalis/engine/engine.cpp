@@ -31,7 +31,7 @@
 #endif
 #include PSEUDALIS_MODELS_HEADER
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
 
     namespace

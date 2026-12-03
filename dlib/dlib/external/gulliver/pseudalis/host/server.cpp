@@ -26,15 +26,15 @@
 #include <cctype>
 #include <cstdlib>
 
-#include "../common/log.h"
-#include "../common/platform.h"
+#include "../common/commun.h"
+#include "../common/commun.h"
 #include "../common/version.h"
-#include "crypto.h"
+#include "../../host/crypto.h"
 #include "drive.h"
 #include "proxy.h"
 #include "service.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {
@@ -683,7 +683,7 @@ namespace pseudalis
         srv.Get(prefix + "/v1/logs", [admin](const httplib::Request& req, httplib::Response& res) {
             if (!admin(req, res)) return;
             json lines = json::array();
-            for (const std::string& l : log_file::instance().recent()) lines.push_back(l);
+            for (const std::string& l : journal().recent()) lines.push_back(l);
             json j = json::object();
             j["lines"] = lines;
             send_json(res, 200, j);

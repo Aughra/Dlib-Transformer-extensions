@@ -21,6 +21,9 @@
 #include "../common/version.h"
 #include "engine.h"
 
+// Pseudalis vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+namespace pseudalis = gulliver::pseudalis;
+
 // Le hasard figé ne sert qu'au moteur du juge (tools/pseudalis_juge.cpp, phase 2 de la fusion) : celui du moteur
 // (crypto/secure_random.h) vient avec PSEUDALIS_JUDGE_BUILD, que seule la cible pseudalis-engine-juge définit ; celui
 // de dlib ne doit pas entrer non plus.  Un vrai moteur qui le prendrait donnerait des clés prévisibles.
@@ -57,12 +60,12 @@ namespace
         }
     }
 
-    pseudalis::json substitutions_of(const std::vector<pseudalis::substitution>& made)
+    gulliver::json substitutions_of(const std::vector<pseudalis::substitution>& made)
     {
-        pseudalis::json list = pseudalis::json::array();
+        gulliver::json list = gulliver::json::array();
         for (const pseudalis::substitution& s : made)
         {
-            pseudalis::json one = pseudalis::json::object();
+            gulliver::json one = gulliver::json::object();
             one["substitute"] = s.substitute;
             one["tag"] = s.tag;
             if (s.text) one["text"] = true;
@@ -72,10 +75,10 @@ namespace
     }
 
     // Les substituts du texte que donne une requête : [{"substitute", "tag"}].
-    std::vector<pseudalis::substitution> substitutions_in(const pseudalis::json& list)
+    std::vector<pseudalis::substitution> substitutions_in(const gulliver::json& list)
     {
         std::vector<pseudalis::substitution> out;
-        for (const pseudalis::json& one : list.elements())
+        for (const gulliver::json& one : list.elements())
         {
             pseudalis::substitution s;
             s.substitute = one["substitute"].str();
@@ -86,22 +89,22 @@ namespace
         return out;
     }
 
-    pseudalis::json result_of(const pseudalis::engine_result& r)
+    gulliver::json result_of(const pseudalis::engine_result& r)
     {
-        pseudalis::json j = pseudalis::json::object();
+        gulliver::json j = gulliver::json::object();
         j["name"] = r.name;
         j["kind"] = r.kind;
         j["report"] = r.report;
-        pseudalis::json ids = pseudalis::json::array();
+        gulliver::json ids = gulliver::json::array();
         for (const std::string& id : r.pictures) ids.push_back(id);
         j["pictures"] = ids;
         j["substitutions"] = substitutions_of(r.substitutions);
         if (!r.entries.empty())
         {
-            pseudalis::json entries = pseudalis::json::array();
+            gulliver::json entries = gulliver::json::array();
             for (const pseudalis::entry_written& w : r.entries)
             {
-                pseudalis::json e = pseudalis::json::object();
+                gulliver::json e = gulliver::json::object();
                 e["original"] = w.original;
                 e["name"] = w.name;
                 e["sha256"] = w.sha256;
@@ -150,8 +153,8 @@ PSD_API psd_engine* PSD_CALL psd_create(const char* key, size_t key_size, const 
     try
     {
         pseudalis::engine_options o;
-        pseudalis::json j;
-        if (options && *options && !pseudalis::json::parse(options, j))
+        gulliver::json j;
+        if (options && *options && !gulliver::json::parse(options, j))
         {
             put(error, "the options of the engine are not JSON");
             return nullptr;
@@ -192,8 +195,8 @@ PSD_API int PSD_CALL psd_process(psd_engine* engine, const char* request, const 
     }
     try
     {
-        pseudalis::json req;
-        if (!request || !pseudalis::json::parse(request, req) || !req.is_object())
+        gulliver::json req;
+        if (!request || !gulliver::json::parse(request, req) || !req.is_object())
         {
             put(error, "the request is not a JSON object");
             return 0;
@@ -237,7 +240,7 @@ PSD_API int PSD_CALL psd_process(psd_engine* engine, const char* request, const 
                 psd_free(&b);
                 return tags;
             };
-        pseudalis::json res = pseudalis::json::object();
+        gulliver::json res = gulliver::json::object();
         std::string out;
         // Sans étiquettes, les valeurs du texte prennent des substituts ; les substituts du texte
         // déjà connus.
@@ -262,26 +265,26 @@ PSD_API int PSD_CALL psd_process(psd_engine* engine, const char* request, const 
         }
         else if (op == "anonymize_name" || op == "restore_name")
         {
-            pseudalis::json report;
+            gulliver::json report;
             std::vector<pseudalis::substitution> made;
             out = op == "anonymize_name" ? engine->e->anonymize_name(bytes, tags_of, made, report)
                                          : engine->e->restore_name(bytes, tags_of, report);
             res["name"] = out;
             res["kind"] = "name";
             res["report"] = report;
-            res["pictures"] = pseudalis::json::array();
+            res["pictures"] = gulliver::json::array();
             res["substitutions"] = substitutions_of(made);
         }
         else if (op == "anonymize_text" || op == "restore_text")
         {
-            pseudalis::json report;
+            gulliver::json report;
             std::vector<pseudalis::substitution> made;
             out = op == "anonymize_text" ? engine->e->anonymize_text(bytes, report, tags, &made)
                                          : engine->e->restore_text(bytes, report, known);
             res["name"] = name;
             res["kind"] = "text";
             res["report"] = report;
-            res["pictures"] = pseudalis::json::array();
+            res["pictures"] = gulliver::json::array();
             // Les emplacements des étiquettes ou des substituts écrits, ou des valeurs restaurées, pour
             // la coloration.
             if (op == "anonymize_text")
@@ -306,8 +309,8 @@ PSD_API int PSD_CALL psd_process(psd_engine* engine, const char* request, const 
             const std::size_t cut = entry.find_last_of("!/");
             res["name"] = cut == std::string::npos ? entry : entry.substr(cut + 1);
             res["kind"] = "entry";
-            res["report"] = pseudalis::json::object();
-            res["pictures"] = pseudalis::json::array();
+            res["report"] = gulliver::json::object();
+            res["pictures"] = gulliver::json::array();
         }
         else
         {
@@ -363,8 +366,8 @@ PSD_API int PSD_CALL psd_set_terms(psd_engine* engine, const char* terms, size_t
     }
     try
     {
-        pseudalis::json list;
-        if (!pseudalis::json::parse(std::string(terms ? terms : "", terms ? size : 0), list))
+        gulliver::json list;
+        if (!gulliver::json::parse(std::string(terms ? terms : "", terms ? size : 0), list))
         {
             put(error, "the terms are not JSON");
             return 0;
@@ -401,8 +404,8 @@ PSD_API int PSD_CALL psd_set_columns(psd_engine* engine, const char* columns, si
     }
     try
     {
-        pseudalis::json list;
-        if (!pseudalis::json::parse(std::string(columns ? columns : "", columns ? size : 0), list))
+        gulliver::json list;
+        if (!gulliver::json::parse(std::string(columns ? columns : "", columns ? size : 0), list))
         {
             put(error, "the columns are not JSON");
             return 0;

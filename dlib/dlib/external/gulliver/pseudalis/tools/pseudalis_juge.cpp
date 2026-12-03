@@ -24,9 +24,10 @@
 #include <dirent.h>
 
 #include "../common/engine_loader.h"
-#include "../common/platform.h"
+#include "../common/commun.h"
 
-using namespace pseudalis;
+using namespace gulliver;
+using namespace gulliver::pseudalis;
 
 namespace
 {

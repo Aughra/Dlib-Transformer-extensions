@@ -15,11 +15,11 @@
 #include <CommonCrypto/CommonHMAC.h>
 #include <Security/SecRandom.h>
 
-#include "../common/json.h"
-#include "../common/platform.h"
-#include "crypto.h"
+#include "../../common/json.h"
+#include "../common/commun.h"
+#include "../../host/crypto.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {

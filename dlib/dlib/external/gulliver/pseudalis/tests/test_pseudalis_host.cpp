@@ -17,13 +17,14 @@
 #include "../common/imposed_columns.h"
 #include "../common/imposed_terms.h"
 #include "../engine/privacy/pii_types.h"
-#include "../common/platform.h"
+#include "../common/commun.h"
 #include "../host/keys.h"
 #include "../host/settings.h"
 #include "../host/store.h"
 #include "../host/vault.h"
 
-using namespace pseudalis;
+using namespace gulliver;
+using namespace gulliver::pseudalis;
 
 namespace
 {

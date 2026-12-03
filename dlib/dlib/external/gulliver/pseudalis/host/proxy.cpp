@@ -8,7 +8,7 @@
 #include <cctype>
 #include <cstdlib>
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {

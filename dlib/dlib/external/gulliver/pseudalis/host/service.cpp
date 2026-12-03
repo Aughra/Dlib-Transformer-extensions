@@ -14,14 +14,14 @@
 #include <unistd.h>
 
 
-#include "../common/log.h"
-#include "../common/platform.h"
+#include "../common/commun.h"
+#include "../common/commun.h"
 #include "../common/version.h"
-#include "crypto.h"
+#include "../../host/crypto.h"
 #include "drive.h"
 #include "keys.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {
@@ -222,7 +222,7 @@ namespace pseudalis
             return false;
         }
         make_dirs(join_path(data_dir_, "logs"));
-        log_file::instance().open(join_path(join_path(data_dir_, "logs"), "service.log"));
+        journal().open(join_path(join_path(data_dir_, "logs"), "service.log"));
         log_info("service: " + std::string(PSEUDALIS_FULL_NAME) + " " + PSEUDALIS_VERSION + " starts, data in " +
                  data_dir_);
         settings_.reset(new settings_store(join_path(data_dir_, "settings.json")));

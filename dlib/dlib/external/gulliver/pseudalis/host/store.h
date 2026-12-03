@@ -10,11 +10,11 @@
 #include <utility>
 #include <vector>
 
-#include "../common/json.h"
+#include "../../common/json.h"
 
 struct sqlite3;
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     struct file_record
     {

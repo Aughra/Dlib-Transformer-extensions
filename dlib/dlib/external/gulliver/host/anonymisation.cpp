@@ -9,7 +9,7 @@
 #include <mutex>
 
 // Le code de Pseudalis, compilé dans le service (fusion, étape 1d) : seul ce fichier l'inclut.
-#include "../pseudalis/host/crypto.h"
+#include "crypto.h"
 #include "../pseudalis/host/describer.h"
 #include "../pseudalis/host/service.h"
 
@@ -29,10 +29,10 @@ namespace gulliver
             {
             }
 
-            pseudalis::json status() override
+            gulliver::json status() override
             {
                 const std::string model = model_ ? model_() : std::string();
-                pseudalis::json j = pseudalis::json::object();
+                gulliver::json j = gulliver::json::object();
                 j["enabled"] = enabled_.load();
                 j["found"] = !model.empty();
                 j["port"] = 0;
@@ -65,7 +65,7 @@ namespace gulliver
                 std::string description;
                 // Une description à la fois, comme le faisait le service séparé.
                 std::lock_guard<std::mutex> one(request_m_);
-                if (!describe_ || !describe_("data:" + media_type + ";base64," + pseudalis::base64_encode(bytes),
+                if (!describe_ || !describe_("data:" + media_type + ";base64," + gulliver::base64_encode(bytes),
                         system, stopping_, description, error))
                     return std::string();
                 if (description.empty()) error = "Gulliver gave no description";
@@ -187,9 +187,9 @@ namespace gulliver
             pseudalis::work_slots& w;
             ~release_at_exit() { w.release(); }
         } release{ svc.work() };
-        pseudalis::json out;
-        pseudalis::user_error e;
-        if (!svc.text("anonymize_text", text, out, e, svc.settings().get().tags, pseudalis::json(), true))
+        gulliver::json out;
+        gulliver::user_error e;
+        if (!svc.text("anonymize_text", text, out, e, svc.settings().get().tags, gulliver::json(), true))
         {
             error = "Pseudalis refuses the text: " + e.text.substr(0, 300);
             return false;
@@ -210,7 +210,7 @@ namespace gulliver
         const std::string reason = p_->reason;
         const auto unavailable = [reason](const httplib::Request&, httplib::Response& res) {
             // La forme des erreurs de Pseudalis (user_error::add_to) : {"error", "code"}.
-            pseudalis::json j = pseudalis::json::object();
+            gulliver::json j = gulliver::json::object();
             j["error"] = "the anonymisation is not available: " + reason;
             j["code"] = "anonymisation_unavailable";
             res.status = 503;

@@ -664,6 +664,23 @@ else
   skip "service" "no $SERVICE or no $MODEL"
 fi
 
+# Pseudalis, qui vit dans le même code et le même service (7.47.0 : une seule commande pour tous les tests) : son
+# test complet sur les mêmes programmes, au port suivant ; ses étapes rejoignent le résumé, préfixées « pseudalis: ».
+if [ -z "${GULLIVER_TEST_NO_PSEUDALIS:-}" ]; then
+  START=$(now)
+  PSEUDALIS_OUT=$(PSEUDALIS_TEST_PORT=$((PORT + 1)) bash "$HERE/../pseudalis/tools/test_macos.sh" "$BUILD" 2>&1)
+  PSEUDALIS_RC=$?
+  while IFS= read -r line; do
+    case "$line" in
+      *" PASS "*|*" FAIL "*|*" SKIP "*) RESULTS+=("pseudalis: $line") ;;
+    esac
+  done <<< "$PSEUDALIS_OUT"
+  # Chaque étape de Pseudalis en échec compte dans le total (son code de sortie est leur nombre).
+  FAILED=$((FAILED + PSEUDALIS_RC))
+  RESULTS+=("$(printf '%-28s %-5s %6s s  %s' "pseudalis" "$([ $PSEUDALIS_RC -eq 0 ] && echo PASS || echo FAIL)" \
+    "$(elapsed "$START")" "$(printf '%s\n' "$PSEUDALIS_OUT" | tail -1)")")
+fi
+
 echo
 printf '%s\n' "${RESULTS[@]}"
 echo

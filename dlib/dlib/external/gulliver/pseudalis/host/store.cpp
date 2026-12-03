@@ -6,9 +6,9 @@
 
 #include <stdexcept>
 
-#include "../common/platform.h"
+#include "../common/commun.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     namespace
     {

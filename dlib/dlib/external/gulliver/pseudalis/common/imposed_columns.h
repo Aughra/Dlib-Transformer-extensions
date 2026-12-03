@@ -10,9 +10,9 @@
 
 #include "unicode_text.h"
 
-#include "json.h"
+#include "../../common/json.h"
 
-namespace pseudalis
+namespace gulliver::pseudalis
 {
     /*
         Les colonnes que les administrateurs imposent aux fichiers CSV à en-tête : la colonne des

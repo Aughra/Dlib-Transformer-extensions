@@ -17,11 +17,12 @@
 #include <random>
 #include <string>
 
-#include "../host/crypto.h"
+#include "../../host/crypto.h"
 #include "../host/keys.h"
 #include "empreinte.h"
 
-using namespace pseudalis;
+using namespace gulliver;
+using namespace gulliver::pseudalis;
 
 namespace
 {
