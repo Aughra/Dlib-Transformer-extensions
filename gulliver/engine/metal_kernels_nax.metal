@@ -860,7 +860,6 @@ MM_ID_NAX(q5_1, fmt_q5_1, 128)
 // sont, dans le fichier, les huit valeurs consécutives 2 c.x .. 2 c.x + 7 (l'ordre des colonnes d'une somme est libre,
 // pourvu que les poids et les activations le partagent) : un seul développement de huit valeurs par ligne.  Comme
 // mv_*, W puis W2 (rows lignes, puis rows2), deux multiples de 32 ; les colonnes, un multiple de 64.
-#define MVN_SG 8
 
 struct mv_args
 {
@@ -877,7 +876,7 @@ struct mv_args
 
 // Les petites boucles déroulées entièrement (chantier Vitesse, 2026-11-22, comme mm_id_nax et attention_flat) :
 // 4 réponses à la fois +4,5 %, 8 +5,6 % (Qwen3-VL 4B), mêmes résultats.
-template <typename F>
+template <typename F, short MVN_SG>
 kernel void mv_nax(device const uchar* W0 [[buffer(0)]], device const float* x [[buffer(1)]],
     device float* y0 [[buffer(2)]], constant mv_args& a [[buffer(3)]], device const uchar* W2 [[buffer(4)]],
     device float* y2 [[buffer(5)]], uint tg [[threadgroup_position_in_grid]],
@@ -983,6 +982,11 @@ kernel void mv_nax(device const uchar* W0 [[buffer(0)]], device const float* x [
     }
 }
 
-#define MV_NAX(N, F) template [[host_name("mv_nax_" #N)]] kernel void mv_nax<F>(device const uchar*, \
+// Deux variantes : 8 simdgroups (mv_nax_*), et 4 (mv_nax4_*) pour les matrices larges, où la somme des parts coûte
+// plus que le parallélisme ne rapporte (Granite 4.2 8B, 3 à 8 tokens : environ 6 % de moins ; Qwen3.6-35B-A3B, 2 048
+// colonnes : 8 restent meilleurs ; Gulliver 8.2.0).
+#define MV_NAX(N, F) template [[host_name("mv_nax_" #N)]] kernel void mv_nax<F, 8>(device const uchar*, \
+    device const float*, device float*, constant mv_args&, device const uchar*, device float*, uint, ushort, ushort, ushort); \
+    template [[host_name("mv_nax4_" #N)]] kernel void mv_nax<F, 4>(device const uchar*, \
     device const float*, device float*, constant mv_args&, device const uchar*, device float*, uint, ushort, ushort, ushort);
 MV_NAX(q4_K, fmt_q4_K) MV_NAX(q5_K, fmt_q5_K) MV_NAX(q6_K, fmt_q6_K) MV_NAX(q8_0, fmt_q8_0) MV_NAX(q5_0, fmt_q5_0)

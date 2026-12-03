@@ -81,10 +81,10 @@ namespace gulliver
             "mm_id_nax64_q5_0", "mm_id_nax64_q5_1", "mm_id_nax128_q4_K", "mm_id_nax128_q5_K", "mm_id_nax128_q6_K",
             "mm_id_nax128_q8_0", "mm_id_nax128_q5_0", "mm_id_nax128_q5_1", "mv_nax_q4_K", "mv_nax_q6_K", "mv_nax_q5_K", "mv_nax_q8_0", "mv_nax_q5_0",
             "kv_gather", "attention_flat_64", "attention_flat_128", "attention_flat_split",
-            "attention_flat_split_512" };
+            "attention_flat_split_512", "mv_nax4_q4_K", "mv_nax4_q6_K", "mv_nax4_q5_K", "mv_nax4_q8_0", "mv_nax4_q5_0" };
         // mm_id_nax, après les douze attention_nax : tuiles de 64 cases, puis de 128 ; puis mv_nax, dans l'ordre des
         // formats des noyaux mv_*_n.
-        const int nax_mm_id = 12, nax_mm_id_128 = 18, nax_mv = 24, nax_kv_gather = 29, nax_flat = 30;
+        const int nax_mm_id = 12, nax_mm_id_128 = 18, nax_mv = 24, nax_kv_gather = 29, nax_flat = 30, nax_mv4 = 34;
         // Les simdgroups d'une tuile d'attention_nax, 16 lignes de requête chacun (GULLIVER_NAX_SG pour les essais).
         unsigned nax_simdgroups()
         {
@@ -280,7 +280,9 @@ namespace gulliver
         // Les lignes que calcule un threadgroup des produits : ROWS * SG_PER_TG de metal_kernels.metal.
         // ROWS x SG_PER_TG de metal_kernels.metal : une ligne par simdgroup pour un token, quatre pour plusieurs.
         long mv_rows_per_group(unsigned tokens) { return tokens > 1 ? 16 : 4; }
-        const unsigned mv_threads = 128, mv_nax_threads = 256;
+        const unsigned mv_threads = 128;
+        // Les colonnes à partir desquelles mv_nax prend 4 simdgroups (mv_nax_index).
+        const long mv_nax4_cols = 4096;
         // MVL_NR x MVL_NSG lignes et MVL_NSG simdgroups par threadgroup des produits repris de llama.cpp (metal_kernels.metal) :
         // une ligne et quatre simdgroups, mesurés le meilleur (2026-11-22, 4B : 89,1-89,4 tokens/s contre 88,1-88,2 pour les
         // deux lignes et deux simdgroups de llama.cpp, 84,4-84,6 pour quatre lignes).
@@ -338,20 +340,35 @@ namespace gulliver
         }
         /* Le noyau mv_nax des petits lots (metal_kernels_nax.metal) pour un produit de plusieurs tokens, ou -1 : sur
            les accélérateurs, quand les lignes de chaque matrice sont un multiple de 32 et les colonnes de 64.
-           GULLIVER_NO_NAX_MV garde les noyaux mv_*_n pour les mesures. */
+           GULLIVER_NO_NAX_MV garde les noyaux mv_*_n pour les mesures.  Les matrices de 4 096 colonnes ou plus prennent la
+           variante à 4 simdgroups quand elles ont aussi 4 096 lignes (mv_nax4_*, wide(), 8.2.0 ; GULLIVER_NAX_MV_SG8 garde celle à 8
+           pour les mesures). */
         int mv_nax_index(gulliver::ggml_type type, unsigned tokens, long rows, long rows2, long cols) const
         {
             static const bool off = std::getenv("GULLIVER_NO_NAX_MV") != nullptr;
+            static const bool sg8 = std::getenv("GULLIVER_NAX_MV_SG8") != nullptr;
             if (off || tokens < 2 || device->nax.empty() || rows % 32 != 0 || rows2 % 32 != 0 || cols % 64 != 0) return -1;
+            const int base = !sg8 && wide(rows + rows2, cols) ? nax_mv4 : nax_mv;
             switch (type)
             {
-            case gulliver::ggml_type::Q4_K: return nax_mv;
-            case gulliver::ggml_type::Q6_K: return nax_mv + 1;
-            case gulliver::ggml_type::Q5_K: return nax_mv + 2;
-            case gulliver::ggml_type::Q8_0: return nax_mv + 3;
-            case gulliver::ggml_type::Q5_0: return nax_mv + 4;
+            case gulliver::ggml_type::Q4_K: return base;
+            case gulliver::ggml_type::Q6_K: return base + 1;
+            case gulliver::ggml_type::Q5_K: return base + 2;
+            case gulliver::ggml_type::Q8_0: return base + 3;
+            case gulliver::ggml_type::Q5_0: return base + 4;
             default: return -1;
             }
+        }
+        // Une matrice assez grande pour mv_nax4_* : 4 096 lignes et 4 096 colonnes au moins (une matrice de 2 048 lignes
+        // n'a que 64 threadgroups, trop peu : Qwen3.6-35B-A3B, 2 tokens, 21,5 ms contre 20,6).
+        bool wide(long rows, long cols) const
+        {
+            return rows >= mv_nax4_cols && cols >= mv_nax4_cols;
+        }
+        // Les fils d'un threadgroup de mv_nax : 32 par simdgroup.
+        unsigned mv_nax_threads_of(int nax) const
+        {
+            return nax >= nax_mv4 ? 4 * 32 : 8 * 32;
         }
         void use_nax(int k)
         {
@@ -559,8 +576,11 @@ namespace gulliver
         // Deux tokens en Q4_K ou Q6_K : chaque bloc de poids décodé une fois pour les deux (mv_*_e2, 8.1.0), plus rapide
         // que les accélérateurs (Granite 4.2 8B, une étape de deux séquences : 25,3 ms contre 28,4) ; dès trois tokens,
         // les accélérateurs gardent l'avantage (33,2 contre 28,6).  GULLIVER_NO_EXT_MV l'écarte pour les mesures.
+        // Sur les matrices de 4 096 lignes et colonnes ou plus (wide()), mv_nax4_* fait mieux dès deux tokens (Granite 4.2 8B : 26,9 ms contre
+        // 27,4, 8.2.0) ; GULLIVER_NAX_MV_SG8 rend le choix de la 8.1.0 (e2 partout).
         static const bool no_ext = std::getenv("GULLIVER_NO_EXT_MV") != nullptr;
-        const bool ext = !no_ext && tokens == 2
+        static const bool sg8 = std::getenv("GULLIVER_NAX_MV_SG8") != nullptr;
+        const bool ext = !no_ext && tokens == 2 && (sg8 || !impl_->wide(rows, cols))
             && (type == gulliver::ggml_type::Q4_K || type == gulliver::ggml_type::Q6_K);
         if (ext) k = type == gulliver::ggml_type::Q4_K ? k_mv_q4_K_e2 : k_mv_q6_K_e2;
         const int nax = ext ? -1 : impl_->mv_nax_index(type, tokens, rows, 0, cols);
@@ -579,7 +599,7 @@ namespace gulliver
         impl_->bind(y, 5);
         const mv_args a = { rows, cols, tokens, x_stride, y_stride, alpha, beta, y_stride, 0 };
         impl_->args(a, 3);
-        if (nax >= 0) impl_->groups(static_cast<unsigned>(rows / 32), 1, 1, mv_nax_threads);
+        if (nax >= 0) impl_->groups(static_cast<unsigned>(rows / 32), 1, 1, impl_->mv_nax_threads_of(nax));
         else if (ext) impl_->groups(static_cast<unsigned>((rows + mve_rows - 1) / mve_rows), 1, 1, mvl_threads);
         else if (ql) impl_->groups(static_cast<unsigned>((rows + mvl_rows - 1) / mvl_rows), 1, 1, mvl_threads);
         else impl_->groups(static_cast<unsigned>((rows + mv_rows_per_group(tokens) - 1) / mv_rows_per_group(tokens)), 1, 1, mv_threads);
@@ -604,8 +624,11 @@ namespace gulliver
         // Deux tokens en Q4_K ou Q6_K : chaque bloc de poids décodé une fois pour les deux (mv_*_e2, 8.1.0), plus rapide
         // que les accélérateurs (Granite 4.2 8B, une étape de deux séquences : 25,3 ms contre 28,4) ; dès trois tokens,
         // les accélérateurs gardent l'avantage (33,2 contre 28,6).  GULLIVER_NO_EXT_MV l'écarte pour les mesures.
+        // Sur les matrices de 4 096 lignes et colonnes ou plus (wide()), mv_nax4_* fait mieux dès deux tokens (Granite 4.2 8B : 26,9 ms contre
+        // 27,4, 8.2.0) ; GULLIVER_NAX_MV_SG8 rend le choix de la 8.1.0 (e2 partout).
         static const bool no_ext = std::getenv("GULLIVER_NO_EXT_MV") != nullptr;
-        const bool ext = !no_ext && tokens == 2
+        static const bool sg8 = std::getenv("GULLIVER_NAX_MV_SG8") != nullptr;
+        const bool ext = !no_ext && tokens == 2 && (sg8 || !impl_->wide(rows + rows2, cols))
             && (type == gulliver::ggml_type::Q4_K || type == gulliver::ggml_type::Q6_K);
         if (ext) k = type == gulliver::ggml_type::Q4_K ? k_mv_q4_K_e2 : k_mv_q6_K_e2;
         const int nax = ext ? -1 : impl_->mv_nax_index(type, tokens, rows, rows2, cols);
@@ -624,7 +647,7 @@ namespace gulliver
         impl_->bind(y2, 5);
         const mv_args a = { rows, cols, tokens, x_stride, y_stride, 1.0f, 0.0f, y2_stride, rows2 };
         impl_->args(a, 3);
-        if (nax >= 0) impl_->groups(static_cast<unsigned>((rows + rows2) / 32), 1, 1, mv_nax_threads);
+        if (nax >= 0) impl_->groups(static_cast<unsigned>((rows + rows2) / 32), 1, 1, impl_->mv_nax_threads_of(nax));
         else if (ext) impl_->groups(static_cast<unsigned>((rows + rows2 + mve_rows - 1) / mve_rows), 1, 1, mvl_threads);
         else if (ql) impl_->groups(static_cast<unsigned>((rows + rows2 + mvl_rows - 1) / mvl_rows), 1, 1, mvl_threads);
         else impl_->groups(static_cast<unsigned>((rows + rows2 + mv_rows_per_group(tokens) - 1) / mv_rows_per_group(tokens)), 1, 1,

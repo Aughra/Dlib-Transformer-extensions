@@ -1645,6 +1645,13 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
 - **Après** (mesures alternées, trois tours, `bench_runtime … 6 128 32 2 f16 metal`, Mac mini M5 Pro, charge 18 au début, 5 à la fin) : Granite 4.2 8B, étape de deux séquences 28,5 à 28,6 ms → 27,4 ms (−3,8 %) ; Qwen3.6-35B-A3B, 22,0 à 22,3 ms → 20,7 à 20,9 ms (−6,2 %). Les passes d'un token et de trois tokens ou plus sont inchangées ; la perplexité, calculée par paquets de 8 tokens, ne passe pas par ces noyaux.
 - **Mac ou Windows** : propre au Mac (moteur Metal du fork).
 
+### Changement 63 : les accélérateurs prennent quatre simdgroups pour les grandes matrices (Gulliver 8.2.0)
+
+- **Avant** : `mv_nax` (passes de 2 à 8 tokens sur les accélérateurs du M5) répartissait les colonnes de chaque groupe de 32 lignes sur 8 simdgroups, puis additionnait leurs huit parts en mémoire de threadgroup. Sur Granite 4.2 8B, une étape de 3, 4 ou 8 séquences coûtait 28,7, 28,9 et 30,4 à 30,8 ms (20,4 ms pour une séquence).
+- **Changement** (`engine/metal_kernels_nax.metal`, `engine/metal_device.cpp`) : le nombre de simdgroups devient un paramètre du noyau, compilé en deux variantes, `mv_nax_*` (8) et `mv_nax4_*` (4). La seconde sert aux matrices d'au moins 4 096 lignes et 4 096 colonnes (`wide()`), et, sur elles, aussi aux passes de deux tokens, à la place de `mv_*_e2` (changement 62). Essais mesurés : 2 simdgroups (31,4 ms pour 4 séquences, contre 27,3 avec 4 et 28,8 avec 8), 16 (29,4) ; le choix par les seules colonnes faisait perdre 4 % au Qwen3.6-35B-A3B à deux tokens (sa projection de sortie, 2 048 lignes sur 4 096 colonnes, n'avait plus que 64 threadgroups). `GULLIVER_NAX_MV_SG8` rend le choix précédent. `tests/test_metal.cpp` contrôle la nouvelle variante sur 4 096 × 4 096 (Q4_K, Q6_K, Q8_0 ; 2, 3 et 8 tokens).
+- **Après** (mesures alternées, deux tours, `bench_runtime … 6 128 32 N f16 metal`, Mac mini M5 Pro, charge 17 au début, 3,5 à la fin) : Granite 4.2 8B, étape de 2 séquences 27,4 → 26,5 ms (−3,3 %), 3 : 28,7 → 26,8 (−6,6 %), 4 : 28,9 → 27,0 (−6,5 %), 8 : 30,4 à 30,8 → 28,1 à 28,6 (−7,3 %) ; Qwen3.6-35B-A3B inchangé (2 et 4 séquences dans le bruit). Justesse : perplexité de Granite 4.2 8B par étapes de 2 tokens (`perplexity_runtime … 512 8 f16 metal steps2`) 19,5357 dans les deux cas, par étapes de 4 tokens 19,5349 contre 19,5352 (top-1 45,78 % contre 45,83 % : une position sur 2 048, l'ordre des sommes en demi-précision) ; le juge PyTorch n'a pas de modèle d'origine dont une matrice atteigne 4 096 × 4 096.
+- **Mac ou Windows** : propre au Mac (moteur Metal du fork).
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
@@ -1658,7 +1665,7 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
 | Mac mini M5 Pro, Qwen3-30B-A3B (mélange d'experts) | lecture de 512 tokens sur le processeur, environ 96 à 115 tokens/s (rien d'autre) | 592 tokens/s sur le GPU avec le changement 29 |
 | Mac mini M5 Pro, Qwen3.6-35B-A3B (fork seulement) | non lu par le moteur | lecture de 512 tokens 464 à 465 tokens/s sur le GPU avec le changement 28 (103 à 124 sur le processeur) ; écriture 49 à 52 (29 à 36) |
 | Mac mini M5 Pro, 4B Thinking, écriture de plusieurs séquences sur le GPU | pas mesuré | 4 séquences 239 tokens/s au total, 8 séquences 465 (123 et 130 avant le changement 38) |
-| Mac mini M5 Pro, étape de deux séquences sur le GPU | pas mesuré | Granite 4.2 8B 27,4 ms (28,5 avant le changement 62), Qwen3.6-35B-A3B 20,8 ms (22,1) |
+| Mac mini M5 Pro, étapes de plusieurs séquences sur le GPU | pas mesuré | deux séquences : Granite 4.2 8B 26,5 ms avec les changements 62 et 63 (28,5 avant), Qwen3.6-35B-A3B 20,8 ms (22,1) ; trois à huit séquences, Granite 26,8 à 28,6 ms avec le changement 63 (28,7 à 30,8) |
 | Mac mini M5 Pro, 4B Thinking, recopie d'un texte (brouillons) | pas mesuré | 245 tokens/s avec les changements 38 et 39 (78,5 sans brouillon) ; question sur un texte 96,3 (76,6) |
 | Mac mini M5 Pro, 4B Thinking, écriture sur le processeur après 512 tokens | pas mesuré | 64 tokens/s avec le changement 26 (38 à 41 avant) ; 71 sur le GPU |
 | Qwen3.5-0.8B Q5_K_M (fork seulement), écriture sur le processeur | non lu par le moteur | 71,6 à 72,0 tokens/s avec le changement 25 (38,7 à 40,1 avant) |

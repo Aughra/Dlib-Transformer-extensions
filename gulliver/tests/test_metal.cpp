@@ -91,9 +91,8 @@ namespace
         rows = 1000 : les noyaux mv_* ; rows = 1024, plusieurs tokens et les accélérateurs du M5 : mv_nax, en
         demi-précision, d'où la tolérance des produits groupés des experts.
     */
-    void test_matvec(metal_device& gpu, gulliver::ggml_type type, const char* name, long rows = 1000)
+    void test_matvec(metal_device& gpu, gulliver::ggml_type type, const char* name, long rows = 1000, long cols = 2560)
     {
-        const long cols = 2560;
         const std::vector<uint8_t> w = random_matrix(type, rows, cols);
         const size_t rb = qk_row_bytes(type, cols);
         for (unsigned tokens : { 1u, 2u, 3u, 8u })
@@ -133,12 +132,13 @@ namespace
             for (unsigned t = 0; t < tokens; ++t)
                 for (unsigned r = rows; r < y_stride; ++r)
                     untouched = untouched && y[t * y_stride + r] == before[t * y_stride + r];
-            // Deux tokens en Q4_K ou Q6_K : mv_*_e2 (8.1.0), en simple précision ; ailleurs, plusieurs tokens sur 1024 lignes
-            // vont aux accélérateurs.
-            const bool e2 = tokens == 2 && (type == gulliver::ggml_type::Q4_K || type == gulliver::ggml_type::Q6_K);
+            // Deux tokens en Q4_K ou Q6_K, hors des matrices de 4 096 lignes et colonnes : mv_*_e2 (8.1.0), en simple
+            // précision ; ailleurs, plusieurs tokens vont aux accélérateurs (mv_nax4_* sur ces grandes matrices, 8.2.0).
+            const bool e2 = tokens == 2 && !(rows >= 4096 && cols >= 4096)
+                && (type == gulliver::ggml_type::Q4_K || type == gulliver::ggml_type::Q6_K);
             const bool half = !e2 && rows % 32 == 0 && tokens > 1 && gpu.neural_accelerators();
             check(encoded && worst < (half ? 1e-3 : 1e-5) && untouched, std::string(name) + (half ? " (mv_nax), " : e2 ? " (mv_e2), " : ", ")
-                + std::to_string(rows) + " rows, " + std::to_string(tokens) + " tokens: largest error " + sci(worst) + ", the rows beyond the matrix untouched");
+                + std::to_string(rows) + " rows, " + std::to_string(cols) + " columns, " + std::to_string(tokens) + " tokens: largest error " + sci(worst) + ", the rows beyond the matrix untouched");
         }
     }
 
@@ -796,6 +796,10 @@ int main()
     test_matvec(*gpu, gulliver::ggml_type::Q5_K, "mv_q5_K", 1024);
     test_matvec(*gpu, gulliver::ggml_type::Q8_0, "mv_q8_0", 1024);
     test_matvec(*gpu, gulliver::ggml_type::Q5_0, "mv_q5_0", 1024);
+    // 4 096 lignes et 4 096 colonnes : mv_nax4_* (8.2.0).
+    test_matvec(*gpu, gulliver::ggml_type::Q4_K, "mv_q4_K", 4096, 4096);
+    test_matvec(*gpu, gulliver::ggml_type::Q6_K, "mv_q6_K", 4096, 4096);
+    test_matvec(*gpu, gulliver::ggml_type::Q8_0, "mv_q8_0", 4096, 4096);
     test_matvec2(*gpu, gulliver::ggml_type::Q4_K, "mv_q4_K");
     test_matvec2(*gpu, gulliver::ggml_type::Q6_K, "mv_q6_K");
     test_dequantize_gemm(*gpu, gulliver::ggml_type::Q4_K, "q4_K");
