@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-03 — Expliquer l'écart des modèles à experts entre passes d'un et de quatre tokens
+
+- **Quoi** : `tests/perplexity_runtime` : `GULLIVER_PPL_EXACT=1` développe les poids en flottants (`qk_set_exact_products`). Mesures, 4 morceaux de 512 tokens de `build/bench-moteurs/texte.txt` : Granite 3.1 MoE 1B, exact 14,1163 (1 token) / 14,1169 (4), noyaux entiers 14,0603 / 14,1156 (2 tokens : 14,0603, comme 1), GPU 14,0866 / 14,1015 ; Qwen3.6-11B-A3B entiers 31,5654 / 31,3520 ; Qwen3-Coder 30B A3B 14,1823 / 14,2716 ; Qwen3-4B (dense) 16,4814 / 16,4841. Conclusion : l'arrondi des activations sur 8 bits tombe autrement selon la taille de la passe, et le choix des experts amplifie ce bruit ; aucun chemin n'est faux (0,4 % au plus de la référence exacte). Problème ouvert retiré de la reprise ; épisode 78 complété (le paragraphe disait « à comprendre »).
+- **Fichiers** : `gulliver/tests/perplexity_runtime.cpp`, `blog/78-l-apprenti.md`, `logs/{reprise,nuit-2026-12-03}.md`, ce journal.
+- **Pourquoi** : vérifier que les brouillons (de recopie et de l'apprenti) ne coûtent rien en justesse sur les modèles à experts.
+- **Étapes** : mesures ci-dessus ; pas de changement de version (outil de mesure).
+
 ## 2026-12-03 — Gulliver 8.3.0 : l'apprenti, un petit modèle qui propose les brouillons
 
 - **Quoi** : moteur (`engine/engine.cpp`) : option de chargement `apprentices` (fichiers candidats) ; le premier modèle dense, non récurrent, dont les tokens communs ont les mêmes octets devient l'apprenti (runtime à part sur le GPU, clés et valeurs en demi-précision, 2 Go au plus) ; quand `propose_draft()` ne trouve rien, `apprentice_draft()` écrit 5 tokens gloutons au plus, l'apprenti gardant sa séquence et ne relisant que ce que le modèle a gardé ; un brouillon de l'apprenti ne réduit pas les suivants et ne compte pas d'échec ; ménage central des séquences de l'apprenti à chaque étape ; apprenti mis de côté s'il échoue ; aucun pour un modèle à experts ou récurrent, ni pour une réponse avec images. Service : réglage `apprentice` (`host/settings.{h,cpp}`, `host/server.cpp`), candidats choisis dans `service::load_model` (modèles de langage installés, signés, dossier réservé aux administrateurs, ≤ 30 % de la taille, du plus gros au plus petit). Page : fiche « L'apprenti » (`web/js/service_moteur.js`, `service.js`, conseillé : allumé). `web/openapi.json`. `tests/engine_chat --apprentice`, étape « apprentice » de `tools/test_macos.sh`.

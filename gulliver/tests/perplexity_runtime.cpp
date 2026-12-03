@@ -41,6 +41,7 @@
 #include "../engine/metal_device.h"
 #include "../engine/model_config.h"
 #include "../engine/model_file.h"
+#include "../engine/qkernels.h"
 #include "../engine/thread_pool.h"
 
 using namespace gulliver;
@@ -115,6 +116,12 @@ int main(int argc, char** argv)
 
     const long V = cfg.vocab;
     const long first = ctx / 2;
+    /*
+        Avec GULLIVER_PPL_EXACT=1, les produits par les poids développent les poids en flottants (qk_set_exact_products),
+        sur le processeur : la référence au niveau des arrondis, qui ne dépend plus du nombre de tokens d'une passe
+        (2026-12-03, écart des modèles à experts entre les passes d'un et de quatre tokens).
+    */
+    if (const char* e = std::getenv("GULLIVER_PPL_EXACT"); e && *e == '1') qk_set_exact_products(true);
     const char* dump_path = std::getenv("GULLIVER_PPL_DUMP");
     std::FILE* dump = dump_path && *dump_path ? std::fopen(dump_path, "w") : nullptr;
     if (dump_path && *dump_path && !dump) { std::printf("cannot write %s\n", dump_path); return 2; }
