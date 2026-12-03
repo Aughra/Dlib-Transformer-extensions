@@ -17,7 +17,7 @@ Chaque entrée donne l'endroit exact dans l'original, ce qui se passe, comment l
 | 21 | Remarque, sécurité | `pseudalis/common/platform.cpp:622, 636, 700` | Hors de Windows, les contrôles de dossiers répondent toujours « oui » ; Pseudalis s'en sert avant de faire confiance au dossier de Gulliver. Voir les notes générales, entrée 21. | Propre à Linux (et au Mac) |
 | P2 | Remarque | `pseudalis/host/gulliver_client.h:24` | Le commentaire disait les contrôles d'appartenance « sans vérification » sur macOS, alors que le fork les a rendus réels (entrée 21) ; corrigé. | Propre au fork |
 
-Ce que le fork change dans Pseudalis par choix (plus de jeton d'administration, français par défaut, application réorganisée) n'est pas un défaut de l'original : c'est dans les [notes de version](../../dlib/dlib/external/gulliver/pseudalis/web/changelog.md) et le [tableau des différences](differences-mac-windows.md).
+Ce que le fork change dans Pseudalis par choix (plus de jeton d'administration, français par défaut, application réorganisée) n'est pas un défaut de l'original : c'est dans les [notes de version](../../gulliver/pseudalis/web/changelog.md) et le [tableau des différences](differences-mac-windows.md).
 
 ---
 

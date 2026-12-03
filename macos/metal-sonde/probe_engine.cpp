@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include <dlib/external/gulliver/engine/model_file.h>
-#include <dlib/external/gulliver/engine/qkernels.h>
-#include <dlib/external/gulliver/engine/thread_pool.h>
+#include <gulliver/engine/model_file.h>
+#include <gulliver/engine/qkernels.h>
+#include <gulliver/engine/thread_pool.h>
 
 using namespace gulliver;
 

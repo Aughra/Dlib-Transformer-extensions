@@ -16,7 +16,7 @@ Ce qu'il faut faire, dans l'ordre, pour reprendre le portage sur le Mac mini (M5
 
 ```sh
 gh repo clone Aughra/Dlib-Transformer-extensions && cd Dlib-Transformer-extensions
-cmake -S dlib/dlib/external/gulliver -B build/macos-gulliver -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+cmake -S gulliver -B build/macos-gulliver -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
 cmake --build build/macos-gulliver -- -k 0
 cmake -S dlib/dlib/test -B build/macos-arm64-tests-metal -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
   -DDLIB_USE_FFMPEG=OFF -DDLIB_USE_CUDA=OFF -DDLIB_USE_NPU=OFF -DDLIB_USE_METAL=ON
@@ -44,10 +44,10 @@ Pour le grand modèle à experts, le télécharger directement sur le Mac mini d
 ## 4. Vérifier que tout marche
 
 ```sh
-GULLIVER_TEST_PORT=18453 bash dlib/dlib/external/gulliver/tools/test_macos.sh      # 60 étapes sur le M2 (accès réseau d'essai sur 18454)
-PSEUDALIS_TEST_PORT=18456 bash dlib/dlib/external/gulliver/pseudalis/tools/test_macos.sh   # 37 étapes
+GULLIVER_TEST_PORT=18453 bash gulliver/tools/test_macos.sh      # 60 étapes sur le M2 (accès réseau d'essai sur 18454)
+PSEUDALIS_TEST_PORT=18456 bash gulliver/pseudalis/tools/test_macos.sh   # 37 étapes
 build/macos-gulliver/tests/test_metal                                             # noyaux Metal contre le processeur
-bash dlib/dlib/external/gulliver/tools/page_test/page_test.sh                      # ESLint et 131 vérifications de la page
+bash gulliver/tools/page_test/page_test.sh                      # ESLint et 131 vérifications de la page
 (cd build/macos-arm64-tests-metal && ./dtest --test_metal)                       # backend Metal de dlib : 4 041 vérifications sur le M2
 ```
 
@@ -57,7 +57,7 @@ Un écart entre le GPU et le processeur au chargement d'un modèle (« its check
 
 ```sh
 pmset -g | grep lowpowermode          # doit donner 0
-bash dlib/dlib/external/gulliver/tools/bench_macos.sh 2   # tableau dans build/bench/<modèle du Mac>-<date>.md
+bash gulliver/tools/bench_macos.sh 2   # tableau dans build/bench/<modèle du Mac>-<date>.md
 ```
 
 Le produit de matrices de dlib sur le GPU, contre le processeur (sur le M2 : 2048×2048 en 6,3 ms contre 14,5 ms, et le GPU plus lent sous 1024) :

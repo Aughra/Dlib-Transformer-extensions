@@ -60,7 +60,7 @@ La dernière partie donne les vitesses mesurées sur le Mac, avant et après les
 
 ### 1. `bench_runtime` lit au-delà de son prompt quand celui-ci compte moins de 64 tokens
 
-- **Où** : `dlib/dlib/external/gulliver/tests/bench_runtime.cpp`, ligne 92 (ligne 83 avant Albireo 1.0.12), dans la partie « Several sequences advancing together ».
+- **Où** : `gulliver/tests/bench_runtime.cpp`, ligne 92 (ligne 83 avant Albireo 1.0.12), dans la partie « Several sequences advancing together ».
 - **Ce qui se passe** : chaque séquence parallèle reçoit les 64 premiers tokens du prompt, quelle que soit la longueur demandée sur la ligne de commande :
 
   ```cpp
@@ -86,7 +86,7 @@ La dernière partie donne les vitesses mesurées sur le Mac, avant et après les
 
   La ligne 83 lit 256 octets (64 tokens) dans le tableau de 128 octets (32 tokens) alloué à la ligne 48.
 - **Mac ou Windows** : **aussi sous Windows**. `bench_runtime.cpp` est le même partout, et le CMake le construit sous Windows (`bench_runtime`, `bench_runtime_<famille>`). La lecture hors du vecteur ne dépend pas du système. Non vérifié sur une machine Windows.
-- **Fichier à corriger** : `dlib/dlib/external/gulliver/tests/bench_runtime.cpp`.
+- **Fichier à corriger** : `gulliver/tests/bench_runtime.cpp`.
 - **Code avant** (lignes 85 à 94 de `upstream/main`) :
 
   ```cpp
@@ -153,7 +153,7 @@ Cette entrée, propre à Pseudalis, est désormais dans [les notes pour l'auteur
 
 ### 4. En `--console`, un service lancé en arrière-plan ne s'arrête pas par SIGINT sur macOS
 
-- **Où** : `run_console` dans `dlib/dlib/external/gulliver/host/main.cpp` (`pthread_sigmask` ligne 315, `sigwait` ligne 319), et le même code dans `dlib/dlib/external/pseudalis/host/main.cpp` (lignes 307 et 311).
+- **Où** : `run_console` dans `gulliver/host/main.cpp` (`pthread_sigmask` ligne 315, `sigwait` ligne 319), et le même code dans `dlib/dlib/external/pseudalis/host/main.cpp` (lignes 307 et 311).
 - **Ce qui se passe** :
   - `run_console` bloque SIGINT, SIGTERM et SIGHUP, et les attend avec `sigwait` dans un fil à part.
   - Un shell non interactif lance ses programmes d'arrière-plan avec SIGINT **ignoré** (règle POSIX).
@@ -651,7 +651,7 @@ Mode économie actif (`pmset -g` affiche `lowpowermode 1`), le moteur tournait e
 
 ### 21. Hors de Windows, les contrôles de dossiers répondent toujours « oui »
 
-- **Où dans l'original** : `dlib/dlib/external/gulliver/common/platform.cpp`, fonctions `owned_by_system` (ligne 622), `secure_folder` (663) et `folder_admin_only` (735), au commit `184ea00` ; les mêmes dans `dlib/dlib/external/pseudalis/common/platform.cpp` (622, 636, 700).
+- **Où dans l'original** : `gulliver/common/platform.cpp`, fonctions `owned_by_system` (ligne 622), `secure_folder` (663) et `folder_admin_only` (735), au commit `184ea00` ; les mêmes dans `dlib/dlib/external/pseudalis/common/platform.cpp` (622, 636, 700).
 - **Ce qui se passe** : sous Windows, ces fonctions vérifient vraiment le propriétaire et les droits (SYSTEM, administrateurs, entrées des listes de droits). Dans la branche `#else`, donc sous Linux et sur macOS, elles ne vérifient rien :
 
   ```cpp
@@ -675,7 +675,7 @@ Mode économie actif (`pmset -g` affiche `lowpowermode 1`), le moteur tournait e
 
 ### 22. En 8 bits, les clés sont tournées avant l'arrondi, mais pas les valeurs
 
-- **Où dans l'original** : `dlib/dlib/external/gulliver/engine/cpu_runtime.cpp`, rangement des clés et valeurs (`store_keys_values`), lignes 472 à 481 au commit `184ea00` ; le choix du format, `engine/engine.cpp:1228`.
+- **Où dans l'original** : `gulliver/engine/cpu_runtime.cpp`, rangement des clés et valeurs (`store_keys_values`), lignes 472 à 481 au commit `184ea00` ; le choix du format, `engine/engine.cpp:1228`.
 - **Ce qui se passe** : avec `kv_type` « auto », les modèles de langue gardent leurs clés et valeurs en entiers de 8 bits, par groupes de 32 avec une échelle. Les clés passent d'abord par `qk_rotate_row` (signes pseudo-aléatoires puis transformée de Walsh-Hadamard), qui étale leurs valeurs extrêmes avant l'arrondi ; les requêtes sont tournées de même, ce qui laisse les produits scalaires inchangés. Les valeurs, elles, sont arrondies telles quelles :
 
   ```cpp
@@ -1682,7 +1682,7 @@ Le service, avec son modèle par défaut Qwen3-VL 4B Thinking, répond à une qu
 
 ## 5. Ce que le fork change dans dlib
 
-Le fork modifie aussi dlib depuis le 2026-11-14, quand le portage le demande. Chaque changement y est noté ici, pour que vous puissiez reprendre ceux qui vous servent. Base : `184ea00`. La liste complète s'obtient par `git diff --stat 184ea00 -- dlib/dlib ':!dlib/dlib/external/gulliver' ':!dlib/dlib/external/pseudalis' dlib/examples`.
+Le fork modifie aussi dlib depuis le 2026-11-14, quand le portage le demande. Chaque changement y est noté ici, pour que vous puissiez reprendre ceux qui vous servent. Base : `184ea00`. La liste complète s'obtient par `git diff --stat 184ea00 -- dlib/dlib ':!gulliver' ':!dlib/dlib/external/pseudalis' dlib/examples`.
 
 | Fichier | Quoi | Pourquoi | Commit du fork | Vérifié | Mac ou Windows |
 |---|---|---|---|---|---|

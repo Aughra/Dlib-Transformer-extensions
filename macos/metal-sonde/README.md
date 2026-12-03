@@ -13,10 +13,10 @@ Petit programme propre au fork, hors du moteur. En Swift depuis le 1er décembre
 Depuis la racine du dépôt :
 
 ```sh
-E=dlib/dlib/external/gulliver
+E=gulliver
 mkdir -p build/metal-sonde.o
 for f in macos/metal-sonde/probe_engine.cpp $E/engine/qkernels.cpp $E/engine/model_file.cpp $E/common/system_info.cpp; do
-  clang++ -std=c++23 -O2 -Idlib -c "$f" -o "build/metal-sonde.o/$(basename "$f" .cpp).o"
+  clang++ -std=c++23 -O2 -I. -c "$f" -o "build/metal-sonde.o/$(basename "$f" .cpp).o"
 done
 swiftc -O -import-objc-header macos/metal-sonde/probe_engine.h -o build/metal-sonde macos/metal-sonde/probe.swift \
   build/metal-sonde.o/*.o -lc++ -framework Accelerate

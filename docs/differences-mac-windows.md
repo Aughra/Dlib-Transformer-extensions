@@ -4,7 +4,7 @@ Un tableau par thème. Chaque ligne dit ce que fait l'original (Albireo et Pseud
 
 Le détail de chaque changement se trouve ailleurs :
 - les fiches des changements de vitesse, avec le code avant et après, dans [notes-pour-l-auteur.md](notes-pour-l-auteur.md), partie 4 (« ch. N » ci-dessous) ;
-- la liste par version dans les [notes de version de Gulliver](../dlib/dlib/external/gulliver/web/changelog.md) (« v. x.y.z ») ;
+- la liste par version dans les [notes de version de Gulliver](../gulliver/web/changelog.md) (« v. x.y.z ») ;
 - l'historique dans le [journal](../logs/journal-modifications.md).
 
 Base de comparaison : l'original au commit `184ea00` (Albireo 1.0.12, Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Gulliver 7.45.0, 1er décembre 2026. Ce que le fork change dans Pseudalis est dans [son propre tableau](pseudalis/differences-mac-windows.md).
