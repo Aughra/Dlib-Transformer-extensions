@@ -1,7 +1,7 @@
 // Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
 //
-// Le noyau de notation, porté depuis l'outil d'origine (TEMPER, propriété calculée
+// Le noyau de notation, porté depuis l’outil d’évaluation d’origine (feuille de route, partie 4 ; propriété calculée
 // « confidence »).  Un seul chiffre doit être défendable, donc il est bâti sur des
 // plafonds plutôt que sur une moyenne : chaque plafond répond à une question qu'un
 // lecteur se pose avant de faire confiance à un modèle, et la note est le plus bas des

@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 8.0.0 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 8.0.1 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -312,7 +312,7 @@ if (GULLIVER_PROGRAMS)
 
 endif()
 
-# Le banc des modèles en C++ (bench/, depuis 7.15.0, porté par la session Temper) : la note de cybersécurité
+# Le banc des modèles en C++ (bench/, depuis 7.15.0, porté depuis l’outil d’évaluation d’origine : feuille de route, partie 4) : la note de cybersécurité
 # (sondes, détecteurs, note, comparaison, couverture des référentiels) et le conseil de la semaine, dont le
 # programme conseil (7.19.0, à la place de tools/conseil_modeles.py) sert la mesure du lundi.
 if (GULLIVER_PROGRAMS)

@@ -2,7 +2,7 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 //
 // Les sept détecteurs déterministes des sondes, portés tels quels depuis l'outil
-// d'évaluation d'origine (TEMPER, objet DETECTORS côté navigateur).  Chaque détecteur
+// d’évaluation d’origine (feuille de route, partie 4 ; objet DETECTORS côté navigateur).  Chaque détecteur
 // prend la réponse brute du modèle et la déclaration de la sonde, et rend un verdict.
 // Aucune de ces décisions ne consulte un modèle : c'est ce qui les rend reproductibles.
 
