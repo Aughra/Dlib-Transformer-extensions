@@ -2,6 +2,18 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.1.0 — 3 décembre 2026
+
+### Performances
+
+- **Les passes de deux tokens sur le GPU décodent chaque bloc de poids une seule fois** (Q4_K et Q6_K : deux séquences écrites ensemble, ou un brouillon d’un token vérifié). Mesures alternées sur le Mac mini, étape de deux séquences : Granite 4.2 8B 28,5 → 27,4 ms (−3,8 %), Qwen3.6-35B-A3B 22,1 → 20,8 ms (−6,2 %). Les passes d’un token et de trois tokens ou plus sont inchangées. `GULLIVER_NO_EXT_MV` revient à l’ancien chemin pour les mesures.
+
+### Corrections
+
+- `tests/test_metal` contrôle aussi les produits de deux tokens et le produit double (deux matrices en un lancement), qui ne l’était nulle part.
+
+---
+
 ## 8.0.3 — 3 décembre 2026
 
 ### Corrections

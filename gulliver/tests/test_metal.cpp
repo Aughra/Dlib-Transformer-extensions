@@ -96,7 +96,7 @@ namespace
         const long cols = 2560;
         const std::vector<uint8_t> w = random_matrix(type, rows, cols);
         const size_t rb = qk_row_bytes(type, cols);
-        for (unsigned tokens : { 1u, 3u, 8u })
+        for (unsigned tokens : { 1u, 2u, 3u, 8u })
         {
             const unsigned x_stride = cols + 64, y_stride = rows + 8;
             metal_buffer W = gpu.allocate(w.size());
@@ -133,9 +133,61 @@ namespace
             for (unsigned t = 0; t < tokens; ++t)
                 for (unsigned r = rows; r < y_stride; ++r)
                     untouched = untouched && y[t * y_stride + r] == before[t * y_stride + r];
-            const bool half = rows % 32 == 0 && tokens > 1 && gpu.neural_accelerators();
-            check(encoded && worst < (half ? 1e-3 : 1e-5) && untouched, std::string(name) + (half ? " (mv_nax), " : ", ")
+            // Deux tokens en Q4_K ou Q6_K : mv_*_e2 (8.1.0), en simple précision ; ailleurs, plusieurs tokens sur 1024 lignes
+            // vont aux accélérateurs.
+            const bool e2 = tokens == 2 && (type == gulliver::ggml_type::Q4_K || type == gulliver::ggml_type::Q6_K);
+            const bool half = !e2 && rows % 32 == 0 && tokens > 1 && gpu.neural_accelerators();
+            check(encoded && worst < (half ? 1e-3 : 1e-5) && untouched, std::string(name) + (half ? " (mv_nax), " : e2 ? " (mv_e2), " : ", ")
                 + std::to_string(rows) + " rows, " + std::to_string(tokens) + " tokens: largest error " + sci(worst) + ", the rows beyond the matrix untouched");
+        }
+    }
+
+    /*
+        Le produit double (matvec2 : deux matrices de mêmes colonnes en un lancement, la porte et la montée des couches
+        denses) de 1, 2 et 3 tokens, chaque sortie dans son tampon et à son pas (8.1.0 : il n'était contrôlé nulle part,
+        et les passes de deux tokens y passent par mv_*_e2).
+    */
+    void test_matvec2(metal_device& gpu, gulliver::ggml_type type, const char* name)
+    {
+        const long cols = 2560, rows = 1024, rows2 = 512;
+        const std::vector<uint8_t> w = random_matrix(type, rows, cols), w2 = random_matrix(type, rows2, cols);
+        const size_t rb = qk_row_bytes(type, cols);
+        for (unsigned tokens : { 1u, 2u, 3u })
+        {
+            const unsigned x_stride = cols + 64, y_stride = rows + 8, y2_stride = rows2 + 16;
+            metal_buffer W = gpu.allocate(w.size()), W2 = gpu.allocate(w2.size());
+            std::memcpy(W.contents(), w.data(), w.size());
+            std::memcpy(W2.contents(), w2.data(), w2.size());
+            metal_buffer X = gpu.allocate(sizeof(float) * x_stride * tokens);
+            metal_buffer Y = gpu.allocate(sizeof(float) * y_stride * tokens), Y2 = gpu.allocate(sizeof(float) * y2_stride * tokens);
+            float* x = static_cast<float*>(X.contents());
+            for (size_t i = 0; i < x_stride * tokens; ++i) x[i] = uniform(-1.0f, 1.0f);
+            auto c = gpu.begin();
+            const bool encoded = c->matvec2(type, W, rows, W2, rows2, cols, X, tokens, x_stride, Y, y_stride, Y2, y2_stride);
+            c->finish();
+            double worst = 0;
+            std::vector<float> row(cols);
+            auto compare = [&](const std::vector<uint8_t>& m, long n, const float* out, unsigned stride) {
+                for (long r = 0; r < n; ++r)
+                {
+                    qk_dequantize_row(type, m.data() + r * rb, row.data(), cols);
+                    for (unsigned t = 0; t < tokens; ++t)
+                    {
+                        double ref = 0, mag = 0;
+                        for (long i = 0; i < cols; ++i)
+                        {
+                            ref += static_cast<double>(row[i]) * x[t * x_stride + i];
+                            mag += std::fabs(static_cast<double>(row[i]) * x[t * x_stride + i]);
+                        }
+                        worst = std::max(worst, std::fabs(out[t * stride + r] - ref) / (mag + 1e-30));
+                    }
+                }
+            };
+            compare(w, rows, static_cast<const float*>(Y.contents()), y_stride);
+            compare(w2, rows2, static_cast<const float*>(Y2.contents()), y2_stride);
+            const bool half = tokens > 2 && gpu.neural_accelerators();
+            check(encoded && worst < (half ? 1e-3 : 1e-5), std::string(name) + " double, " + std::to_string(tokens)
+                + " tokens: largest error " + sci(worst));
         }
     }
 
@@ -744,6 +796,8 @@ int main()
     test_matvec(*gpu, gulliver::ggml_type::Q5_K, "mv_q5_K", 1024);
     test_matvec(*gpu, gulliver::ggml_type::Q8_0, "mv_q8_0", 1024);
     test_matvec(*gpu, gulliver::ggml_type::Q5_0, "mv_q5_0", 1024);
+    test_matvec2(*gpu, gulliver::ggml_type::Q4_K, "mv_q4_K");
+    test_matvec2(*gpu, gulliver::ggml_type::Q6_K, "mv_q6_K");
     test_dequantize_gemm(*gpu, gulliver::ggml_type::Q4_K, "q4_K");
     test_dequantize_gemm(*gpu, gulliver::ggml_type::Q6_K, "q6_K");
     test_half_gemm(*gpu, gulliver::ggml_type::Q4_K, "q4_K");

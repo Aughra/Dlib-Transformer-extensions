@@ -1638,6 +1638,13 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
   L'écriture ne change pas (26B : 52,8, 44,4 et 27,6 tokens/s). MLX reste devant sur le 26B (2 570 et 2 266 tokens/s à 4 096 et 16 384), avec son propre fichier 4 bits.
 - **Mac ou Windows** : propre au Mac (moteur Metal du fork). L'idée (une tête large partagée entre plusieurs groupes de calcul, scores additionnés dans un ordre fixe) vaut pour tout GPU.
 
+### Changement 62 : les passes de deux tokens décodent chaque bloc de poids une seule fois (Gulliver 8.1.0)
+
+- **Avant** : une passe de 2 à 8 tokens sur le GPU (deux séquences écrites ensemble, ou un brouillon d'un token vérifié) passait, en Q4_K et Q6_K, par les accélérateurs du M5 (`mv_nax`, poids développés en demi-précision) : sur Granite 4.2 8B, une étape de deux séquences coûtait 28,4 à 28,6 ms, contre 20,4 ms pour une seule séquence, alors qu'un modèle dense lit les mêmes poids pour les deux. Le produit d'un token (`mv_q4_K_1l`, `mv_q6_K_1l`, repris de llama.cpp) ne servait qu'à un token.
+- **Changement** (`engine/metal_kernels.metal`, `engine/metal_device.cpp`) : `mv_q4_K_e2` et `mv_q6_K_e2` reprennent ces produits d'un token, mais gardent dans les registres les poids décodés d'un bloc (échelles, quarts d'octet, bits hauts) et les multiplient par les activations de chaque token, comme les noyaux `kernel_mul_mv_ext` de ggml-metal (llama.cpp, licence MIT) ; ils servent au produit simple et au produit double (`matvec2`), pour deux tokens seulement. `GULLIVER_NO_EXT_MV` les écarte. Essais écartés, mesurés : les mêmes noyaux pour 3 à 8 tokens (33,2 ms pour 3, 41,7 pour 4, 84,1 pour 8, contre 28,6 à 29,4 par les accélérateurs : chaque ligne relit les activations de chaque token) ; quatre lignes par simdgroup pour partager les activations (41,2 ms pour 2 tokens : trop de poids dans les registres). Calcul en simple précision : `tests/test_metal.cpp` compare chaque sortie à la somme en double précision, à 2 tokens (écart relatif de 1,5e-8 à 2,7e-8), et contrôle désormais le produit double, qui ne l'était nulle part (1, 2 et 3 tokens).
+- **Après** (mesures alternées, trois tours, `bench_runtime … 6 128 32 2 f16 metal`, Mac mini M5 Pro, charge 18 au début, 5 à la fin) : Granite 4.2 8B, étape de deux séquences 28,5 à 28,6 ms → 27,4 ms (−3,8 %) ; Qwen3.6-35B-A3B, 22,0 à 22,3 ms → 20,7 à 20,9 ms (−6,2 %). Les passes d'un token et de trois tokens ou plus sont inchangées ; la perplexité, calculée par paquets de 8 tokens, ne passe pas par ces noyaux.
+- **Mac ou Windows** : propre au Mac (moteur Metal du fork).
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
@@ -1651,6 +1658,7 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
 | Mac mini M5 Pro, Qwen3-30B-A3B (mélange d'experts) | lecture de 512 tokens sur le processeur, environ 96 à 115 tokens/s (rien d'autre) | 592 tokens/s sur le GPU avec le changement 29 |
 | Mac mini M5 Pro, Qwen3.6-35B-A3B (fork seulement) | non lu par le moteur | lecture de 512 tokens 464 à 465 tokens/s sur le GPU avec le changement 28 (103 à 124 sur le processeur) ; écriture 49 à 52 (29 à 36) |
 | Mac mini M5 Pro, 4B Thinking, écriture de plusieurs séquences sur le GPU | pas mesuré | 4 séquences 239 tokens/s au total, 8 séquences 465 (123 et 130 avant le changement 38) |
+| Mac mini M5 Pro, étape de deux séquences sur le GPU | pas mesuré | Granite 4.2 8B 27,4 ms (28,5 avant le changement 62), Qwen3.6-35B-A3B 20,8 ms (22,1) |
 | Mac mini M5 Pro, 4B Thinking, recopie d'un texte (brouillons) | pas mesuré | 245 tokens/s avec les changements 38 et 39 (78,5 sans brouillon) ; question sur un texte 96,3 (76,6) |
 | Mac mini M5 Pro, 4B Thinking, écriture sur le processeur après 512 tokens | pas mesuré | 64 tokens/s avec le changement 26 (38 à 41 avant) ; 71 sur le GPU |
 | Qwen3.5-0.8B Q5_K_M (fork seulement), écriture sur le processeur | non lu par le moteur | 71,6 à 72,0 tokens/s avec le changement 25 (38,7 à 40,1 avant) |

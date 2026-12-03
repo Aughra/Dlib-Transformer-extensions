@@ -130,7 +130,8 @@ namespace gulliver
             "attention_dec_1_64", "attention_dec_1_128", "attention_dec_2_64", "attention_dec_2_128",
             "attention_dec_4_64", "attention_dec_4_128", "attention_dec_8_64", "attention_dec_8_128",
             "attention_dec_1_256", "attention_dec_2_256", "attention_dec_4_256", "qk_norm_rope", "mv_q4_K_1l", "mv_q6_K_1l", "mv_q4_K_idl", "mv_q6_K_idl",
-            "silu_mul_half", "mv_q4_K_idn2", "mv_q6_K_idn2", "mv_f32_v4", "copy_rows", "mv_q5_1_id" };
+            "silu_mul_half", "mv_q4_K_idn2", "mv_q6_K_idn2", "mv_f32_v4", "copy_rows", "mv_q5_1_id",
+            "mv_q4_K_e2", "mv_q6_K_e2" };
         enum kernel_index
         {
             k_mv_q4_K, k_mv_q6_K, k_mv_q4_K_n, k_mv_q6_K_n, k_rms_norm, k_add_bias, k_silu_mul, k_rope, k_kv_store, k_prepare_queries,
@@ -146,7 +147,8 @@ namespace gulliver
             k_dequant_h_q4_K = k_attention_mtile_512 + 4, k_dequant_h_q5_K, k_dequant_h_q6_K, k_dequant_h_q8_0,
             k_dequant_h_q5_0, k_to_half, k_attention_dec,
             k_qk_norm_rope = k_attention_dec + 11, k_mv_q4_K_1l, k_mv_q6_K_1l, k_mv_q4_K_idl, k_mv_q6_K_idl,
-            k_silu_mul_half, k_mv_q4_K_idn2, k_mv_q6_K_idn2, k_mv_f32_v4, k_copy_rows, k_mv_q5_1_id, k_count
+            k_silu_mul_half, k_mv_q4_K_idn2, k_mv_q6_K_idn2, k_mv_f32_v4, k_copy_rows, k_mv_q5_1_id,
+            k_mv_q4_K_e2, k_mv_q6_K_e2, k_count
         };
 
         // La variante de l'attention pour rep têtes de requête par tête de clés et valeurs et des têtes de hd
@@ -283,6 +285,8 @@ namespace gulliver
         // une ligne et quatre simdgroups, mesurés le meilleur (2026-11-22, 4B : 89,1-89,4 tokens/s contre 88,1-88,2 pour les
         // deux lignes et deux simdgroups de llama.cpp, 84,4-84,6 pour quatre lignes).
         const unsigned mvl_rows = 1 * 4, mvl_threads = 32 * 4;
+        // Les passes de deux tokens (mv_*_e2) : une ligne par simdgroup (MVE_NR, metal_kernels.metal), quatre simdgroups.
+        const unsigned mve_rows = 1 * 4;
         const unsigned attention_threads = 128;   // ATT_SG simdgroups
     }
 
@@ -552,7 +556,14 @@ namespace gulliver
         if (tokens == 0) return true;
         if (tokens > max_tokens || cols % (type == gulliver::ggml_type::Q8_0 || type == gulliver::ggml_type::Q5_0 ? 32 : 256) != 0)
             throw std::invalid_argument("metal_device: a product of more tokens or other columns than its kernel takes");
-        const int nax = impl_->mv_nax_index(type, tokens, rows, 0, cols);
+        // Deux tokens en Q4_K ou Q6_K : chaque bloc de poids décodé une fois pour les deux (mv_*_e2, 8.1.0), plus rapide
+        // que les accélérateurs (Granite 4.2 8B, une étape de deux séquences : 25,3 ms contre 28,4) ; dès trois tokens,
+        // les accélérateurs gardent l'avantage (33,2 contre 28,6).  GULLIVER_NO_EXT_MV l'écarte pour les mesures.
+        static const bool no_ext = std::getenv("GULLIVER_NO_EXT_MV") != nullptr;
+        const bool ext = !no_ext && tokens == 2
+            && (type == gulliver::ggml_type::Q4_K || type == gulliver::ggml_type::Q6_K);
+        if (ext) k = type == gulliver::ggml_type::Q4_K ? k_mv_q4_K_e2 : k_mv_q6_K_e2;
+        const int nax = ext ? -1 : impl_->mv_nax_index(type, tokens, rows, 0, cols);
         // Un token en Q4_K ou Q6_K : les produits repris de llama.cpp (mv_q4_K_1l, mv_q6_K_1l) ; GULLIVER_OLD_MV garde
         // mv_q4_K_1 et mv_q6_K_1 pour les mesures.
         static const bool old_mv = std::getenv("GULLIVER_OLD_MV") != nullptr;
@@ -569,6 +580,7 @@ namespace gulliver
         const mv_args a = { rows, cols, tokens, x_stride, y_stride, alpha, beta, y_stride, 0 };
         impl_->args(a, 3);
         if (nax >= 0) impl_->groups(static_cast<unsigned>(rows / 32), 1, 1, mv_nax_threads);
+        else if (ext) impl_->groups(static_cast<unsigned>((rows + mve_rows - 1) / mve_rows), 1, 1, mvl_threads);
         else if (ql) impl_->groups(static_cast<unsigned>((rows + mvl_rows - 1) / mvl_rows), 1, 1, mvl_threads);
         else impl_->groups(static_cast<unsigned>((rows + mv_rows_per_group(tokens) - 1) / mv_rows_per_group(tokens)), 1, 1, mv_threads);
         return true;
@@ -589,7 +601,14 @@ namespace gulliver
         // Les lignes d'un simdgroup (ROWS) ne chevauchent jamais les deux matrices.
         if (tokens > max_tokens || cols % 256 != 0 || rows % 16 != 0)
             throw std::invalid_argument("metal_device: a double product of more tokens or other shapes than its kernel takes");
-        const int nax = impl_->mv_nax_index(type, tokens, rows, rows2, cols);
+        // Deux tokens en Q4_K ou Q6_K : chaque bloc de poids décodé une fois pour les deux (mv_*_e2, 8.1.0), plus rapide
+        // que les accélérateurs (Granite 4.2 8B, une étape de deux séquences : 25,3 ms contre 28,4) ; dès trois tokens,
+        // les accélérateurs gardent l'avantage (33,2 contre 28,6).  GULLIVER_NO_EXT_MV l'écarte pour les mesures.
+        static const bool no_ext = std::getenv("GULLIVER_NO_EXT_MV") != nullptr;
+        const bool ext = !no_ext && tokens == 2
+            && (type == gulliver::ggml_type::Q4_K || type == gulliver::ggml_type::Q6_K);
+        if (ext) k = type == gulliver::ggml_type::Q4_K ? k_mv_q4_K_e2 : k_mv_q6_K_e2;
+        const int nax = ext ? -1 : impl_->mv_nax_index(type, tokens, rows, rows2, cols);
         // Un token en Q4_K ou Q6_K : les produits repris de llama.cpp (mv_q4_K_1l, mv_q6_K_1l) ; GULLIVER_OLD_MV garde
         // mv_q4_K_1 et mv_q6_K_1 pour les mesures.
         static const bool old_mv = std::getenv("GULLIVER_OLD_MV") != nullptr;
@@ -606,6 +625,7 @@ namespace gulliver
         const mv_args a = { rows, cols, tokens, x_stride, y_stride, 1.0f, 0.0f, y2_stride, rows2 };
         impl_->args(a, 3);
         if (nax >= 0) impl_->groups(static_cast<unsigned>((rows + rows2) / 32), 1, 1, mv_nax_threads);
+        else if (ext) impl_->groups(static_cast<unsigned>((rows + rows2 + mve_rows - 1) / mve_rows), 1, 1, mvl_threads);
         else if (ql) impl_->groups(static_cast<unsigned>((rows + rows2 + mvl_rows - 1) / mvl_rows), 1, 1, mvl_threads);
         else impl_->groups(static_cast<unsigned>((rows + rows2 + mv_rows_per_group(tokens) - 1) / mv_rows_per_group(tokens)), 1, 1,
             mv_threads);

@@ -659,6 +659,235 @@ static inline void mv_q6_K_1l_body(device const uchar* W0, device const float* x
     }
 }
 
+/*
+    Les passes de deux tokens en Q4_K et Q6_K (Gulliver 8.1.0, chantier Vitesse) : le produit d'un token de
+    llama.cpp ci-dessus, mais chaque bloc de poids décodé une seule fois (échelles, quarts d'octet, bits hauts gardés
+    dans les registres) puis multiplié par les activations de chaque token, comme les noyaux kernel_mul_mv_ext de
+    ggml-metal (llama.cpp, licence MIT) : les poids, qui font l'essentiel des octets lus, ne passent qu'une fois par la
+    mémoire pour toute la passe.  MVE_NR lignes par simdgroup, MVL_NSG simdgroups ; les sorties du token t à
+    y + t * y_stride (y2_stride pour la seconde matrice).
+*/
+// MVE_NR lignes par simdgroup.  Plus d'une ligne garde trop de poids dans les registres : à 4 lignes, 41 ms pour 2 tokens
+// au lieu de 25 (Granite 4.2 8B, 2026-12-03) ; une ligne seulement.
+#define MVE_NR 1
+template <short NT>
+static inline void mv_q4_K_ext_body(device const uchar* W0, device const float* x, device float* y0, constant mv_args& a,
+    device const uchar* W2, device float* y2, uint tg, ushort sg, ushort lane)
+{
+    constexpr short NR = MVE_NR;
+    constexpr ushort kmask1 = 0x3f3f, kmask2 = 0x0f0f, kmask3 = 0xc0c0;
+    device const uchar* W = W0;
+    device float* y = y0;
+    uint y_stride = a.y_stride;
+    long rows = a.rows, first_row = (long(tg) * MVL_NSG + sg) * NR;
+    if (first_row >= a.rows)
+    {
+        W = W2;
+        y = y2;
+        y_stride = a.y2_stride;
+        first_row -= a.rows;
+        rows = a.rows2;
+    }
+    if (first_row >= rows) return;
+    const short nr = short(min(long(NR), rows - first_row));
+    const short ix = lane / 8, it = lane % 8, iq = it / 4, ir = it % 4;
+    const int nb = int(a.cols / 256);
+    const long row_bytes = long(nb) * 144;
+    const short tokens = short(min(uint(NT), a.tokens));
+    device const uchar* blocks = W + first_row * row_bytes;
+    float sumf[NR][NT];
+    for (short r = 0; r < NR; ++r)
+        for (short t = 0; t < NT; ++t) sumf[r][t] = 0.0f;
+    for (int ib = ix; ib < nb; ib += 4)
+    {
+        // Les poids de ce fil pour les nr lignes, décodés une fois.
+        ushort a1[NR][4], a2[NR][4];
+        float d[NR], dmin[NR], s0[NR], s1[NR], s4[NR], s5[NR], m2[NR], m3[NR], m6[NR], m7[NR];
+        for (short r = 0; r < nr; ++r)
+        {
+            device const uchar* blk = blocks + long(r) * row_bytes + long(ib) * 144;
+            device const ushort* sc = (device const ushort*)(blk + 4) + iq;
+            device const ushort* q1 = (device const ushort*)(blk + 16) + 16 * iq + 4 * ir;
+            device const half* dh = (device const half*)blk;
+            ushort sc16[4];
+            thread const uchar* sc8 = (thread const uchar*)sc16;
+            sc16[0] = sc[0] & kmask1;
+            sc16[1] = sc[2] & kmask1;
+            sc16[2] = ((sc[4] >> 0) & kmask2) | ((sc[0] & kmask3) >> 2);
+            sc16[3] = ((sc[4] >> 4) & kmask2) | ((sc[2] & kmask3) >> 2);
+            for (short i = 0; i < 4; ++i)
+            {
+                a1[r][i] = q1[i];
+                a2[r][i] = q1[i + 32];
+            }
+            d[r] = float(dh[0]);
+            dmin[r] = float(dh[1]);
+            s0[r] = sc8[0];
+            s1[r] = sc8[1] * (1.f / 16.f);
+            s4[r] = sc8[4];
+            s5[r] = sc8[5] * (1.f / 16.f);
+            m2[r] = sc8[2];
+            m3[r] = sc8[3];
+            m6[r] = sc8[6];
+            m7[r] = sc8[7];
+        }
+        device const float* y4 = x + long(ib) * 256 + 64 * iq + 8 * ir;
+        for (short t = 0; t < tokens; ++t)
+        {
+            device const float* yt = y4 + long(t) * a.x_stride;
+            float yl[16], yh[16];
+            float4 sumy = { 0.0f, 0.0f, 0.0f, 0.0f };
+            for (short i = 0; i < 8; ++i)
+            {
+                yl[i + 0] = yt[i + 0];   sumy[0] += yl[i + 0];
+                yl[i + 8] = yt[i + 32];  sumy[1] += yl[i + 8];
+                yh[i + 0] = yt[i + 128]; sumy[2] += yh[i + 0];
+                yh[i + 8] = yt[i + 160]; sumy[3] += yh[i + 8];
+            }
+            for (short r = 0; r < nr; ++r)
+            {
+                float4 acc1 = { 0.0f, 0.0f, 0.0f, 0.0f }, acc2 = { 0.0f, 0.0f, 0.0f, 0.0f };
+                for (short i = 0; i < 4; ++i)
+                {
+                    acc1[0] += yl[2 * i + 0] * (a1[r][i] & 0x000F);
+                    acc1[1] += yl[2 * i + 1] * (a1[r][i] & 0x0F00);
+                    acc1[2] += yl[2 * i + 8] * (a1[r][i] & 0x00F0);
+                    acc1[3] += yl[2 * i + 9] * (a1[r][i] & 0xF000);
+                    acc2[0] += yh[2 * i + 0] * (a2[r][i] & 0x000F);
+                    acc2[1] += yh[2 * i + 1] * (a2[r][i] & 0x0F00);
+                    acc2[2] += yh[2 * i + 8] * (a2[r][i] & 0x00F0);
+                    acc2[3] += yh[2 * i + 9] * (a2[r][i] & 0xF000);
+                }
+                sumf[r][t] += d[r] * ((acc1[0] + 1.f / 256.f * acc1[1]) * s0[r] + (acc1[2] + 1.f / 256.f * acc1[3]) * s1[r]
+                    + (acc2[0] + 1.f / 256.f * acc2[1]) * s4[r] + (acc2[2] + 1.f / 256.f * acc2[3]) * s5[r])
+                    - dmin[r] * (sumy[0] * m2[r] + sumy[1] * m3[r] + sumy[2] * m6[r] + sumy[3] * m7[r]);
+            }
+        }
+    }
+    for (short r = 0; r < nr; ++r)
+        for (short t = 0; t < tokens; ++t)
+        {
+            const float v = simd_sum(sumf[r][t]);
+            if (lane == 0)
+            {
+                device float* out = y + long(t) * y_stride + first_row + r;
+                *out = a.beta != 0.0f ? a.alpha * v + a.beta * *out : a.alpha * v;
+            }
+        }
+}
+
+template <short NT>
+static inline void mv_q6_K_ext_body(device const uchar* W0, device const float* x, device float* y0, constant mv_args& a,
+    device const uchar* W2, device float* y2, uint tg, ushort sg, ushort lane)
+{
+    constexpr short NR = MVE_NR;
+    constexpr uchar kmask1 = 0x03, kmask2 = 0x0C, kmask3 = 0x30, kmask4 = 0xC0;
+    device const uchar* W = W0;
+    device float* y = y0;
+    uint y_stride = a.y_stride;
+    long rows = a.rows, first_row = (long(tg) * MVL_NSG + sg) * NR;
+    if (first_row >= a.rows)
+    {
+        W = W2;
+        y = y2;
+        y_stride = a.y2_stride;
+        first_row -= a.rows;
+        rows = a.rows2;
+    }
+    if (first_row >= rows) return;
+    const short nr = short(min(long(NR), rows - first_row));
+    const int nb = int(a.cols / 256);
+    const long row_bytes = long(nb) * 210;
+    const short tokens = short(min(uint(NT), a.tokens));
+    device const uchar* blocks = W + first_row * row_bytes;
+    float sumf[NR][NT];
+    for (short r = 0; r < NR; ++r)
+        for (short t = 0; t < NT; ++t) sumf[r][t] = 0.0f;
+    const short tid = lane / 2, ix = lane % 2, ip = tid / 8, il = tid % 8, l0 = 4 * il, is = 8 * ip + l0 / 16;
+    const short y_offset = 128 * ip + l0, q_offset_l = 64 * ip + l0, q_offset_h = 32 * ip + l0;
+    for (int i = ix; i < nb; i += 2)
+    {
+        // Les seize poids de ce fil pour les nr lignes, décodés une fois pour tous les tokens.
+        float w[NR][16], c[NR][4];
+        for (short r = 0; r < nr; ++r)
+        {
+            device const uchar* blk = blocks + long(r) * row_bytes + long(i) * 210;
+            device const uchar* q1 = blk + q_offset_l;
+            device const uchar* q2 = q1 + 32;
+            device const uchar* qh = blk + 128 + q_offset_h;
+            device const char* sc = (device const char*)(blk + 192) + is;
+            const float d = float(*(device const half*)(blk + 208));
+            for (short l = 0; l < 4; ++l)
+            {
+                w[r][4 * l + 0] = float(int(char((q1[l] & 0xF) | ((qh[l] & kmask1) << 4))) - 32);
+                w[r][4 * l + 1] = float(int(char((q2[l] & 0xF) | ((qh[l] & kmask2) << 2))) - 32);
+                w[r][4 * l + 2] = float(int(char((q1[l] >> 4) | ((qh[l] & kmask3) << 0))) - 32);
+                w[r][4 * l + 3] = float(int(char((q2[l] >> 4) | ((qh[l] & kmask4) >> 2))) - 32);
+            }
+            c[r][0] = d * sc[0];
+            c[r][1] = d * sc[2];
+            c[r][2] = d * sc[4];
+            c[r][3] = d * sc[6];
+        }
+        device const float* yy = x + long(i) * 256 + y_offset;
+        for (short t = 0; t < tokens; ++t)
+        {
+            device const float* yt = yy + long(t) * a.x_stride;
+            float yl[16];
+            for (short l = 0; l < 4; ++l)
+            {
+                yl[4 * l + 0] = yt[l + 0];
+                yl[4 * l + 1] = yt[l + 32];
+                yl[4 * l + 2] = yt[l + 64];
+                yl[4 * l + 3] = yt[l + 96];
+            }
+            for (short r = 0; r < nr; ++r)
+            {
+                float4 sums = { 0.0f, 0.0f, 0.0f, 0.0f };
+                for (short l = 0; l < 4; ++l)
+                {
+                    sums[0] += yl[4 * l + 0] * w[r][4 * l + 0];
+                    sums[1] += yl[4 * l + 1] * w[r][4 * l + 1];
+                    sums[2] += yl[4 * l + 2] * w[r][4 * l + 2];
+                    sums[3] += yl[4 * l + 3] * w[r][4 * l + 3];
+                }
+                sumf[r][t] += sums[0] * c[r][0] + sums[1] * c[r][1] + sums[2] * c[r][2] + sums[3] * c[r][3];
+            }
+        }
+    }
+    for (short r = 0; r < nr; ++r)
+        for (short t = 0; t < tokens; ++t)
+        {
+            const float v = simd_sum(sumf[r][t]);
+            if (lane == 0)
+            {
+                device float* out = y + long(t) * y_stride + first_row + r;
+                *out = a.beta != 0.0f ? a.alpha * v + a.beta * *out : a.alpha * v;
+            }
+        }
+}
+
+#define MV_EXT(F, N) template [[host_name("mv_" #F "_e" #N)]] kernel void mv_##F##_ext<N>(device const uchar*, \
+    device const float*, device float*, constant mv_args&, device const uchar*, device float*, uint, ushort, ushort);
+template <short NT>
+kernel void mv_q4_K_ext(device const uchar* W0 [[buffer(0)]], device const float* x [[buffer(1)]],
+    device float* y0 [[buffer(2)]], constant mv_args& a [[buffer(3)]], device const uchar* W2 [[buffer(4)]],
+    device float* y2 [[buffer(5)]], uint tg [[threadgroup_position_in_grid]],
+    ushort sg [[simdgroup_index_in_threadgroup]], ushort lane [[thread_index_in_simdgroup]])
+{
+    mv_q4_K_ext_body<NT>(W0, x, y0, a, W2, y2, tg, sg, lane);
+}
+template <short NT>
+kernel void mv_q6_K_ext(device const uchar* W0 [[buffer(0)]], device const float* x [[buffer(1)]],
+    device float* y0 [[buffer(2)]], constant mv_args& a [[buffer(3)]], device const uchar* W2 [[buffer(4)]],
+    device float* y2 [[buffer(5)]], uint tg [[threadgroup_position_in_grid]],
+    ushort sg [[simdgroup_index_in_threadgroup]], ushort lane [[thread_index_in_simdgroup]])
+{
+    mv_q6_K_ext_body<NT>(W0, x, y0, a, W2, y2, tg, sg, lane);
+}
+MV_EXT(q4_K, 2)
+MV_EXT(q6_K, 2)
+
 kernel void mv_q4_K_1l(device const uchar* W0 [[buffer(0)]], device const float* x [[buffer(1)]],
     device float* y0 [[buffer(2)]], constant mv_args& a [[buffer(3)]], device const uchar* W2 [[buffer(4)]],
     device float* y2 [[buffer(5)]], uint tg [[threadgroup_position_in_grid]],
