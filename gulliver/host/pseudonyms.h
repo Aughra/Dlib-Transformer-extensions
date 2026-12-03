@@ -22,7 +22,7 @@ namespace httplib { class Client; }
 
 /*
     La pseudonymisation du relais (relay.h) : les textes qui partent vers un moteur externe
-    passent par Pseudalis, le service d'anonymisation de l'ordinateur, qui remplace chaque valeur
+    passent par l'anonymisation, le service d'anonymisation de l'ordinateur, qui remplace chaque valeur
     personnelle par un substitut de même forme, ou par une étiquette qui la porte chiffrée.  La
     table des substituts et de leurs valeurs ne vit que dans la mémoire du service : elle n'est
     jamais écrite, et les réponses du moteur externe y retrouvent leurs valeurs au fil de leur
@@ -37,7 +37,7 @@ namespace gulliver
         /*!
             WHAT THIS OBJECT REPRESENTS
                 L'annulation d'une réponse du relais : son drapeau, et le client de la connexion
-                que tient la réponse, vers Pseudalis ou vers le moteur externe, que cancel()
+                que tient la réponse, vers l'anonymisation ou vers le moteur externe, que cancel()
                 arrête depuis un thread à lui, puisque httplib attend qu'une connexion en cours
                 d'ouverture soit ouverte avant de l'arrêter : aucun appelant n'attend.
         !*/
@@ -55,40 +55,40 @@ namespace gulliver
         std::shared_ptr<httplib::Client> client_;
     };
 
-    class pseudalis_client
+    class anonymisation_client
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
-                Pseudalis tel que le relais le joint : ouvert dans le service de Gulliver
+                Anonymisation tel que le relais le joint : ouvert dans le service de Gulliver
                 (7.38.0), par un appel direct, sans réseau.  Le chemin HTTPS vers le service
-                séparé de Pseudalis, retiré avec lui (Pseudalis 4.0.0), est parti en 7.46.0
-                (fusion, phase 3) : sans Pseudalis ouvert dans le service, aucun texte ne part.
+                séparé de l'anonymisation, retiré avec lui (Pseudalis 4.0.0), est parti en 7.46.0
+                (fusion, phase 3) : sans l'anonymisation ouvert dans le service, aucun texte ne part.
         !*/
     public:
         /*
-            {"found", "inside", "port", "reason", "code"} : found et inside sont vrais quand Pseudalis est ouvert dans
+            {"found", "inside", "port", "reason", "code"} : found et inside sont vrais quand Anonymisation est ouvert dans
             le service ; sinon reason le dit et code vaut not_open.  port reste à 0 (plus de service séparé).
         */
         json status();
 
         /*!
             ensures
-                - Donne dans out le texte protégé par Pseudalis (comme /v1/text/anonymize, avec
+                - Donne dans out le texte protégé par l'anonymisation (comme /v1/text/anonymize, avec
                   "session": true) : chaque valeur personnelle remplacée par son pseudonyme, sous
-                  la clé de séance de Pseudalis (fork pour macOS, Pseudalis 3.1.0).  tags est
-                  ignoré : Pseudalis n'écrit plus d'étiquettes.
+                  la clé de séance de l'anonymisation (fork pour macOS, Pseudalis 3.1.0).  tags est
+                  ignoré : Anonymisation n'écrit plus d'étiquettes.
                 - Donne dans values chaque pseudonyme écrit dans out avec la valeur qu'il
-                  représente, telle que la réponse de Pseudalis la donne (values), dans l'ordre
+                  représente, telle que la réponse de l'anonymisation la donne (values), dans l'ordre
                   de out.  Une réponse sans ces valeurs fait échouer la protection.
-                - Renvoie false avec error quand Pseudalis n'est pas ouvert ou refuse le texte :
+                - Renvoie false avec error quand Anonymisation n'est pas ouvert ou refuse le texte :
                   le texte ne part alors jamais.
         !*/
         bool protect(const std::string& text, bool tags, cancellable* cancel, std::string& out,
             std::vector<std::pair<std::string, std::string>>& values, std::string& error);
 
         /*
-            Pseudalis ouvert dans le service de Gulliver (7.38.0) : available dit s'il l'est, anonymize protège un texte
-            comme /v1/text/anonymize avec "session": true et donne la réponse de Pseudalis en JSON (text, values).
+            Anonymisation ouvert dans le service de Gulliver (7.38.0) : available dit s'il l'est, anonymize protège un texte
+            comme /v1/text/anonymize avec "session": true et donne la réponse de l'anonymisation en JSON (text, values).
         */
         struct direct_access
         {
@@ -101,7 +101,7 @@ namespace gulliver
         /*!
             Réservé aux tests (tests/test_host.cpp).  Aucun réglage ni aucune route n'y mène.
             ensures
-                - Les clients sans accès direct à eux passent par d (un faux Pseudalis) ; un accès
+                - Les clients sans accès direct à eux passent par d (un faux Anonymisation) ; un accès
                   vide les rend à leur état normal.
         !*/
         static void direct_for_tests(direct_access d);
@@ -120,7 +120,7 @@ namespace gulliver
                 La mémoire des protections du relais, tenue par le service seul et jamais
                 écrite : pour chaque texte protégé, par le SHA-256 du texte et de son mode, sa
                 forme protégée et les substituts qu'il contient, pour que les messages d'une
-                discussion, renvoyés à chacun de ses tours, ne passent par Pseudalis qu'une
+                discussion, renvoyés à chacun de ses tours, ne passent par l'anonymisation qu'une
                 fois ; pour chaque substitut, sa valeur.
 
                 Les deux tables sont bornées, en entrées et en octets, les entrées les moins
@@ -151,7 +151,7 @@ namespace gulliver
                   et ajoute à values chaque substitut de out avec sa valeur.
                 - Renvoie false avec error quand client échoue.
         !*/
-        bool protect(const std::string& text, bool tags, pseudalis_client& client, cancellable* cancel,
+        bool protect(const std::string& text, bool tags, anonymisation_client& client, cancellable* cancel,
             std::string& out, std::map<std::string, std::string>& values, std::string& error);
 
         // Oublie tout, les valeurs effacées.

@@ -29,7 +29,7 @@ const ALLOWED = [
   [['GET'], /^\/gulliver\/v1\/documents-history$/, 'données'],
 
   // Les lectures dont la page a besoin pour s'afficher (le secret du relais y est masqué par le service).
-  [['GET'], /^\/gulliver\/v1\/(status|speed|usage|pseudalis|models|settings|relay|engines|licenses)$/, 'lecture'],
+  [['GET'], /^\/gulliver\/v1\/(status|speed|usage|anonymisation|models|settings|relay|engines|licenses)$/, 'lecture'],
   [['GET'], /^\/gulliver\/v1\/settings\/profiles$/, 'lecture'],
   [['GET'], /^\/gulliver\/v1\/licenses\/[^/]+$/, 'lecture'],
   [['GET'], /^\/gulliver\/v1\/carnet(\/file)?$/, 'lecture'],
@@ -37,12 +37,12 @@ const ALLOWED = [
   [['GET'], /^\/gulliver\/v1\/models\/advice$/, 'lecture'],
 ];
 
-// Une requête vers l'interface du service ? (les autres chemins sont les fichiers de la page)  L'anonymisation de
-// Pseudalis (/pseudalis, Gulliver 7.37.0) en fait partie : absente de la liste, elle est refusée, page comprise,
+// Une requête vers l'interface du service ? (les autres chemins sont les fichiers de la page)  L'anonymisation
+// (/anonymisation, Gulliver 7.37.0 ; /pseudalis avant 8.0.0) en fait partie : absente de la liste, elle est refusée, page comprise,
 // comme le service la refuse à la passerelle (documents et coffre des originaux restent au Mac et à la maison).
 export function isApiPath(path) {
   return path === '/v1' || path.startsWith('/v1/') || path === '/gulliver/v1' || path.startsWith('/gulliver/v1/')
-    || path === '/pseudalis' || path.startsWith('/pseudalis/');
+    || path === '/anonymisation' || path.startsWith('/anonymisation/');
 }
 
 // La raison de laisser passer, ou null pour refuser. HEAD suit GET. Un chemin à « .. », à « // », à barre

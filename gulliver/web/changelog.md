@@ -2,6 +2,24 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.0.0 — 3 décembre 2026
+
+### Plateforme
+
+- **Pseudalis devient l’anonymisation de Gulliver** (décision de l’humain : tout renommer, nom affiché compris). Le code passe de `pseudalis/` à `anonymisation/` (espace de noms `gulliver::anonymisation`, macros `ANONYMISATION_*`, programmes `test_anonymisation_*` et `anonymisation_*`), la bibliothèque du moteur devient `bin/lib/libgulliver-anonymisation.dylib` (un autre moteur : `GULLIVER_ANONYMISATION_ENGINE`), et la classe de Gulliver qui l’ouvre devient `anonymisation_host`.
+- **Une seule version** : l’anonymisation porte celle de Gulliver ; `tools/bump_version` met à jour les deux descriptions de l’interface, et l’outil de version de Pseudalis est retiré. Ses notes de version (`anonymisation/web/changelog.md`) gardent son histoire jusqu’à 4.1.1.
+
+### Accès et documents (rupture)
+
+- **La page et l’interface passent de `/pseudalis/` à `/anonymisation/`** (`/anonymisation/v1/…`), l’état de `GET /gulliver/v1/pseudalis` à `GET /gulliver/v1/anonymisation`, et les en-têtes `X-Pseudalis-*` à `X-Anonymisation-*`. Le sélecteur devient « Gulliver \| Anonymisation ». La passerelle de Cloudflare refuse `/anonymisation` comme avant `/pseudalis`.
+- **Les données passent dans le dossier de Gulliver** : `anonymisation/`, sous `GULLIVER_HOME`, à la place de `PSEUDALIS_HOME`. Gulliver ouvre l’anonymisation quand ce dossier existe ; un service d’essai, qui a son propre dossier de données, ne l’ouvre pas. La base s’appelle `anonymisation.db`.
+
+### Sécurité (rupture)
+
+- **Nouveaux sels et nouvelles signatures** (accord de l’humain : aucune donnée utile n’était chiffrée) : la dérivation des clés (`"Gulliver anonymisation key derivation 1"`), l’identifiant des images (`"gulliver.anonymisation.pictures"`) et celle des pseudonymes (`"gulliver.anonymisation.v1|"`), la clé maîtresse (`GANK1`) et l’ancien format du coffre (`GANV1`). Un même nom reçoit d’autres pseudonymes qu’avant, et un dossier de Pseudalis ne s’ouvre plus : l’anonymisation repart dans un dossier neuf.
+
+---
+
 ## 7.47.1 — 3 décembre 2026
 
 ### Plateforme

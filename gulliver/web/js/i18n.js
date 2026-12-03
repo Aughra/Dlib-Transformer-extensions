@@ -24,7 +24,7 @@ const texts = {
     // Le cadenas du relais vers un moteur extérieur (repris de l'original, Albireo 1.0.23).
     relayOff: 'Réponse sur ce Mac. Cliquer pour relayer vers {model}.',
     relayOn: 'Relayée vers {model}, hors de ce Mac. Cliquer pour répondre ici.',
-    relayPseudonymized: 'Valeurs personnelles pseudonymisées par Pseudalis.',
+    relayPseudonymized: 'Valeurs personnelles pseudonymisées par l’anonymisation.',
     relaySubstitutes: 'Réponses laissées pseudonymisées (contrôle).',
     relayImagesDescribed: 'Images envoyées en description.',
     relayNoTools: 'Réservé aux modèles de ce Mac',
@@ -185,7 +185,7 @@ const texts = {
     errRelayFailed: 'Le moteur extérieur a échoué, ou sa réponse a été coupée.',
     errRelayUnreachable: 'Le moteur extérieur ne répond pas : vérifiez son adresse, le réseau ou le proxy.',
     errRelayOffline: 'Hors ligne : ce moteur extérieur n’est ni sur ce Mac ni sur le réseau de la maison.',
-    errPseudonymization: 'Pseudalis ne répond pas : la question n’est pas partie, pour ne pas envoyer de données ' +
+    errPseudonymization: 'L’anonymisation ne répond pas : la question n’est pas partie, pour ne pas envoyer de données ' +
       'personnelles en clair.',
     errRelayUnavailable: 'Le relais n’est pas prêt : voir l’onglet Service.',
     errEngineBusy: 'Le modèle est occupé par d\'autres images : envoyez de nouveau la question dans un instant.',

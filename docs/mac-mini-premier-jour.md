@@ -30,7 +30,7 @@ Les tests et les mesures cherchent les modèles à ces places (`build/` n'est pa
 | `build/gulliver-home/models/` | 6,4 Go | le modèle du service (Qwen3-VL 4B Thinking et son projecteur), Qwen 3.5 4B, le modèle de recherche |
 | `build/gulliver-home/settings.json`, `gulliver.db` | < 1 Mo | les réglages du service (ports, réseau, relais) et ses modèles installés |
 | `build/gulliver-home/relay.secret` | — | la clé du relais, s'il y en a une : la copier seulement par un moyen privé (pas un nuage partagé), ou la retaper dans l'onglet Service |
-| `build/pseudalis-home/` | < 1 Mo | les réglages de Pseudalis (port 18444, accès réseau 8445) et ses originaux conservés |
+| `build/gulliver-home/anonymisation/` | < 1 Mo | les réglages et les originaux conservés de l’anonymisation (`build/pseudalis-home/` avant Gulliver 8.0.0) |
 
 Ne pas copier `build/gulliver-home/library/` (39 Go) ni `reserve/` (6,4 Go) : sur le M2, ce sont des clones APFS de `build/models` et des modèles installés, qui ne prennent pas de place ; copiés vers une autre machine, ils deviendraient de vraies copies. Sur le Mac mini, remplir la bibliothèque par des clones : `cp -c build/models/*.gguf build/gulliver-home/library/`. La réserve se refait seule.
 
@@ -42,7 +42,7 @@ Pour le grand modèle à experts, le télécharger directement sur le Mac mini d
 
 ```sh
 GULLIVER_TEST_PORT=18453 bash gulliver/tools/test_macos.sh      # 60 étapes sur le M2 (accès réseau d'essai sur 18454)
-PSEUDALIS_TEST_PORT=18456 bash gulliver/pseudalis/tools/test_macos.sh   # 37 étapes
+ANONYMISATION_TEST_PORT=18456 bash gulliver/anonymisation/tools/test_macos.sh   # 41 étapes
 build/macos-gulliver/tests/test_metal                                             # noyaux Metal contre le processeur
 bash gulliver/tools/page_test/page_test.sh                      # ESLint et 131 vérifications de la page
 ```

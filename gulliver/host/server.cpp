@@ -1113,7 +1113,7 @@ namespace gulliver
                 {
                     /*
                         Les échecs du moteur extérieur du relais sont ceux d'une passerelle ; un
-                        Pseudalis absent ou un moteur hors de portée du mode hors ligne rendent le
+                        Anonymisation absent ou un moteur hors de portée du mode hors ligne rendent le
                         relais indisponible, et une image qu'aucun modèle du Mac ne décrit est
                         refusée comme une image du moteur.
                     */
@@ -2203,13 +2203,13 @@ namespace gulliver
                 return httplib::Server::HandlerResponse::Handled;
             };
             /*
-                L'anonymisation de Pseudalis (7.37.0) : ses routes changent des documents et lisent le coffre des
+                L'anonymisation (7.37.0) : ses routes changent des documents et lisent le coffre des
                 originaux de tous, sans séparation par profil.  Elles suivent donc la règle des réglages
                 (require_manager) : libres depuis le Mac, à l'administrateur depuis le réseau de la maison, jamais par
-                la passerelle de Cloudflare, ni pour sa page.  Leurs corps sont ceux de Pseudalis (fichiers envoyés en
+                la passerelle de Cloudflare, ni pour sa page.  Leurs corps sont ceux de l'anonymisation (fichiers envoyés en
                 multipart, jusqu'à la taille de ses réglages), vérifiés par lui.
             */
-            if (anonymisation::is_route(req.path))
+            if (anonymisation_host::is_route(req.path))
             {
                 if (is_remote(req))
                 {
@@ -2217,7 +2217,7 @@ namespace gulliver
                         "admin_required");
                     return httplib::Server::HandlerResponse::Handled;
                 }
-                if (anonymisation::is_api(req.path)
+                if (anonymisation_host::is_api(req.path)
                     && (!require_manager(*s, req, res) || s->anonymiser().body_refused(req, res)))
                     return httplib::Server::HandlerResponse::Handled;
                 return httplib::Server::HandlerResponse::Unhandled;
@@ -2295,7 +2295,7 @@ namespace gulliver
                     "data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; "
                     "form-action 'none'");
             if (req.path.compare(0, 4, "/v1/") == 0 || req.path.compare(0, 11, "/gulliver/v1") == 0
-                || anonymisation::is_api(req.path))
+                || anonymisation_host::is_api(req.path))
                 res.set_header("Cache-Control", "no-store");
         });
         srv.set_exception_handler([](const httplib::Request& req, httplib::Response& res, std::exception_ptr ep) {
@@ -2315,7 +2315,7 @@ namespace gulliver
             send_error(res, 500, "server_error", what);
         });
 
-        // L'anonymisation de Pseudalis, sous /pseudalis (7.37.0, host/anonymisation.h).
+        // L'anonymisation, sous /anonymisation (7.37.0, host/anonymisation.h).
         s->anonymiser().install_routes(srv);
 
         // Interface compatible OpenAI.
@@ -2503,9 +2503,9 @@ namespace gulliver
             o["samples"] = samples;
             send_json(res, 200, o);
         });
-        // Pseudalis ouvert dans ce service (7.38.0), pour passer d'une application à l'autre : sa page est /pseudalis/,
-        // jamais par Internet.  Le service séparé de Pseudalis n'existe plus (7.46.0, fusion, phase 3).
-        srv.Get("/gulliver/v1/pseudalis", [s](const httplib::Request& req, httplib::Response& res) {
+        // Anonymisation ouvert dans ce service (7.38.0), pour passer d'une application à l'autre : sa page est /anonymisation/,
+        // jamais par Internet.  Le service séparé de l'anonymisation n'existe plus (7.46.0, fusion, phase 3).
+        srv.Get("/gulliver/v1/anonymisation", [s](const httplib::Request& req, httplib::Response& res) {
             json o = json::object();
             o["inside"] = !is_remote(req) && s->anonymiser().is_open();
             send_json(res, 200, o);
@@ -2974,8 +2974,8 @@ namespace gulliver
         srv.Get("/gulliver/v1/relay", [s](const httplib::Request&, httplib::Response& res) {
             json o = relay_catalog();
             o["relay"] = s->relay_status();
-            // Si Pseudalis répond sur ce Mac, pour l'application web, qui propose la pseudonymisation.
-            o["pseudalis"] = s->relay().pseudonymization_status();
+            // Si Anonymisation répond sur ce Mac, pour l'application web, qui propose la pseudonymisation.
+            o["anonymisation"] = s->relay().pseudonymization_status();
             send_json(res, 200, o);
         });
         srv.Post("/gulliver/v1/relay/test", [s](const httplib::Request& req, httplib::Response& res) {

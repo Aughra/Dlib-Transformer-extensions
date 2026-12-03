@@ -27,8 +27,8 @@ namespace gulliver
                 dans un fichier renommé avec le suffixe ".1" quand il atteint sa taille limite,
                 si bien que deux fichiers au plus sont gardés.  Les dernières lignes restent
                 aussi en mémoire, pour les fenêtres qui les affichent.  instance() est celui de
-                Gulliver ; Pseudalis, ouvert dans le même service, tient le sien
-                (pseudalis/common/commun.h), dans son propre dossier.
+                Gulliver ; Anonymisation, ouvert dans le même service, tient le sien
+                (anonymisation/common/commun.h), dans son propre dossier.
         !*/
     public:
         log_file() {}

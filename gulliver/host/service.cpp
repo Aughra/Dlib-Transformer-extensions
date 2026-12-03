@@ -504,9 +504,9 @@ namespace gulliver
         {
             log_warning(std::string("server: the port served on cannot be recorded: ") + e.what());
         }
-        // L'anonymisation de Pseudalis, avant les routes qui la servent (7.37.0) : sans PSEUDALIS_HOME, ou quand son
-        // dossier ou son moteur ne s'ouvre pas, Gulliver continue sans elle, et ses routes disent pourquoi.
-        anonymisation_.reset(new anonymisation());
+        // L'anonymisation, avant les routes qui la servent (7.37.0) : sans son dossier (anonymisation/ dans celui de
+        // Gulliver, 8.0.0), ou quand ce dossier ou son moteur ne s'ouvre pas, Gulliver continue sans elle, et ses routes disent pourquoi.
+        anonymisation_.reset(new anonymisation_host());
         if (anonymisation_->open(
                 [this](const std::string& data_url, const std::string& system, const std::atomic<bool>& cancelled,
                     std::string& description, std::string& error) {
@@ -514,19 +514,19 @@ namespace gulliver
                 },
                 [this]() { return image_model(); },
                 [this]() { request_restart(); }))
-            log_info("anonymisation: open, data in " + std::string(std::getenv("PSEUDALIS_HOME")));
+            log_info("anonymisation: open, data in " + join_path(data_dir(), "anonymisation"));
         else
             log_info("anonymisation: not open: " + anonymisation_->reason());
         // Les textes pseudonymisés du relais passent par elle quand elle est ouverte, sans HTTPS (7.38.0).
         {
-            pseudalis_client::direct_access d;
-            anonymisation* a = anonymisation_.get();
+            anonymisation_client::direct_access d;
+            anonymisation_host* a = anonymisation_.get();
             d.available = [a]() { return a->is_open(); };
             d.anonymize = [a](const std::string& text, cancellable* cancel, std::string& answer, std::string& error) {
                 return a->relay_text(text, [cancel]() { return cancel && cancel->cancelled(); }, answer, error);
             };
             std::lock_guard<std::mutex> lock(server_m_);
-            relay_->set_pseudalis_direct(std::move(d));
+            relay_->set_anonymisation_direct(std::move(d));
         }
         install_routes(*server_, *this);
         start_lan_server(settings_->get());
@@ -665,7 +665,7 @@ namespace gulliver
             /*
                 Les téléchargements sont annulés quand le mode hors ligne commence ; un autre
                 enregistrement des réglages laisse aller les requêtes du mode hors ligne, celles du
-                relais et de Pseudalis.
+                relais et de l'anonymisation.
             */
             if (s.offline && !http_cancelled()) http_cancel_all(offline_reason);
             else if (!s.offline) http_restore();
@@ -1111,7 +1111,7 @@ namespace gulliver
         r["images"] = mode != "none";
         // Claude cherche lui-même sur le web quand une requête le demande (web_search), si l'accès au web le permet.
         r["web"] = st.relay.provider == "claude";
-        if (st.relay.enabled && st.relay.pseudonymize && relay_) r["pseudalis"] = relay_->pseudonymization_status();
+        if (st.relay.enabled && st.relay.pseudonymize && relay_) r["anonymisation"] = relay_->pseudonymization_status();
         return r;
     }
 

@@ -33,7 +33,7 @@
     réponses, leurs images et leur raisonnement ; ceux d'un moteur « openai » viennent des
     réglages.
 
-    Avec la pseudonymisation, les textes d'une requête sortent en passant par Pseudalis
+    Avec la pseudonymisation, les textes d'une requête sortent en passant par l'anonymisation
     (pseudonyms.h) : chaque valeur personnelle est remplacée par son substitut, ou par son
     étiquette, et la réponse retrouve les valeurs au fil de son flux.  Les images ne sortent
     alors jamais : un modèle de l'ordinateur qui lit les images décrit chacune d'elles, et la
@@ -165,8 +165,8 @@ namespace gulliver
         // Termine les réponses en cours et attend leurs threads ; submit() refuse ensuite.
         void stop();
 
-        // Pseudalis ouvert dans le service (7.38.0) : les textes pseudonymisés passent par lui, sans HTTPS.
-        void set_pseudalis_direct(pseudalis_client::direct_access d) { pseudalis_.set_direct(std::move(d)); }
+        // Anonymisation ouvert dans le service (7.38.0) : les textes pseudonymisés passent par lui, sans HTTPS.
+        void set_anonymisation_direct(anonymisation_client::direct_access d) { anonymisation_.set_direct(std::move(d)); }
 
         /*!
             ensures
@@ -207,7 +207,7 @@ namespace gulliver
 
         settings_source settings_;
         image_describer describe_;
-        pseudalis_client pseudalis_;
+        anonymisation_client anonymisation_;
         pseudonym_memory memory_;
 
         std::mutex jobs_m_;

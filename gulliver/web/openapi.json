@@ -2,7 +2,7 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Interface locale d'Gulliver Community Edition",
-  "version": "7.47.1",
+  "version": "8.0.0",
   "description": "L'interface du service Gulliver, servie sur https://localhost (port 8443 sauf changement dans l'onglet « Service » de l'application web) et, une fois l'accès réseau activé, en HTTP simple sur chaque adresse du Mac, à son port réseau (8444 par défaut). Les routes sous /v1 suivent l'interface d'OpenAI, pour que ses bibliothèques clientes fonctionnent avec base_url https://localhost:8443/v1 et n'importe quelle clé d'API. Les fonctions gulliver-general, gulliver-code et gulliver-security désignent les modèles activés pour chaque fonction, gulliver-background le modèle livré avec Gulliver, que l'application web utilise pour son travail en arrière-plan, et gulliver-embedding le modèle d'embedding de la recherche dans les documents.\n\nUne version personnelle pour macOS. Les données d'un profil demandent sa session (en-tête X-Gulliver-Session, ouverte par /gulliver/v1/login puis /gulliver/v1/login/code). Les actions qui changent le service (modèles, réglages, redémarrage, mesures, journal) sont libres depuis le Mac lui-même ; depuis le port réseau, elles demandent la session de l'administrateur (401 session_required, 403 admin_required) ; par la passerelle de Cloudflare, elles sont refusées. Les autres routes (discussion, état, catalogue) sont ouvertes.\n\nLes requêtes portent des corps JSON de 64 Mo et 524 288 valeurs au plus, avec leur longueur : un corps sans longueur est refusé avec 411, un plus long avec 413, un autre type avec 415. GET, HEAD, DELETE et OPTIONS ne prennent pas de corps (400). Tant que les corps JSON lus en même temps occupent les valeurs de leur budget, une route qui en lit un répond 503 avec le code busy et un Retry-After de 2 secondes. Une réponse en cours d'écriture dont le modèle n'a plus de mémoire pour ses clés et valeurs se termine par le code d'erreur out_of_memory.\n\nAvant toute route, le serveur refuse, en texte simple, un corps de plus de 8 Mo pendant que quatre corps de cette taille sont en cours de lecture (503, avec un en-tête Retry-After).",
   "license": {
    "name": "Boost Software License 1.0",
@@ -131,7 +131,7 @@
       }
      },
      "503": {
-      "description": "Le service démarre (code starting), le modèle se charge (code model_loading), les valeurs des corps JSON lus en même temps atteignent leur budget (code busy, Retry-After: 2), ou le moteur refuse la requête pour un temps parce que les images déjà en attente pour le modèle occupent la mémoire qui leur est réservée (code engine_busy, Retry-After: 5) ; l'en-tête Retry-After donne les secondes à attendre ; pour gulliver-relay, un moteur trouvé hors de portée du mode hors ligne par la requête elle-même, son nom résolu (code offline), huit réponses en cours (engine_busy), ou Pseudalis absent alors que le relais pseudonymise (pseudonymization_failed)",
+      "description": "Le service démarre (code starting), le modèle se charge (code model_loading), les valeurs des corps JSON lus en même temps atteignent leur budget (code busy, Retry-After: 2), ou le moteur refuse la requête pour un temps parce que les images déjà en attente pour le modèle occupent la mémoire qui leur est réservée (code engine_busy, Retry-After: 5) ; l'en-tête Retry-After donne les secondes à attendre ; pour gulliver-relay, un moteur trouvé hors de portée du mode hors ligne par la requête elle-même, son nom résolu (code offline), huit réponses en cours (engine_busy), ou l'anonymisation absent alors que le relais pseudonymise (pseudonymization_failed)",
       "content": {
        "application/json": {
         "schema": {
@@ -1759,9 +1759,9 @@
           "relay": {
            "$ref": "#/components/schemas/RelayState"
           },
-          "pseudalis": {
+          "anonymisation": {
            "type": "object",
-           "description": "Si Pseudalis est ouvert dans ce service, et les valeurs que le relais garde en mémoire.",
+           "description": "Si l’anonymisation est ouverte dans ce service, et les valeurs que le relais garde en mémoire.",
            "properties": {
             "found": {
              "type": "boolean"
@@ -1782,7 +1782,7 @@
               "",
               "not_open"
              ],
-             "description": "not_open quand Pseudalis n'est pas ouvert dans ce service (Gulliver lancé sans PSEUDALIS_HOME, ou son dossier tenu par un autre programme) ; vide quand il l'est."
+             "description": "not_open quand l’anonymisation n’est pas ouverte dans ce service (pas de dossier anonymisation/ dans celui de Gulliver, ou ce dossier tenu par un autre programme) ; vide quand elle l’est."
             },
             "memory": {
              "type": "object"
@@ -3164,16 +3164,16 @@
     }
    }
   },
-  "/gulliver/v1/pseudalis": {
+  "/gulliver/v1/anonymisation": {
    "get": {
     "tags": [
      "Service"
     ],
-    "summary": "Pseudalis dans ce service",
-    "description": "inside dit que Pseudalis est ouvert dans ce service (7.38.0) : sa page est alors /pseudalis/, que l'application web propose depuis le Mac, ou à l'administrateur depuis la maison ; jamais vrai par la passerelle. Le service séparé de Pseudalis n'existe plus (7.46.0).",
+    "summary": "L’anonymisation dans ce service",
+    "description": "inside dit que l'anonymisation est ouvert dans ce service (7.38.0) : sa page est alors /anonymisation/, que l'application web propose depuis le Mac, ou à l'administrateur depuis la maison ; jamais vrai par la passerelle. Le service séparé de l'anonymisation n'existe plus (7.46.0).",
     "responses": {
      "200": {
-      "description": "Pseudalis",
+      "description": "Anonymisation",
       "content": {
        "application/json": {
         "schema": {
@@ -8752,7 +8752,7 @@
      "pseudonymize": {
       "type": "boolean",
       "default": false,
-      "description": "Les textes partent par Pseudalis (3.1.0 ou plus, sa clé de séance), les images décrites sur le Mac."
+      "description": "Les textes partent par l'anonymisation (3.1.0 ou plus, sa clé de séance), les images décrites sur le Mac."
      },
      "keep_substitutes": {
       "type": "boolean",
@@ -8875,9 +8875,9 @@
       ],
       "description": "Les images vont au modèle extérieur, sont décrites par un modèle du Mac qui lit les images, ou ne peuvent pas être prises."
      },
-     "pseudalis": {
+     "anonymisation": {
       "type": "object",
-      "description": "Avec la pseudonymisation : si Pseudalis est ouvert dans ce service, et les valeurs gardées en mémoire.",
+      "description": "Avec la pseudonymisation : si l’anonymisation est ouverte dans ce service, et les valeurs gardées en mémoire.",
       "properties": {
        "found": {
         "type": "boolean"
@@ -8898,7 +8898,7 @@
          "",
          "not_open"
         ],
-        "description": "not_open quand Pseudalis n'est pas ouvert dans ce service (Gulliver lancé sans PSEUDALIS_HOME, ou son dossier tenu par un autre programme) ; vide quand il l'est."
+        "description": "not_open quand l’anonymisation n’est pas ouverte dans ce service (pas de dossier anonymisation/ dans celui de Gulliver, ou ce dossier tenu par un autre programme) ; vide quand elle l’est."
        },
        "memory": {
         "type": "object",

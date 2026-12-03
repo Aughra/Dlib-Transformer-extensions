@@ -110,18 +110,30 @@ int main(int argc, char** argv)
     lists = std::regex_replace(lists, std::regex("(project\\(gulliver VERSION )[0-9.]+"), std::string("$01") + text,
         std::regex_constants::format_first_only);
 
-    // web/openapi.json : la version de "info", la première "version" après "info".
+    // Une description de l'interface : la version de "info", la première "version" après "info" ; expected vide
+    // accepte n'importe quelle version d'avant.
+    auto set_info_version = [&](std::string& doc, const std::string& expected) {
+        const size_t info = doc.find("\"info\"");
+        const size_t key = info == std::string::npos ? info : doc.find("\"version\"", info);
+        const size_t open = key == std::string::npos ? key : doc.find('"', doc.find(':', key));
+        const size_t close = open == std::string::npos ? open : doc.find('"', open + 1);
+        if (close == std::string::npos || (!expected.empty() && doc.substr(open + 1, close - open - 1) != expected))
+            return false;
+        doc.replace(open + 1, close - open - 1, text);
+        return true;
+    };
     std::string doc;
     if (!read(openapi, doc)) return fail("cannot read " + openapi);
-    const size_t info = doc.find("\"info\"");
-    const size_t key = info == std::string::npos ? info : doc.find("\"version\"", info);
-    const size_t open = key == std::string::npos ? key : doc.find('"', doc.find(':', key));
-    const size_t close = open == std::string::npos ? open : doc.find('"', open + 1);
-    if (close == std::string::npos || doc.substr(open + 1, close - open - 1) != now)
+    if (!set_info_version(doc, now))
         return fail("web/openapi.json does not give the version " + std::string(now) + " in \"info\"");
-    doc.replace(open + 1, close - open - 1, text);
+    // Celle de l'anonymisation (anonymisation/web/openapi.json), qui porte la version de Gulliver depuis 8.0.0.
+    const std::string anonymisation_openapi = root + "/anonymisation/web/openapi.json";
+    std::string anonymisation_doc;
+    if (!read(anonymisation_openapi, anonymisation_doc) || !set_info_version(anonymisation_doc, ""))
+        return fail("cannot read the version of " + anonymisation_openapi);
 
-    if (!write(version_h, header) || !write(cmake, lists) || !write(openapi, doc))
+    if (!write(version_h, header) || !write(cmake, lists) || !write(openapi, doc)
+        || !write(anonymisation_openapi, anonymisation_doc))
         return fail("cannot write the version");
     std::printf("Gulliver %s -> %s\n", now, text);
 

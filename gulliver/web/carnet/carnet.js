@@ -57,7 +57,7 @@ async function showIndex() {
     return;
   }
   const out = [el('h1', null, 'Documents du portage'),
-    el('p', { class: 'faint' }, 'Dlib Transformer Extensions sur macOS : Gulliver, Pseudalis et leur portage, à lire depuis le canapé.')];
+    el('p', { class: 'faint' }, 'Dlib Transformer Extensions sur macOS : Gulliver, Anonymisation et leur portage, à lire depuis le canapé.')];
   for (const s of index.sections) {
     if (!s.entries.length) continue;
     out.push(el('div', { class: 'section-title' }, s.title));

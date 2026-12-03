@@ -530,16 +530,18 @@ texts_search() {
   echo "the passage found, the other document left, bad body $bad"
 }
 
-# L'anonymisation de Pseudalis (7.37.0) : sans PSEUDALIS_HOME, le service d'essai ne l'ouvre pas, ne crée aucun dossier,
+# L'anonymisation (7.37.0) : sans son dossier (anonymisation/ dans celui de Gulliver, 8.0.0), le service d'essai
+# ne l'ouvre pas, ne crée aucun dossier,
 # et ses routes disent pourquoi (503) ; sa page est là, et la passerelle (X-Gulliver-Remote) la refuse (403).
 anonymisation_closed() {
   local info page remote
-  info=$(curl -sk --max-time 5 https://localhost:$PORT/pseudalis/v1/info)
-  page=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://localhost:$PORT/pseudalis/)
-  remote=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' -H 'X-Gulliver-Remote: 1' https://localhost:$PORT/pseudalis/)
+  info=$(curl -sk --max-time 5 https://localhost:$PORT/anonymisation/v1/info)
+  page=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://localhost:$PORT/anonymisation/)
+  remote=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' -H 'X-Gulliver-Remote: 1' https://localhost:$PORT/anonymisation/)
   printf '%s' "$info" | grep -q '"code":"anonymisation_unavailable"' || { echo "info: $info"; return 1; }
-  grep -q 'anonymisation: not open: PSEUDALIS_HOME is not set' "$WORK/service.log" || { echo "no log line"; return 1; }
-  echo "closed without PSEUDALIS_HOME, page $page, remote $remote"
+  grep -q 'anonymisation: not open: no folder .*/anonymisation (create it to open the anonymisation)' "$WORK/service.log" || { echo "no log line"; return 1; }
+  [ -d "$HOME_DIR/anonymisation" ] && { echo "folder created"; return 1; }
+  echo "closed without its folder, page $page, remote $remote"
 }
 
 # Le contrôle d'entrée du texte d'une page web (7.28.0) : caractères invisibles retirés, signes d'injection donnés,
@@ -589,7 +591,7 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
   /usr/bin/openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/catalog-key.pem" 2> /dev/null
   /usr/bin/openssl ec -in "$WORK/catalog-key.pem" -pubout -out "$WORK/catalog-key.pub" 2> /dev/null
   chmod 600 "$WORK/catalog-key.pem"
-  # Sans PSEUDALIS_HOME, même hérité du shell : le service d'essai ne touche jamais aux données de Pseudalis.
+  # Le service d'essai a son propre dossier de données, sans anonymisation/ : il ne touche jamais aux vraies données.
   env -u PSEUDALIS_HOME GULLIVER_TEST_CATALOG_KEY=$WORK/catalog-key.pub GULLIVER_HOME=$HOME_DIR "$SERVICE" --console \
     > "$WORK/service.log" 2>&1 &
   PID=$!
@@ -610,7 +612,7 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
     step "service web guard" "signs given, invisible removed, clean text kept, bad body 400" web_guard
     step "service texts search" "the passage found, the other document left, bad body 400" texts_search
     step "relay settings from anywhere on the Wi-Fi" 'web 200, lan 200, test 200, mac 200' relay_guard
-    step "anonymisation closed" 'closed without PSEUDALIS_HOME, page 200, remote 403' anonymisation_closed
+    step "anonymisation closed" 'closed without its folder, page 200, remote 403' anonymisation_closed
     # Un modèle de l'utilisateur n'est pas lu par son chemin : l'application web l'envoie.
     step "service import refusal" '"code":"import_use_upload"' curl -sk --max-time 30 -X POST \
       -H "Content-Type: application/json" -d "{\"path\": \"$MODEL\"}" \
@@ -664,21 +666,21 @@ else
   skip "service" "no $SERVICE or no $MODEL"
 fi
 
-# Pseudalis, qui vit dans le même code et le même service (7.47.0 : une seule commande pour tous les tests) : son
-# test complet sur les mêmes programmes, au port suivant ; ses étapes rejoignent le résumé, préfixées « pseudalis: ».
-if [ -z "${GULLIVER_TEST_NO_PSEUDALIS:-}" ]; then
+# Anonymisation, qui vit dans le même code et le même service (7.47.0 : une seule commande pour tous les tests) : son
+# test complet sur les mêmes programmes, au port suivant ; ses étapes rejoignent le résumé, préfixées « anonymisation: ».
+if [ -z "${GULLIVER_TEST_NO_ANONYMISATION:-}" ]; then
   START=$(now)
-  PSEUDALIS_OUT=$(PSEUDALIS_TEST_PORT=$((PORT + 1)) bash "$HERE/../pseudalis/tools/test_macos.sh" "$BUILD" 2>&1)
-  PSEUDALIS_RC=$?
+  ANONYMISATION_OUT=$(ANONYMISATION_TEST_PORT=$((PORT + 1)) bash "$HERE/../anonymisation/tools/test_macos.sh" "$BUILD" 2>&1)
+  ANONYMISATION_RC=$?
   while IFS= read -r line; do
     case "$line" in
-      *" PASS "*|*" FAIL "*|*" SKIP "*) RESULTS+=("pseudalis: $line") ;;
+      *" PASS "*|*" FAIL "*|*" SKIP "*) RESULTS+=("anonymisation: $line") ;;
     esac
-  done <<< "$PSEUDALIS_OUT"
-  # Chaque étape de Pseudalis en échec compte dans le total (son code de sortie est leur nombre).
-  FAILED=$((FAILED + PSEUDALIS_RC))
-  RESULTS+=("$(printf '%-28s %-5s %6s s  %s' "pseudalis" "$([ $PSEUDALIS_RC -eq 0 ] && echo PASS || echo FAIL)" \
-    "$(elapsed "$START")" "$(printf '%s\n' "$PSEUDALIS_OUT" | tail -1)")")
+  done <<< "$ANONYMISATION_OUT"
+  # Chaque étape de l'anonymisation en échec compte dans le total (son code de sortie est leur nombre).
+  FAILED=$((FAILED + ANONYMISATION_RC))
+  RESULTS+=("$(printf '%-28s %-5s %6s s  %s' "anonymisation" "$([ $ANONYMISATION_RC -eq 0 ] && echo PASS || echo FAIL)" \
+    "$(elapsed "$START")" "$(printf '%s\n' "$ANONYMISATION_OUT" | tail -1)")")
 fi
 
 echo

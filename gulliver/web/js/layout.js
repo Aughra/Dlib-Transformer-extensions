@@ -235,21 +235,21 @@ export function buildLayout() {
 }
 
 /*
-    Le passage à Pseudalis (fork pour macOS) : un sélecteur « Gulliver | Pseudalis » sous le logo, quand le service dit
-    que Pseudalis tourne (GET /gulliver/v1/pseudalis).  Ouvert dans ce service (7.38.0, « inside ») : sa page est
-    /pseudalis/, dans le même onglet, depuis le Mac ou, pour l'administrateur seul, depuis la maison (le service la
-    réserve ainsi) ; son propre sélecteur ramène ici.  Le service séparé de Pseudalis n'existe plus (7.46.0).
+    Le passage à Anonymisation (fork pour macOS) : un sélecteur « Gulliver | Anonymisation » sous le logo, quand le service dit
+    que l’anonymisation tourne (GET /gulliver/v1/anonymisation).  Ouvert dans ce service (7.38.0, « inside ») : sa page est
+    /anonymisation/, dans le même onglet, depuis le Mac ou, pour l'administrateur seul, depuis la maison (le service la
+    réserve ainsi) ; son propre sélecteur ramène ici.  Le service séparé de l’anonymisation n'existe plus (7.46.0).
 */
 function appSwitch() {
   const box = h('div', { class: 'app-switch', hidden: true, role: 'group', 'aria-label': 'Application' },
     h('span', { class: 'on', 'aria-current': 'page' }, 'Gulliver'));
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  fetch('/gulliver/v1/pseudalis', { cache: 'no-store' }).then((r) => r.json()).then((p) => {
+  fetch('/gulliver/v1/anonymisation', { cache: 'no-store' }).then((r) => r.json()).then((p) => {
     const me = currentAccount();
     if (!p || !p.inside || !(local || (me && me.admin))) return;
-    box.append(h('a', { href: '/pseudalis/', title: 'Protéger les données personnelles de vos documents' }, 'Pseudalis'));
+    box.append(h('a', { href: '/anonymisation/', title: 'Protéger les données personnelles de vos documents' }, 'Anonymisation'));
     box.hidden = false;
-  }).catch(() => { /* Pseudalis absent */ });
+  }).catch(() => { /* Anonymisation absent */ });
   return box;
 }
 

@@ -1194,7 +1194,7 @@ namespace gulliver
         uint64_t id = 0;
         json request;
         sink_type sink;
-        // L'annulation de la réponse et la connexion qu'elle tient, vers Pseudalis ou vers le moteur externe.
+        // L'annulation de la réponse et la connexion qu'elle tient, vers l'anonymisation ou vers le moteur externe.
         cancellable control;
         std::atomic<bool> done{false};
         std::thread thread;
@@ -1331,7 +1331,7 @@ namespace gulliver
 
     json relay_service::pseudonymization_status()
     {
-        json j = pseudalis_.status();
+        json j = anonymisation_.status();
         j["memory"] = memory_.stats();
         return j;
     }
@@ -1426,7 +1426,7 @@ namespace gulliver
                 {
                     if (p.image || p.text.empty()) continue;
                     std::string out, error;
-                    if (j->control.cancelled() || !memory_.protect(p.text, false, pseudalis_, &j->control, out,
+                    if (j->control.cancelled() || !memory_.protect(p.text, false, anonymisation_, &j->control, out,
                             values, error))
                     {
                         const bool cancelled = j->control.cancelled();

@@ -5,10 +5,10 @@
 
 // Version des programmes et des moteurs de Gulliver, comparée par le flux de mises à
 // jour et par l'installateur sur une installation existante.
-#define GULLIVER_VERSION_MAJOR 7
-#define GULLIVER_VERSION_MINOR 47
-#define GULLIVER_VERSION_PATCH 1
-#define GULLIVER_VERSION "7.47.1"
+#define GULLIVER_VERSION_MAJOR 8
+#define GULLIVER_VERSION_MINOR 0
+#define GULLIVER_VERSION_PATCH 0
+#define GULLIVER_VERSION "8.0.0"
 
 // Gulliver : le portage macOS (Apple Silicon) du service de chat nommé « Albireo » chez
 // l'original (Cydral Technology).  L'auteur et le copyright ci-dessous restent ceux de

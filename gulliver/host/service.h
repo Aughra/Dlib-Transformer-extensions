@@ -24,7 +24,7 @@
 namespace httplib { class Server; }
 namespace gulliver { class tls_gate; }
 namespace gulliver { class relay_service; }
-namespace gulliver { class anonymisation; }
+namespace gulliver { class anonymisation_host; }
 
 namespace gulliver
 {
@@ -157,20 +157,20 @@ namespace gulliver
         std::map<std::string, json> loaded_traits();
         // Le relais de l'inférence vers un moteur extérieur (relay.h, repris de l'original 1.0.23), fait par run().
         relay_service& relay() { return *relay_; }
-        // L'anonymisation de Pseudalis (anonymisation.h, 7.37.0), ouverte par run() quand PSEUDALIS_HOME est donné.
-        anonymisation& anonymiser() { return *anonymisation_; }
+        // L'anonymisation (anonymisation.h, 7.37.0), ouverte par run() quand son dossier existe (8.0.0).
+        anonymisation_host& anonymiser() { return *anonymisation_; }
         /*
             Le relais tel que l'interface le donne (relay_description()), avec image_mode : "sent"
             quand les images partent vers le modèle extérieur, "described" quand un modèle du Mac
             les décrit pour lui, "none" quand ni l'un ni l'autre ne le peut ; et avec l'état de
-            Pseudalis quand le relais pseudonymise.
+            Anonymisation quand le relais pseudonymise.
         */
         json relay_status();
         /*
             Décrit une image (une URL data) avec un modèle du moteur qui lit les images, celui de
             la fonction générale d'abord ; renvoie false avec error quand aucun n'est chargé, quand
             le moteur échoue, ou une fois cancelled devenu vrai.  system remplace la consigne du
-            relais (celle de l'anonymisation de Pseudalis, 7.37.0).
+            relais (celle de l'anonymisation, 7.37.0).
         */
         bool describe_image(const std::string& data_url, const std::atomic<bool>& cancelled, std::string& description,
             std::string& error, const std::string& system = std::string());
@@ -389,7 +389,7 @@ namespace gulliver
         // Fait après les réglages par run(), et détruit avant le moteur, dont ses images se servent.
         std::unique_ptr<relay_service> relay_;
         // Faite par run() avant les routes, fermée après l'arrêt du serveur et des tâches de fond.
-        std::unique_ptr<anonymisation> anonymisation_;
+        std::unique_ptr<anonymisation_host> anonymisation_;
         // Écrit une fois par start_engines(), puis lu par les routes une fois engines_ready_
         // vrai.
         std::vector<engine_candidate> candidates_;

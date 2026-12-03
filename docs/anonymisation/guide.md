@@ -1,0 +1,124 @@
+# L’anonymisation de Gulliver — guide
+
+L’anonymisation protège les données personnelles des documents : chaque nom, adresse, numéro, identifiant ou date est remplacé par un pseudonyme, le même dans tout le document et un autre ailleurs, sans retour possible ; seul l'original conservé rend un fichier (3.0.0). Ce guide décrit la version du fork pour macOS à puce Apple (Gulliver **8.0.0**) : la construire, la lancer, s'en servir, la tester. Il suit le code ; les choix et l'historique sont dans les [notes de version](../../gulliver/anonymisation/web/changelog.md), le [tableau des différences avec Windows](differences-mac-windows.md) et le [blog de l’anonymisation](../../blog/anonymisation/README.md).
+
+L’anonymisation (ex-Pseudalis) fait partie de Gulliver. Son moteur vient de [`dlib/privacy`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/dlib/dlib/privacy.h) et des modèles de reconnaissance de l'exemple `slm_document_anonymizer_ex`, compilés dans le moteur (leurs poids sont copiés dans `engine/modeles/` depuis la 4.0.9 ; un nouvel entraînement se donne par `-DANONYMISATION_MODELS_HEADER=…`) ; depuis la 4.0.7 (phase 2 de la fusion), il porte sa propre copie de ce code (`engine/base`, `crypto`, `zip`, `documents`, `privacy`, espace de noms `psd`) et ne compile plus une ligne de dlib ; depuis la 4.0.9, sa construction ne lit plus rien de dlib (SQLite de macOS) ; depuis la 4.1.0, il vit dans l'espace de noms `gulliver::anonymisation` et prend le code commun de Gulliver (JSON, journal, plate-forme, erreurs à montrer, chiffrement), sans copie à lui : il ne garde que son journal et son dossier de données (`common/commun.h`) : chiffrement par CommonCrypto, CRC-32 par la zlib de macOS, marqueur de séquences et modèle des passages calculés par lui, avec des résultats identiques au bit près à ceux de dlib.
+
+## Construire
+
+```sh
+cmake -S gulliver -B build/macos-gulliver -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+cmake --build build/macos-gulliver
+```
+
+Depuis Pseudalis 4.0.0, l’anonymisation n’a plus de service à elle : elle vit dans celui de Gulliver. Depuis Pseudalis 4.0.11, sa construction fait partie de celle de Gulliver (`anonymisation/CMakeLists.txt`, inclus par `add_subdirectory` ; lancé seul, il renvoie vers Gulliver) : une commande bâtit tout. Elle donne son moteur, `build/macos-gulliver/bin/lib/libgulliver-anonymisation.dylib` (bibliothèque sans dlib depuis la 4.0.7, qui n'expose que les 12 fonctions `psd_*`), et, dans `build/macos-gulliver/tests/`, les tests `test_anonymisation_engine`, `test_anonymisation_host`, `test_anonymisation_crypto`, `test_anonymisation_unicode`, `test_anonymisation_outils` et `test_anonymisation_modeles` (empreintes des résultats des fonctions de dlib que l’anonymisation remplace, sur les mêmes entrées, depuis la 4.0.8 : chiffrement et base64 du service, outils de texte, petits outils du moteur, les deux modèles appris). Elle ne doit produire aucun avertissement. La même construction compile le code du service de l’anonymisation dans celui de Gulliver et copie sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/anonymisation/`.
+
+Depuis Gulliver 8.0.0, l’anonymisation porte la version de Gulliver : `build/macos-gulliver/tools/bump_version` la change pour les deux (il met aussi à jour `anonymisation/web/openapi.json`), et ses changements entrent dans les notes de version de Gulliver. Les notes de l’anonymisation (`anonymisation/web/changelog.md`) gardent son histoire, jusqu’à 4.1.1.
+
+## Lancer
+
+L’anonymisation s’ouvre avec Gulliver, quand son dossier existe (commande du [manuel de Gulliver](../manuel-gulliver.md), partie 2) :
+
+```sh
+GULLIVER_HOME=$PWD/build/gulliver-home \
+  build/macos-gulliver/bin/gulliver-service --console
+```
+
+- Les données de l’anonymisation vivent dans `anonymisation/`, sous le dossier de Gulliver (`build/gulliver-home/anonymisation` sur le Mac) : Gulliver l’ouvre quand ce dossier existe ; sans lui, il démarre sans anonymisation et ne crée rien (Gulliver 8.0.0 ; avant, `ANONYMISATION_HOME`).
+- Le journal de Gulliver dit « anonymisation: open, data in … », ou pourquoi elle ne l'est pas (« not open: … ») ; celui de l’anonymisation reste dans `anonymisation/logs/service.log`.
+- Un seul programme à la fois tient le dossier (verrou `service.lock`).
+
+L'application s'ouvre à `https://localhost:18443/anonymisation/` sur le Mac, ou par le sélecteur « Gulliver | Anonymisation » sous le logo de Gulliver ; la page de l'interface à `/anonymisation/docs/`.
+
+### Depuis l'iPad ou le téléphone
+
+Par l'accès réseau de Gulliver (port 8444, onglet Service de Gulliver) : `http://<adresse du Mac>:8444/anonymisation/`, réservé à la session de l'administrateur. Par Internet (passerelle de Cloudflare), L’anonymisation est refusé. Les réglages `port`, `lan`, `lan_port` et `proxy` de l’anonymisation, gardés dans `settings.json`, n'ont plus d'effet depuis la 4.0.0.
+
+## L'application
+
+| Section du menu | Ce qu'elle fait |
+|---|---|
+| Protéger des fichiers | Word, Excel, PowerPoint, PDF, textes, CSV, images, archives ZIP, TAR ou TAR.GZ, et dossiers entiers (rendus en archive ZIP) ; les originaux peuvent être conservés |
+| Restaurer des fichiers | Rend l'original conservé d'un fichier protégé, ou d'une copie de celui-ci |
+| Protéger un texte | Protège un texte collé, ou montre les valeurs trouvées, en couleurs |
+| Originaux conservés | La liste des originaux gardés, à télécharger ou à oublier |
+| Réglages | Balises par défaut, lettre du lecteur, ordre des dates, taille maximale d'un fichier, durée et espace des originaux, description des images par Gulliver |
+| Termes imposés | Des termes toujours protégés, quel que soit le détecteur |
+| Colonnes imposées | Dans un fichier CSV à en-tête, les colonnes nommées (et leur type : personne, e-mail, IP…) dont chaque valeur prend un pseudonyme sans détection (3.2.0) |
+
+Le menu donne aussi l'état du service, le débit du moteur en direct (documents lus et copies protégées écrites, en Ko/s, sur les cinq dernières secondes, avec un « ? » qui explique la mesure), le lien vers la page de l'interface et le thème (système, clair, sombre). L'application et la page de l'interface sont en français seulement ; le service répond en français (descriptions d'images comprises), et son ancien réglage `language` n'a plus d'effet. Le sélecteur « Gulliver | Anonymisation » mène à Gulliver quand il tourne sur le Mac.
+
+Depuis la 2.0.0, il n'y a plus de jeton d'administration : toutes les sections s'affichent, et toutes les routes répondent sur le Mac sans en-tête particulier.
+
+## Le lecteur
+
+Le service surveille un dossier de ses données, `drive` : un fichier déposé y est protégé sur place, et un fichier refusé part dans `refused`. Sous Windows, ce dossier apparaît sous une lettre de lecteur ; sur le Mac, c'est un dossier ordinaire, que l'on ouvre dans le Finder. `GET /v1/drive` dit où il en est (`scans`, `idle`).
+
+## L'interface
+
+Les routes principales, sous `/anonymisation` dans Gulliver (`/anonymisation/v1/…`), décrites en détail par `web/openapi.json` et la page de l'interface :
+
+| Route | Rôle |
+|---|---|
+| `POST /v1/anonymize`, `POST /v1/restore` | Protéger ou restaurer un fichier, envoyé tel quel dans le corps |
+| `POST /v1/text/anonymize`, `/v1/text/restore`, `/v1/text/detect` | La même chose pour un texte, en JSON ; avec `"session": true`, la clé de séance du relais de Gulliver (3.1.0), et les valeurs des pseudonymes dans la réponse (`values`) |
+| `POST /v1/names/anonymize`, `/v1/names/restore` | Les noms de fichiers |
+| `GET /v1/lookup` | Si un fichier est un fichier protégé connu de cette installation |
+| `GET /v1/records`, `GET /v1/records/{id}/original`, `DELETE /v1/records/{id}` | Les originaux conservés |
+| `GET`/`PUT /v1/settings`, `GET`/`PUT /v1/terms`, `GET`/`PUT /v1/columns` | Réglages, termes imposés et colonnes imposées |
+| `GET /v1/info`, `/v1/health`, `/v1/speed`, `/v1/drive`, `/v1/gulliver`, `/v1/logs`, `/v1/events` | État, débit, lecteur, Gulliver, journaux, événements |
+
+Exemple :
+
+```sh
+curl -k https://localhost:18443/anonymisation/v1/text/anonymize \
+  -H "Content-Type: application/json" -d '{"text": "Jean Dupont habite 12 rue des Lilas à Rennes."}'
+```
+
+## Avec Gulliver
+
+**L’anonymisation dans Gulliver (Pseudalis 3.9.0 à 4.0.0, Gulliver 7.37.0 et suivantes).** Gulliver ouvre ce dossier dans son propre service : la page est à `/anonymisation/` de l'adresse de Gulliver, l'interface sous `/anonymisation/v1/…`, et le moteur est `lib/libgulliver-anonymisation.dylib` à côté du programme de Gulliver (bâti là par la construction de Gulliver, dont celle de l’anonymisation fait partie depuis la 4.0.11). Les images y sont décrites par le moteur de Gulliver lui-même. Le sélecteur « Gulliver | Anonymisation » passe d'une page à l'autre dans le même onglet, et la page de l’anonymisation envoie la séance de Gulliver (`js/session.js`, 3.10.0) ; le relais de Gulliver protège ses textes par appel direct. Un seul programme à la fois tient le dossier (verrou). Plan et suite de la fusion : `docs/anonymisation/fusion-plan.md`.
+
+Quand l'un des modèles de Gulliver lit les images, chaque image d'un document reçoit une description factuelle, qui ne nomme personne (réglage « description des images », `gulliver`) ; `GET /anonymisation/v1/gulliver` dit quel modèle la donne.
+
+## Le dossier de données
+
+| Élément | Contenu |
+|---|---|
+| `settings.json` | Les réglages |
+| `keys/` | La clé maîtresse de l'ordinateur, en clair (dossier 0700, fichier 0600) |
+| `vault/` | Les originaux conservés, leurs images et leurs descriptions, en clair depuis la 2.2.0 |
+| `db/` | La base des enregistrements, des termes et de l'historique |
+| `drive/`, `refused/` | Le lecteur et ses fichiers refusés |
+| `certificates/` | L'autorité locale et le certificat de l'ancien service séparé (avant 4.0.0) ; plus lus |
+| `logs/` | Le journal du service |
+| `service.lock` | Le verrou du programme qui tient le dossier (3.8.0) : un second service sur le même dossier est refusé, « the data folder … is already open in another program » |
+
+Un `admin.token` laissé par une version antérieure n'est plus lu.
+
+## Tester
+
+```sh
+build/macos-gulliver/tests/test_anonymisation_engine            # le moteur
+build/macos-gulliver/tests/test_anonymisation_host <dossier>    # le service et ses fichiers
+build/macos-gulliver/tests/test_anonymisation_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
+build/macos-gulliver/tests/test_anonymisation_unicode          # outils de texte, comparés à dlib/privacy
+build/macos-gulliver/tests/test_anonymisation_outils    # SHA-256, HMAC, PBKDF2, AES, FF1, CRC-32, base64 du moteur, comparés à dlib
+build/macos-gulliver/tests/test_anonymisation_modeles [graine]   # les deux modèles : empreinte de dlib (une autre graine : empreinte seule)
+bash gulliver/anonymisation/tools/juge_corpus.sh && cmake --build build/macos-gulliver --target anonymisation-engine-juge anonymisation_juge
+build/macos-gulliver/tools/anonymisation_juge build/anonymisation-juge/reference/libgulliver-anonymisation.dylib \
+  build/macos-gulliver/bin/lib/juge/libgulliver-anonymisation.dylib build/anonymisation-juge/corpus   # phase 2 : 0 différence attendue
+GULLIVER_TEST_PORT=18473 bash gulliver/tools/test_macos_copie.sh   # tout : Gulliver, puis l’anonymisation
+ANONYMISATION_TEST_PORT=18474 bash gulliver/anonymisation/tools/test_macos.sh   # l’anonymisation seule : 41 étapes, par Gulliver
+```
+
+`test_macos.sh` construit Gulliver et l’anonymisation d'une seule construction (`build/macos-gulliver`, ou le dossier donné en argument) (une copie des programmes, sans `CMakeCache.txt`, est testée sans être reconstruite ; depuis la 4.1.0, le test complet de Gulliver le lance ainsi à sa fin, au port suivant le sien, et compte ses échecs), et lance un service d'essai isolé de Gulliver avec un dossier de l’anonymisation à lui, au port 18444 par défaut (`ANONYMISATION_TEST_PORT` en donne un autre). Résultat attendu : **41 étapes sur 41**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-gulliver/tools/anonymisation_essai` (C++ depuis 3.4.0, sans Python).
+
+## Sécurité
+
+- **Plus de chiffrement en sortie** (2.2.0, décision de l'humain du 2026-11-15) : le coffre garde les originaux en clair (les blobs chiffrés d'une version antérieure sont réécrits en clair au démarrage), et l'export de la clé est la clé en clair. Tout programme du Mac qui lit le dossier de données lit les originaux ; quiconque lit un export de la clé peut restaurer les copies protégées. Un export protégé d'une version antérieure s'importe encore, avec sa phrase secrète, par l'interface. Depuis la 3.0.0, plus rien n'est chiffré en sortie : les copies portent des pseudonymes faits sous une clé jetable par document, effacée aussitôt ; la clé de `keys/` ne sert plus qu'à relire les copies et les blobs d'une version antérieure et aux identifiants des images. Plus d'export ni d'import de la clé.
+- **Clé de séance du relais de Gulliver** (3.1.0) : un texte envoyé avec `"session": true` est protégé sous une clé tirée au démarrage du moteur, gardée en mémoire seulement, et la réponse donne la valeur de chaque pseudonyme. Ces pseudonymes-là reviennent donc, le temps que le service tourne : c'est ce qui permet au relais de remettre les vrais noms dans la réponse d'un moteur extérieur. La route ne rend que les valeurs du texte qu'on lui envoie : elle n'ouvre aucun pseudonyme d'un document.
+- **Dans Gulliver** (4.0.0) : les routes de l’anonymisation suivent la règle des réglages de Gulliver. Tout programme du Mac qui joint le service de Gulliver peut lire les originaux conservés et changer les réglages, sans séance (choix de l'humain, 2026-11-15, le même que pour Gulliver ; il convient à un Mac à un seul utilisateur). Depuis le réseau de la maison, seule la session de l'administrateur de Gulliver y a droit. Par Internet, la passerelle de Cloudflare et le service refusent L’anonymisation, page comprise.
+- Le coffre garde les originaux de tous les documents, sans séparation par profil de Gulliver : c'est pourquoi l'anonymisation reste réservée à l'administrateur hors du Mac.
+- Avec l'accès réseau (2.1.0), **tout appareil du Wi-Fi** peut s'en servir sans mot de passe : protéger, restaurer, lire les originaux conservés, exporter la clé, changer les réglages, et le trafic passe en clair (http). C'est le choix de l'humain (2026-11-15), comme pour Gulliver ; à ne pas activer sur un Wi-Fi partagé ou public. Le serveur du réseau n'accepte que les requêtes qui nomment le Mac par une adresse IPv4 ou un nom en `.local` (421 sinon) et refuse une requête venue d'une autre origine (403), pour qu'un site web ne puisse pas le piloter par le navigateur (rebinding DNS compris).
