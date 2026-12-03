@@ -442,6 +442,14 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
       endif()
       gulliver_output_dir(${t} ${CMAKE_BINARY_DIR}/tests)
    endforeach()
+   # apprenti_runtime : ce qu'un petit modèle qui écrit d'avance les tokens d'un grand ferait gagner (2026-12-03).
+   add_executable(apprenti_runtime tests/apprenti_runtime.cpp engine/chat_format.cpp engine/cpu_runtime.cpp
+      engine/cpu_runtime_metal.cpp engine/metal_device.cpp engine/model_config.cpp engine/model_file.cpp
+      $<TARGET_OBJECTS:gulliver-kernels> common/system_info.cpp)
+   target_link_libraries(apprenti_runtime PRIVATE gulliver_common Threads::Threads)
+   gulliver_engine_uses_swift(apprenti_runtime)
+   target_compile_options(apprenti_runtime PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_output_dir(apprenti_runtime ${CMAKE_BINARY_DIR}/tests)
    # Les noyaux Metal comparés au processeur, sur des données aléatoires (portage macOS).
    add_executable(test_metal tests/test_metal.cpp engine/metal_device.cpp $<TARGET_OBJECTS:gulliver-kernels>
       common/system_info.cpp)

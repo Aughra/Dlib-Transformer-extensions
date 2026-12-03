@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-03 — Mesurer un apprenti (décodage spéculatif par un petit modèle) hors du moteur
+
+- **Quoi** : `gulliver/tests/apprenti_runtime.cpp` (nouveau) : un grand modèle et un apprenti de même vocabulaire sur le GPU, par `cpu_runtime` ; pour chaque question (rendue au format de discussion du grand), réponse gloutonne du grand seul puis du duo (l'apprenti propose k tokens, le grand les vérifie en une passe de k + 1, retour en arrière de chacun), vitesses, part des propositions gardées, réponses comparées, et pour une réponse qui diffère, la place et l'écart des deux meilleurs logits. Cible ajoutée au `CMakeLists.txt`.
+- **Fichiers** : `gulliver/tests/apprenti_runtime.cpp`, `gulliver/CMakeLists.txt`, `docs/feuille-de-route.md` (V7), `logs/{reprise,nuit-2026-12-03}.md`, ce journal.
+- **Pourquoi** : sujet choisi avec l'humain (« fabriquer des modèles », utile et neuf pour Gulliver) : un apprenti fabriqué sur le Mac ; étape 1, vérifier que l'idée paie avant de fabriquer.
+- **Étapes** : 40 questions de l'épreuve, 200 tokens au plus : Coder 7B + 1,5B k = 3, 5, 7 : ×1,31, ×1,37 (×1,25 au second tour), ×1,20 ; Qwen3-VL 8B + 2B ×1,33 ; Qwen2.5 7B abliterated + 0,5B (processeur) ×1,15 ; Granite 4.2 8B + 3B ×1,06. Une réponse sur 40 diffère par duo : quasi-égalité vérifiée (écart 0,0006). Pas de changement de version (outil de mesure seul).
+
 ## 2026-12-03 — Gulliver 8.2.0 : quatre simdgroups pour les grandes matrices sur les accélérateurs
 
 - **Quoi** : `mv_nax` prend le nombre de simdgroups en paramètre (`engine/metal_kernels_nax.metal`), compilé en `mv_nax_*` (8) et `mv_nax4_*` (4) ; `engine/metal_device.cpp` choisit 4 pour les matrices d'au moins 4 096 lignes et 4 096 colonnes (`wide()`), et, sur elles, les accélérateurs aussi pour deux tokens à la place de `mv_*_e2` ; `GULLIVER_NAX_MV_SG8` rend le choix de la 8.1.0. Essais écartés, mesurés : 2 simdgroups (31,4 ms à 4 séquences), 16 (29,4), choix par les seules colonnes (Qwen3.6-35B-A3B −4 % à 2 tokens). `tests/test_metal.cpp` : produits sur 4 096 × 4 096 (Q4_K, Q6_K, Q8_0), et paramètre `cols` de `test_matvec`. Redémarrage du vrai service en 8.1.0 fait plus tôt (demande de l'humain). Réponse à l'humain sur les exemples de dlib (gardés à l'étiquette) ; il choisit la vitesse d'abord, l'atelier ensuite.
