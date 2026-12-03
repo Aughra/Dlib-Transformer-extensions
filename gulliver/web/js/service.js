@@ -41,6 +41,7 @@ const schemas = Object.assign({}, ...parts.map((g) => g.schemas));
 const recommended = {
   accelerator: 'auto',        // GPU : écriture 21-22 contre 18-19 tokens/s (4B), lecture x1,7 (épisodes 19, 20)
   gpu_prompt_tokens: 24,      // le GPU perd à 16 tokens, gagne dès 24 (épisode 20)
+  apprentice: true,           // Mac mini, 2026-12-03, 10 questions de l'épreuve en alternance : Coder 7B + 1,5B 65,2 -> 77,7 tokens/s, Qwen3-VL 8B + 2B 61,0 -> 71,1
   draft_tokens: 7,            // Mac mini, 4B, 2026-11-21 : recopie 78,5 -> 245, question sur un texte +26 %, code +9 %, résumé +8 %, réponse libre +1 % (4 : 192,6 / +24 % / +9 % / +8 % / +1 %)
   gpu_prompt_context: 262144, // attention matricielle (4.11.0), 2B, mesures alternées : GPU 423-424 / 295 / 171 contre 170-177 / 115-117 / 67 à 4 096 / 8 192 / 16 384
   threads: 0,                 // tous les cœurs physiques (épisode 16) ; 18 sur le M5 Pro, meilleur que 14, 12, 10, 6 (mesure du 2026-11-19)
@@ -63,7 +64,7 @@ const groups = [
   {
     title: 'Le moteur',
     note: 'Ces réglages demandent un redémarrage du service : quelques secondes, le temps de recharger les modèles.',
-    items: ['accelerator', 'gpu_prompt_tokens', 'gpu_prompt_context', 'draft_tokens', 'threads', 'spin_us', 'max_sequences',
+    items: ['accelerator', 'gpu_prompt_tokens', 'gpu_prompt_context', 'draft_tokens', 'apprentice', 'threads', 'spin_us', 'max_sequences',
       'context', 'kv_mb', 'kv_type', 'warm_history']
   },
   {

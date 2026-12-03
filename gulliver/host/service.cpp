@@ -1589,6 +1589,30 @@ namespace gulliver
             else
                 log_warning("models: the projector " + m.projector + " of " + m.id + " is missing: it reads text only");
         }
+        /*
+            Les apprentis possibles (réglage apprentice, 2026-12-03) : les autres modèles de langage installés, signés
+            et dans un dossier que seuls les administrateurs changent, qui pèsent au plus 30 % du modèle, du plus gros
+            au plus petit ; le moteur prend le premier dont le vocabulaire est le sien.  Le seuil suit les mesures sur
+            les 40 questions de l'épreuve : un apprenti à 24 % du modèle (Qwen2.5-Coder 1,5B pour le 7B) écrivait
+            ×1,37, à 22 % (Qwen3-VL 2B pour le 8B) ×1,33, à 42 % (Granite 4.2 3B pour le 8B) ×1,06 seulement.
+        */
+        if (st.apprentice && !is_embedding(m) && m.size > 0)
+        {
+            std::vector<installed_model> candidates;
+            for (const installed_model& c : db_->models())
+            {
+                std::string why;
+                if (c.id == m.id || is_embedding(c) || c.size == 0 || c.size * 10 > m.size * 3 || !file_exists(c.file)
+                    || !folder_admin_only(parent_path(c.file)) || !models_->may_load(c, why))
+                    continue;
+                candidates.push_back(c);
+            }
+            std::sort(candidates.begin(), candidates.end(),
+                [](const installed_model& a, const installed_model& b) { return a.size > b.size; });
+            json list = json::array();
+            for (const installed_model& c : candidates) list.push_back(c.file);
+            if (!candidates.empty()) options["apprentices"] = list;
+        }
         const bool ok = engine_.load_model(m.id, m.file, options, error);
         std::lock_guard<std::mutex> lock(m_);
         load_state_[m.id] = ok ? std::string("ready") : error;

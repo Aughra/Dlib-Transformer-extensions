@@ -139,6 +139,23 @@ elif [ ! -f "$MODEL" ]; then skip "engine cpu" "no $MODEL"
 else step "engine cpu" "Paris" "$CHAT" "$ENGINE" "$MODEL" --reasoning off --max 40 "$QUESTION"
 fi
 
+# L'apprenti (2026-12-03) : le modèle, donné comme son propre apprenti (même vocabulaire, dense), est choisi au
+# chargement, ses brouillons sont proposés et gardés, et la réponse reste juste.  Les réponses ne sont pas comparées à
+# l'octet : une passe de plusieurs tokens peut faire basculer une quasi-égalité.
+apprentice_check() {
+  local out drafted
+  out=$("$CHAT" "$ENGINE" "$MODEL" --reasoning off --temperature 0 --max 60 --apprentice "$MODEL" \
+    "Count from one to twenty in words, separated by commas." "$QUESTION" 2>&1) || { echo "engine_chat failed"; return 1; }
+  printf '%s' "$out" | grep -q "apprentice .*drafts of" || { echo "no apprentice was taken"; return 1; }
+  printf '%s' "$out" | grep -q "Paris" || { echo "the answer lost Paris"; return 1; }
+  drafted=$(printf '%s' "$out" | grep -o '"draft_kept_total": [0-9]*' | tail -1 | grep -o '[0-9]*$')
+  [ "${drafted:-0}" -gt 5 ] || { echo "the drafts kept are too few: ${drafted:-0}"; return 1; }
+  echo "apprentice taken, $drafted draft tokens kept"
+}
+if [ ! -f "$ENGINE" ] || [ ! -f "$MODEL" ]; then skip "apprentice" "no $MODEL"
+else step "apprentice" "apprentice taken" apprentice_check
+fi
+
 # Qwen 3.5 (couches linéaires Gated DeltaNet) : une réponse, puis trois tours qui reprennent l'état récurrent de la
 # conversation, avec les mêmes réponses que sans reprise.
 QWEN35=${QWEN35_MODEL:-$ROOT/build/models/Qwen3.5-0.8B-Q8_0.gguf}

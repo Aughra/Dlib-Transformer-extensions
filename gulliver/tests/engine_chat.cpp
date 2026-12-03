@@ -49,6 +49,8 @@
         --gpu-prompt-tokens N  les prompts de N tokens ou plus vont au GPU (24 par défaut)
         --threads N, --context N
         --draft N            tokens des brouillons des réponses (décodage spéculatif), 0 pour aucun (7 par défaut)
+        --apprentice FILE    un apprenti possible (GGUF d'un petit modèle de même vocabulaire, qui écrit d'avance
+                             les tokens du modèle) ; la répéter pour plusieurs, du préféré au moins préféré
 
     Affiche le raisonnement entre crochets, la réponse, les appels d'outils, puis les
     statistiques de chaque requête.  Renvoie 0 quand chaque requête s'est terminée normalement.
@@ -333,6 +335,7 @@ int main(int argc, char** argv)
     long draft = -1;
     std::vector<std::string> questions;
     std::string system, device, routing, reference, projector, detail, tool_result, kv_type;
+    std::vector<std::string> apprentices;
     std::string answers_path;
     long gpu_prompt_tokens = 0;
     bool with_result = false;
@@ -370,6 +373,7 @@ int main(int argc, char** argv)
         else if (a == "--routing" && i + 1 < argc) routing = argv[++i];
         else if (a == "--reference" && i + 1 < argc) reference = argv[++i];
         else if (a == "--projector" && i + 1 < argc) projector = argv[++i];
+        else if (a == "--apprentice" && i + 1 < argc) apprentices.push_back(argv[++i]);
         else if (a == "--image" && i + 1 < argc) images.push_back(argv[++i]);
         else if (a == "--detail" && i + 1 < argc) detail = argv[++i];
         else if (a == "--kv" && i + 1 < argc) kv_type = argv[++i];
@@ -458,6 +462,12 @@ int main(int argc, char** argv)
     json options = json::object();
     options["context"] = context;
     if (!projector.empty()) options["projector"] = projector;
+    if (!apprentices.empty())
+    {
+        json list = json::array();
+        for (const std::string& f : apprentices) list.push_back(f);
+        options["apprentices"] = list;
+    }
     // Le stockage des clés et valeurs (auto, q8 ou f16), pour comparer à une référence en demi-précision.
     if (!kv_type.empty()) options["kv_type"] = kv_type;
     // Les tokens des brouillons des réponses (décodage spéculatif), 0 pour aucun.

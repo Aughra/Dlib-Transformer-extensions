@@ -346,6 +346,20 @@ namespace gulliver
         std::atomic<uint64_t> drafted{0};
         std::atomic<uint64_t> draft_kept{0};
         std::atomic<long> n_warming{0};
+        /*
+            L'apprenti (fork pour macOS, 2026-12-03) : un petit modèle de même vocabulaire, choisi au chargement parmi
+            les fichiers que donne l'option "apprentices", qui écrit d'avance les tokens du modèle ; ses tokens servent
+            de brouillon quand la recherche dans le contexte (propose_draft()) n'en trouve aucun.  Son contexte, ses
+            logits, et le nombre de ses tokens proposés et gardés.
+        */
+        std::shared_ptr<model_file> apprentice_file;
+        model_config apprentice_cfg;
+        std::unique_ptr<cpu_runtime> apprentice;
+        std::vector<int> apprentice_seqs;              // les séquences de l'apprenti données aux réponses
+        long apprentice_context = 0;
+        std::vector<float> apprentice_logits;
+        std::atomic<uint64_t> apprentice_drafted{0};
+        std::atomic<uint64_t> apprentice_kept{0};
     };
 
     // Une requête d'un modèle d'embedding : un vecteur par entrée, chaque entrée calculée comme
@@ -440,6 +454,11 @@ namespace gulliver
         */
         std::vector<int> draft;
         std::vector<int> drawn;
+        // La séquence de l'apprenti du modèle pour cette réponse et les tokens qu'il y a lus ; si le brouillon de
+        // l'étape vient de lui.
+        int apprentice_seq = -1;
+        std::vector<int> apprentice_tokens;
+        bool apprentice_draft = false;
         long draft_room = 0;
         long draft_pause = 0;
         long draft_misses = 0;
@@ -734,6 +753,92 @@ namespace gulliver
                 draft.push_back(t);
             }
         }
+        /*
+            Les tokens qu'un brouillon de l'apprenti contient au plus : mesuré sur les 40 questions de l'épreuve
+            (Qwen2.5-Coder 7B et 1,5B, 2026-12-03), 3 tokens ×1,31, 5 ×1,37, 7 ×1,20 ; au-delà, les tokens proposés
+            sont trop souvent refusés pour payer leur passe de l'apprenti.
+        */
+        const long apprentice_most = 5;
+        // Les tokens que l'apprenti lit au plus par passe quand il rattrape le contexte d'une réponse.
+        const long apprentice_slice = 512;
+
+        /*
+            Écrit dans r.draft les tokens, most au plus, que l'apprenti du modèle écrit d'avance après les tokens de la
+            réponse (kv_tokens) et next_token, en prenant chaque fois son token le plus probable.  L'apprenti garde ce
+            qu'il a lu (apprentice_tokens) et ne relit que ce que le modèle a gardé de plus : ses tokens qui divergent
+            de kv_tokens (un brouillon refusé, une séquence reprise) sont retirés d'abord.  Aucun brouillon pour une
+            réponse qui lit des images, que l'apprenti ne voit pas, ou plus longue que son contexte.
+        */
+        void apprentice_draft(loaded_model& m, request_state& r, long most)
+        {
+            r.apprentice_draft = false;
+            most = std::min(most, apprentice_most);
+            cpu_runtime& a = *m.apprentice;
+            const long total = static_cast<long>(r.kv_tokens.size()) + 1;
+            if (most <= 0 || !r.images.empty() || total + most > m.apprentice_context) return;
+            if (r.apprentice_seq < 0)
+            {
+                r.apprentice_seq = a.create_sequence();
+                m.apprentice_seqs.push_back(r.apprentice_seq);
+                r.apprentice_tokens.clear();
+            }
+            size_t common = 0;
+            while (common < r.apprentice_tokens.size() && common < r.kv_tokens.size()
+                && r.apprentice_tokens[common] == r.kv_tokens[common])
+                ++common;
+            if (common < r.apprentice_tokens.size())
+            {
+                a.truncate_sequence(r.apprentice_seq, static_cast<long>(common));
+                r.apprentice_tokens.resize(common);
+            }
+            if (!a.reserve_sequence(r.apprentice_seq, total + most)) return;
+            std::vector<int> feed(r.kv_tokens.begin() + static_cast<long>(common), r.kv_tokens.end());
+            feed.push_back(r.next_token);
+            const long V = m.apprentice_cfg.vocab;
+            forward_batch b;
+            // Le token le plus probable après une passe de l'apprenti sur tokens.
+            auto pass = [&](const int* tokens, long n) {
+                b.clear();
+                b.tokens.assign(tokens, tokens + n);
+                b.segments.push_back({ r.apprentice_seq, 0, n });
+                b.logit_rows.push_back(n - 1);
+                a.forward(b, m.apprentice_logits);
+                r.apprentice_tokens.insert(r.apprentice_tokens.end(), tokens, tokens + n);
+                const float* row = m.apprentice_logits.data();
+                return static_cast<int>(std::max_element(row, row + V) - row);
+            };
+            int guess = -1;
+            for (size_t i = 0; i < feed.size(); i += static_cast<size_t>(apprentice_slice))
+                guess = pass(feed.data() + i, std::min<long>(apprentice_slice, static_cast<long>(feed.size() - i)));
+            while (guess >= 0 && guess < m.cfg.vocab)
+            {
+                r.draft.push_back(guess);
+                if (static_cast<long>(r.draft.size()) >= most) break;
+                guess = pass(&guess, 1);
+            }
+            r.apprentice_draft = !r.draft.empty();
+        }
+
+        /*
+            Rend les séquences de l'apprenti qu'aucune réponse active ou en attente ne tient plus : les réponses
+            terminées quittent la liste des réponses actives à plusieurs endroits du moteur, ce ménage les rattrape
+            toutes.
+        */
+        void release_apprentice_sequences(loaded_model& m)
+        {
+            if (!m.apprentice || m.apprentice_seqs.empty()) return;
+            std::vector<int> held;
+            for (const auto& r : m.active)
+                if (!request_done(r) && r->apprentice_seq >= 0) held.push_back(r->apprentice_seq);
+            for (const auto& r : m.waiting)
+                if (r->apprentice_seq >= 0) held.push_back(r->apprentice_seq);
+            std::vector<int> kept;
+            for (int seq : m.apprentice_seqs)
+                if (std::find(held.begin(), held.end(), seq) != held.end()) kept.push_back(seq);
+                else m.apprentice->release_sequence(seq);
+            m.apprentice_seqs.swap(kept);
+        }
+
         // Les pixels d'images décodés que les requêtes d'un modèle peuvent détenir à la fois, en
         // attente d'encodage.
         const size_t queued_pixels_budget = size_t(1) << 30;
@@ -1453,6 +1558,66 @@ namespace gulliver
         for (int s : m->format->stop_tokens()) m->stops.push_back(s);
         std::sort(m->stops.begin(), m->stops.end());
         m->stops.erase(std::unique(m->stops.begin(), m->stops.end()), m->stops.end());
+
+        /*
+            L'apprenti (fork pour macOS, 2026-12-03) : le premier fichier de l'option "apprentices" (le service les
+            donne du plus gros au plus petit) qui est un modèle de langage dense, sans état récurrent, et dont le
+            vocabulaire est celui du modèle sur leurs tokens communs ; seulement pour un modèle dense qui fait des
+            brouillons (sur un modèle à experts, chaque token d'une passe atteint d'autres experts : Qwen3-Coder
+            30B A3B avec Qwen3-VL 2B écrivait ×0,74).  Un fichier qui ne convient pas est passé, sa raison au journal.
+            Ses clés et valeurs, en demi-précision, tiennent deux contextes complets, 2 Go au plus.
+        */
+        const json& apprentices = options["apprentices"];
+        if (apprentices.is_array() && m->draft_tokens > 0 && !embedding && m->cfg.n_experts == 0
+            && !m->cfg.recurrent())
+            for (size_t i = 0; i < apprentices.size() && !m->apprentice; ++i)
+            {
+                const std::string path = apprentices[i].as_string();
+                try
+                {
+                    auto file = std::make_shared<model_file>(path);
+                    model_config cfg = read_model_config(*file);
+                    if (cfg.recurrent() || cfg.is_embedding() || cfg.n_experts > 0)
+                        throw std::runtime_error("it is not a dense language model");
+                    gulliver::hf_tokenizer tok;
+                    tok.load_from_gguf(file->reader());
+                    const long shared = std::min<long>(static_cast<long>(tok.size()), m->cfg.vocab);
+                    bool same = shared >= m->cfg.vocab - m->cfg.vocab / 100 && tok.bos_id() == m->tok.bos_id();
+                    for (long t = 0; same && t < shared; ++t)
+                        same = tok.token_bytes(static_cast<int>(t)) == m->tok.token_bytes(static_cast<int>(t));
+                    if (!same) throw std::runtime_error("its vocabulary is not that of the model");
+                    const long actx = std::min<long>(m->context, cfg.ctx_train > 0 ? cfg.ctx_train : 4096);
+                    const size_t per = 2 * static_cast<size_t>(cfg.n_kv_layers()) * static_cast<size_t>(cfg.n_kv_heads)
+                        * kv_row_bytes(kv_format::f16, cfg.head_dim);
+                    const size_t akv = std::max<size_t>(per * 256,
+                        std::min<size_t>(per * 2 * static_cast<size_t>(actx), size_t(2) << 30));
+                    std::unique_ptr<cpu_runtime> art(new cpu_runtime(file, cfg, *pool_, akv, 256, kv_format::f16));
+                    const long aroom = std::min<long>(actx, static_cast<long>(akv / per));
+                    art->set_context(aroom);
+                    select_rope_factors(cfg, aroom);
+                    if (gpu_)
+                    {
+                        art->set_gpu_prompts(bounded(settings_["gpu_prompt_tokens"], qk_float_product_tokens, 9, 1 << 20),
+                            bounded(settings_["gpu_prompt_context"], 262144, 0, 1 << 20));
+                        art->set_gpu(*gpu_, [this, id](int level, const std::string& message) {
+                            log(level, "model '" + id + "', apprentice: " + message);
+                        });
+                        art->check_gpu();
+                    }
+                    m->apprentice_file = file;
+                    m->apprentice_cfg = cfg;
+                    m->apprentice_context = aroom;
+                    m->apprentice = std::move(art);
+                    if (settings_["warm_up"].as_bool(true)) file->warm_up(true);
+                    log(GULLIVER_LOG_INFO, "model '" + id + "': apprentice " + cfg.name + " (" + path + "), drafts of "
+                        + std::to_string(std::min(apprentice_most, m->draft_tokens)) + " tokens at most, context "
+                        + std::to_string(aroom));
+                }
+                catch (const std::exception& e)
+                {
+                    log(GULLIVER_LOG_INFO, "model '" + id + "': " + path + " is not taken as apprentice: " + e.what());
+                }
+            }
 
         // Taille et type de stockage dominant des poids.
         std::map<std::string, uint64_t> by_type;
@@ -2412,6 +2577,7 @@ namespace gulliver
         m.active.erase(std::remove_if(m.active.begin(), m.active.end(), request_done), m.active.end());
         drop_cancelled(m);
         admit(m);
+        release_apprentice_sequences(m);
         if (m.active.empty())
         {
             m.n_active = 0;
@@ -2471,6 +2637,23 @@ namespace gulliver
             else if (most > 0 && r.forced.empty())
             {
                 propose_draft(r.kv_tokens, r.next_token, most, m.cfg.vocab, r.draft);
+                r.apprentice_draft = false;
+                if (r.draft.empty() && m.apprentice)
+                {
+                    try
+                    {
+                        apprentice_draft(m, r, most);
+                    }
+                    catch (const std::exception& e)
+                    {
+                        // Un apprenti qui échoue est mis de côté : le modèle écrit sans lui.
+                        r.draft.clear();
+                        r.apprentice_draft = false;
+                        log(GULLIVER_LOG_WARNING, "engine: model '" + m.id + "': the apprentice failed and is set "
+                            "aside: " + e.what());
+                        m.apprentice.reset();
+                    }
+                }
                 if (!r.draft.empty()
                     && !m.runtime->reserve_sequence(r.seq, len + 1 + static_cast<long>(r.draft.size())))
                     r.draft.clear();
@@ -2802,6 +2985,11 @@ namespace gulliver
         const long base = m.runtime->sequence_length(r.seq) - proposed;
         m.drafted += static_cast<uint64_t>(proposed);
         m.draft_kept += static_cast<uint64_t>(kept);
+        if (r.apprentice_draft)
+        {
+            m.apprentice_drafted += static_cast<uint64_t>(proposed);
+            m.apprentice_kept += static_cast<uint64_t>(kept);
+        }
         if (kept < proposed) m.runtime->truncate_sequence(r.seq, base + kept);
         long handled = 0;
         for (long i = 0; i <= kept; ++i)
@@ -2823,7 +3011,17 @@ namespace gulliver
             qui ne gardent rien mettent les brouillons en pause, plus longue à chaque pause.
         */
         r.draft_room = std::min(m.draft_tokens, std::max<long>(1, kept + 1));
-        if (kept > 0)
+        /*
+            Un brouillon de l'apprenti ne réduit ni les brouillons suivants ni ne met les brouillons en pause : ses
+            tokens sont gardés deux fois sur trois environ, quand ceux de la recherche dans le contexte le sont par
+            séries ou pas du tout (fork pour macOS, 2026-12-03).
+        */
+        if (r.apprentice_draft)
+        {
+            r.draft_room = m.draft_tokens;
+            r.draft_misses = 0;
+        }
+        else if (kept > 0)
         {
             r.draft_misses = 0;
         }

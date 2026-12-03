@@ -2,6 +2,22 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.3.0 — 3 décembre 2026
+
+### Performances
+
+- **L’apprenti** : au chargement d’un modèle dense, le service prend comme « apprenti » un petit modèle installé de la même famille (même vocabulaire, au plus 30 % de la taille du modèle, signé). Quand la conversation ne fournit aucun brouillon à recopier, l’apprenti écrit d’avance jusqu’à 5 tokens, que le modèle vérifie en une passe. Mesures alternées sur le Mac mini, 10 questions de l’épreuve, réponses gloutonnes : Qwen2.5-Coder 7B avec le 1,5B 65,2 → 77,7 tokens/s (+19 %), Qwen3-VL 8B Instruct avec le 2B 61,0 → 71,1 (+16 %). Un token n’est gardé que si le modèle l’aurait choisi. Les modèles à experts et les réponses avec images n’en prennent pas.
+
+### Réglages
+
+- Nouveau réglage « L’apprenti » (`apprentice`, onglet Service, allumé par défaut, appliqué au redémarrage), avec sa fiche.
+
+### Outils
+
+- `tests/apprenti_runtime` mesure un duo grand modèle et apprenti hors du moteur ; `engine_chat --apprentice FICHIER` donne un apprenti au moteur ; le test complet gagne l’étape « apprentice ».
+
+---
+
 ## 8.2.0 — 3 décembre 2026
 
 ### Performances

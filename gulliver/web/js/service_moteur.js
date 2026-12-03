@@ -227,6 +227,38 @@ export const items = {
       "(7), rien ne se perd sur le GPU : un brouillon faux ne coûte qu’un peu plus qu’une passe ordinaire, et le moteur " +
       "arrête d’en proposer quand ils échouent."
   },
+  apprentice: {
+    title: 'L’apprenti',
+    control: { kind: 'switch', on: true, off: false },
+    restart: true,
+    effect: 'Un petit modèle installé, de la même famille, écrit d’avance les mots du modèle, qui les vérifie d’un coup.',
+    principle: 'Au chargement d’un modèle dense, le service cherche parmi les modèles installés un « apprenti » au moins trois ' +
+      'fois plus léger qui parle avec les mêmes mots ; quand la conversation ne donne rien à recopier, l’apprenti devine ' +
+      'les cinq mots suivants et le modèle garde ceux qu’il aurait écrits.',
+    pros: ['Réponses libres plus rapides (mesuré sur le Mac mini, 10 questions) : Qwen2.5-Coder 7B avec le 1,5B +19 %, ' +
+      'Qwen3-VL 8B avec le 2B +16 %.',
+      'Rien ne change au choix des mots : un mot n’est gardé que si le modèle l’aurait écrit.'],
+    cons: ['Il faut un petit modèle de la même famille installé ; sinon, rien ne change.',
+      'L’apprenti prend sa place en mémoire (environ 1 Go pour un 1,5B) à côté du modèle.',
+      'Les modèles à experts n’en prennent pas : sur Qwen3-Coder 30B A3B, l’écriture tombait à ×0,74.'],
+    normal: "Écrire un mot coûte au modèle une passe entière. Un petit modèle de la même famille fait la même passe bien plus " +
+      "vite, et devine juste environ deux fois sur trois. Le moteur lui fait écrire cinq mots d’avance, puis le grand modèle " +
+      "vérifie les cinq en une seule passe et garde les bons. La recherche dans la conversation (les brouillons) passe en " +
+      "premier ; l’apprenti prend le relais quand elle ne trouve rien.",
+    owl: "Décodage spéculatif par un modèle de brouillon. Candidats : modèles de langage installés, signés, dans un dossier " +
+      "réservé aux administrateurs, d’au plus 30 % de la taille du modèle, du plus gros au plus petit ; le moteur prend le " +
+      "premier dense, non récurrent, dont les tokens communs ont les mêmes octets (Coder 7B : 152 064 tokens, 1,5B : 151 936). " +
+      "Brouillon glouton de 5 tokens au plus (k = 3 / 5 / 7 : ×1,31 / ×1,37 / ×1,20 hors du moteur), vérifié par le tirage " +
+      "habituel ; l’apprenti garde sa séquence et ne relit que ce que le modèle a gardé ; ses clés et valeurs en " +
+      "demi-précision, deux contextes, 2 Go au plus. Ni réponses avec images, ni modèles à experts ou récurrents. Granite " +
+      "4.2 3B pour le 8B (42 % de sa taille) n’est pas pris : ×1,06 seulement. Le texte est identique sauf aux " +
+      "quasi-égalités (une réponse sur 40, écart de 0,0006 entre les deux meilleurs logits).",
+    marmot: "C’est comme un commis en cuisine qui prépare d’avance les cinq prochains gestes du chef. Le chef jette un coup " +
+      "d’œil : « oui, oui, oui, non ». Il garde les bons, refait le faux, et la recette avance plus vite que s’il faisait tout seul.",
+    bee: "Éteint, le modèle écrit comme avant, sans rien perdre. Allumé sans petit modèle de la même famille, il ne se passe " +
+      "rien. Un apprenti trop gros ne ferait rien gagner : c’est pourquoi le service n’en prend pas au-delà de 30 % de la " +
+      "taille du modèle."
+  },
   gpu_prompt_context: {
     title: 'GPU : prompts jusqu’à',
     control: { kind: 'range', values: () => [0, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144],
@@ -370,6 +402,11 @@ export const schemas = {
     box(230, 70, 150, 56, 'Brouillon', 's-gold', 'jusqu’à 7 mots') + arrow(380, 98, 440, 98) +
     box(440, 70, 140, 56, 'Une passe', 's-blue', 'garde les bons') +
     text(300, 160, 'les mots justes sont gardés ; au premier faux, le modèle reprend la main', 's-f'), 185),
+  apprentice: schema('L’apprenti écrit d’avance, le modèle vérifie',
+    box(20, 70, 150, 56, 'Apprenti', 's-gold', 'petit, rapide') + arrow(170, 98, 230, 98) +
+    box(230, 70, 150, 56, 'Cinq mots', 's-soft', 'devinés') + arrow(380, 98, 440, 98) +
+    box(440, 70, 140, 56, 'Une passe', 's-blue', 'du modèle') +
+    text(300, 160, 'les mots que le modèle aurait écrits sont gardés, les autres refaits', 's-f'), 185),
   gpu_prompt_context: schema('Jusqu’à quelle longueur le GPU lit',
     `<rect x="40" y="70" width="320" height="40" rx="8" class="s-blue"/>` + text(200, 95, 'GPU') +
     `<rect x="360" y="70" width="200" height="40" rx="8" class="s-gold"/>` + text(460, 95, 'processeur') +
