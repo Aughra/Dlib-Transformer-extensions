@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-03 — Gulliver 8.0.2 : les dernières marques de dlib renommées dans l'anonymisation
+
+- **Quoi** : marques écrites dans les documents protégés (`/DlibPrivacy` → `/GulliverAnonymisation`, `/DlibPrivacyLayout` → `/GulliverAnonymisationLayout`, polices `/DlibF…` → `/GulF…`, `DlibA` → `GulA`, propriétés Office `dlib.privacy…` → `gulliver.anonymisation…` avec les longueurs des trois comparaisons ajustées, 12 → 22 et 18 → 28, relation `rIdDlibPrivacy` → `rIdGulliverAnonymisation`), champs `produced_by_dlib`/`rewritten_by_dlib` → `…_gulliver`, sels `dlib.privacy.passphrase.v1` et `dlib.privacy.fingerprint` → `gulliver.anonymisation.…`, macro `ANONYMISATION_DETERMINISTIC_RANDOM_FOR_TESTS`. Gardés : les textes du format des poids (enregistrés au format de dlib), les messages « identique à dlib » des empreintes, les mentions de licence et de provenance.
+- **Fichiers** : `gulliver/anonymisation/engine/{privacy/ooxml_anonymizer.h,privacy/pseudonymizer.h,privacy/pdf_anonymizer.h,documents/pdf_rewrite.h,documents/pdf_text.h,engine_api.cpp,crypto/secure_random.h}`, versions, notes de version, manuel, `logs/reprise.md`.
+- **Pourquoi** : demande de l'humain : renommer aussi ce qui porte « dlib » ; « change » pour les sels.
+- **Étapes** : construction sans avertissement ; tests du moteur et empreintes verts ; juge contre la référence 8.0.0 : 8 demandes sur 182 différentes, mêmes rapports, quelques octets de moins (les marques) ; nouvelle référence du juge (0 différence) ; commande unique des tests complets : 0 échec.
+
 ## 2026-12-03 — Gulliver 8.0.1 : le nom de Temper retiré des commentaires
 
 - **Quoi** : les trois commentaires qui nommaient Temper (`gulliver/CMakeLists.txt`, `bench/cyber_score.cpp`, `bench/probe_detectors.cpp`) renvoient à la feuille de route (partie 4) pour l'origine de leur code. Aucune variable ni donnée ne portait ce nom (le « temperature » des sondes est le réglage du modèle). Les documents qui décrivent le projet Temper (feuille de route, reprise, notes de version d'avant) le nomment toujours.

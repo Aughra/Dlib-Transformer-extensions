@@ -56,8 +56,8 @@ namespace psd
     {
         std::vector<pdf_page_text> pages;
         std::size_t undecodable_glyphs = 0;
-        bool produced_by_dlib = false;
-        bool rewritten_by_dlib = false;
+        bool produced_by_gulliver = false;
+        bool rewritten_by_gulliver = false;
         std::vector<std::string> notes;
         std::vector<std::string> features;
         std::vector<std::pair<std::string, std::string>> info;
@@ -2849,10 +2849,10 @@ namespace psd
             const object* root = doc.resolve_key(doc.trailer, "Root");
             if (!root || !root->is(object::dict_k))
                 throw pdf_error("PDF: missing document catalog");
-            if (const object* mark = root->get("DlibPrivacy"))
-                out.produced_by_dlib = mark->is(object::bool_k) && mark->b;
-            if (const object* mark = root->get("DlibPrivacyLayout"))
-                out.rewritten_by_dlib = mark->is(object::bool_k) && mark->b;
+            if (const object* mark = root->get("GulliverAnonymisation"))
+                out.produced_by_gulliver = mark->is(object::bool_k) && mark->b;
+            if (const object* mark = root->get("GulliverAnonymisationLayout"))
+                out.rewritten_by_gulliver = mark->is(object::bool_k) && mark->b;
             list_features(doc, *root, out);
             const object* pages = doc.resolve_key(*root, "Pages");
             if (!pages || !pages->is(object::dict_k)) throw pdf_error("PDF: missing page tree");
@@ -3030,7 +3030,7 @@ namespace psd
                 std::vector<pdf_text_segment> segs;
                 page_layout_source* source = sources ? &(*sources)[pages.size()] : nullptr;
                 const pdf_text_span* first_span = page.spans.empty() ? nullptr : &page.spans[0];
-                if (doc.produced_by_dlib)
+                if (doc.produced_by_gulliver)
                 {
                     // The runs written for one segment follow each other on the same baseline.
                     for (const pdf_text_span& s : page.spans)
@@ -3375,7 +3375,7 @@ namespace psd
                               std::to_string(content_id) + " 0 R >>");
             page_ids.push_back(static_cast<int>(objects.size()));
         }
-        objects[0] = "<< /Type /Catalog /Pages 2 0 R /DlibPrivacy true >>";
+        objects[0] = "<< /Type /Catalog /Pages 2 0 R /GulliverAnonymisation true >>";
         std::string kids;
         for (int id : page_ids) kids += std::to_string(id) + " 0 R ";
         objects[1] = "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(page_ids.size()) + " >>";

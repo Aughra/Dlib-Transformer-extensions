@@ -70,7 +70,7 @@ namespace psd
         static pseudonymization_key from_passphrase(
             const std::string& passphrase,
             unsigned long iterations = 600000,
-            const std::string& salt = "dlib.privacy.passphrase.v1"
+            const std::string& salt = "gulliver.anonymisation.passphrase.v1"
         )
         {
             pseudonymization_key k;
@@ -605,7 +605,7 @@ namespace psd
 
         std::string key_fingerprint() const
         {
-            const std::array<unsigned char,32> h = hmac_sha256_digest(check_key_, "dlib.privacy.fingerprint");
+            const std::array<unsigned char,32> h = hmac_sha256_digest(check_key_, "gulliver.anonymisation.fingerprint");
             return to_hex(h.data(), 6);
         }
 

@@ -471,7 +471,7 @@ namespace psd
                              pkg.kind() == ooxml_kind::spreadsheet ? "xlsx" :
                              pkg.kind() == ooxml_kind::presentation ? "pptx" : "ooxml";
             markers_ = read_markers(pkg);
-            dates_marked_ = markers_.count("dlib.privacy") != 0;
+            dates_marked_ = markers_.count("gulliver.anonymisation") != 0;
             // Dates held in typed fields cannot carry a tag: they are shifted unless kept.
             shift_dates_ = restoring_ ? dates_marked_ : (p_.get_options().dates != date_policy::keep);
             shift_ = restoring_ ? -p_.date_shift_days() : p_.date_shift_days();
@@ -559,10 +559,10 @@ namespace psd
                     }
                 }
                 std::map<std::string, std::string> markers;
-                if (shift_dates_ && report_.dates_shifted > 0) markers["dlib.privacy"] = "dates-shifted";
+                if (shift_dates_ && report_.dates_shifted > 0) markers["gulliver.anonymisation"] = "dates-shifted";
                 int k = 0;
                 for (const auto& r : sheet_names_)
-                    markers["dlib.privacy.sheet" + std::to_string(++k)] = r.second + "=" + sheet_tags_[r.first];
+                    markers["gulliver.anonymisation.sheet" + std::to_string(++k)] = r.second + "=" + sheet_tags_[r.first];
                 if (!markers.empty()) write_markers(pkg, markers);
             }
             else if (!markers_.empty())
@@ -1365,7 +1365,7 @@ namespace psd
                             bool marker = false;
                             for (const xml_attribute& a : t.attributes)
                                 if (a.name == "name" && a.value_end - a.value_begin >= 12 &&
-                                    st.xml.compare(a.value_begin, 12, "dlib.privacy") == 0)
+                                    st.xml.compare(a.value_begin, 22, "gulliver.anonymisation") == 0)
                                     marker = true;
                             if (marker && match[i] != std::string::npos) { nst.leave(); i = match[i]; continue; }
                         }
@@ -2127,7 +2127,7 @@ namespace psd
         {
             for (const auto& m : markers_)
             {
-                if (m.first.compare(0, 18, "dlib.privacy.sheet") != 0) continue;
+                if (m.first.compare(0, 28, "gulliver.anonymisation.sheet") != 0) continue;
                 const std::size_t eq = m.second.find('=');
                 if (eq == std::string::npos) continue;
                 pseudonymizer::restore_report rr;
@@ -2268,8 +2268,8 @@ namespace psd
         }
 
     // ------------------------------------------------------------------------------------
-    // Markers in the custom properties: "dlib.privacy" when dates were shifted,
-    // "dlib.privacy.sheetN" for each renamed sheet, "dlib.privacy.created" when the custom
+    // Markers in the custom properties: "gulliver.anonymisation" when dates were shifted,
+    // "gulliver.anonymisation.sheetN" for each renamed sheet, "gulliver.anonymisation.created" when the custom
     // properties part was created for them.
 
         static const char* custom_rel_type()
@@ -2310,7 +2310,7 @@ namespace psd
                     current.clear();
                     for (const xml_attribute& a : t.attributes)
                         if (a.name == "name") current = xml_unescape(xml.substr(a.value_begin, a.value_end - a.value_begin));
-                    if (current.compare(0, 12, "dlib.privacy") != 0) current.clear();
+                    if (current.compare(0, 22, "gulliver.anonymisation") != 0) current.clear();
                     else out[current];
                 }
                 else if (t.kind == xml_token::end_tag && l == "property") current.clear();
@@ -2336,7 +2336,7 @@ namespace psd
             if (part.empty() || !pkg.has_part(part))
             {
                 part = "docProps/custom.xml";
-                markers["dlib.privacy.created"] = "1";
+                markers["gulliver.anonymisation.created"] = "1";
                 std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
                                   "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/"
                                   "custom-properties\">";
@@ -2349,7 +2349,7 @@ namespace psd
                 const std::size_t close = rels.rfind("</Relationships>");
                 if (close != std::string::npos)
                 {
-                    rels.insert(close, "<Relationship Id=\"rIdDlibPrivacy\" Type=\"" + std::string(custom_rel_type()) +
+                    rels.insert(close, "<Relationship Id=\"rIdGulliverAnonymisation\" Type=\"" + std::string(custom_rel_type()) +
                                        "\" Target=\"docProps/custom.xml\"/>");
                     pkg.set_part("_rels/.rels", rels);
                 }
@@ -2392,11 +2392,11 @@ namespace psd
         {
             const std::string part = custom_part(pkg);
             if (part.empty() || !pkg.has_part(part)) return;
-            if (markers_.count("dlib.privacy.created"))
+            if (markers_.count("gulliver.anonymisation.created"))
             {
                 pkg.remove_part(part);
                 std::string rels = pkg.part("_rels/.rels");
-                const std::size_t r = rels.find("Id=\"rIdDlibPrivacy\"");
+                const std::size_t r = rels.find("Id=\"rIdGulliverAnonymisation\"");
                 if (r != std::string::npos)
                 {
                     const std::size_t b = rels.rfind('<', r);
@@ -2419,7 +2419,7 @@ namespace psd
                 if (t.kind != xml_token::start_tag || xml_local_name(t.name) != "property" || match[i] == std::string::npos)
                     continue;
                 for (const xml_attribute& a : t.attributes)
-                    if (a.name == "name" && xml.compare(a.value_begin, 12, "dlib.privacy") == 0)
+                    if (a.name == "name" && xml.compare(a.value_begin, 22, "gulliver.anonymisation") == 0)
                         edits.replace(t.begin, tokens[match[i]].end, "");
             }
             pkg.set_part(part, edits.apply(xml));

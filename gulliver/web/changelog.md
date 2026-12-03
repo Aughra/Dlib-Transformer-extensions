@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.0.2 — 3 décembre 2026
+
+### Sécurité
+
+- **Les dernières marques de dlib renommées dans l’anonymisation** : les marques qu’elle écrit dans les documents protégés (catalogue PDF `/GulliverAnonymisation` et `/GulliverAnonymisationLayout`, polices `/GulF…`, `/GulA…`, propriétés Office `gulliver.anonymisation…`, relation `rIdGulliverAnonymisation`) et deux textes de dérivation de clé (`gulliver.anonymisation.passphrase.v1`, `gulliver.anonymisation.fingerprint`). Les rapports ne changent pas ; les fichiers protégés perdent quelques octets. Un document protégé par la 8.0.0 ou la 8.0.1, jamais mises en service, n’est plus reconnu comme tel. Les textes qui décrivent le format des poids des modèles, enregistrés au format de dlib, restent.
+
+---
+
 ## 8.0.1 — 3 décembre 2026
 
 ### Corrections

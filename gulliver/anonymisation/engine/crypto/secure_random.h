@@ -29,7 +29,7 @@ namespace psd
         /*
             Le moteur du juge seulement (cible anonymisation-engine-juge, étape 2.1) : une suite figée (splitmix64 à
             partir d'une graine constante), la même que celle de dlib/crypto/secure_random.h sous
-            DLIB_DETERMINISTIC_RANDOM_FOR_TESTS, pour que deux moteurs donnent les mêmes octets.  Jamais dans un
+            ANONYMISATION_DETERMINISTIC_RANDOM_FOR_TESTS, pour que deux moteurs donnent les mêmes octets.  Jamais dans un
             vrai moteur (engine_api.cpp refuse de compiler sans ANONYMISATION_JUDGE_BUILD) : ces octets n'ont rien de
             hasardeux.
         */

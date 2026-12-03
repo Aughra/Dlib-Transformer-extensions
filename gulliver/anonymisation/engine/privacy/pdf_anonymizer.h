@@ -137,7 +137,7 @@ namespace psd
             pdf_text_document doc = read_pdf_text(bytes);
             /* A text-only reconstruction stays one; any other document keeps its pages when asked,
                and is restored keeping them. */
-            layout_mode_ = !doc.produced_by_dlib && (restoring || keep_layout_ || doc.rewritten_by_dlib);
+            layout_mode_ = !doc.produced_by_gulliver && (restoring || keep_layout_ || doc.rewritten_by_gulliver);
             replacements_.clear();
             std::vector<std::vector<pdf_text_segment>> layout = layout_pdf_text(doc);
 
@@ -183,7 +183,7 @@ namespace psd
             if (layout_mode_)
             {
                 // A document that holds no tag and was not protected here is given back as it is.
-                if (restoring_ && !doc.rewritten_by_dlib && replacements_.empty() && !info_changed)
+                if (restoring_ && !doc.rewritten_by_gulliver && replacements_.empty() && !info_changed)
                 {
                     report_.note("no tag found: the document is returned unchanged");
                     return bytes;

@@ -27,8 +27,8 @@ namespace anonymisation = gulliver::anonymisation;
 // Le hasard figé ne sert qu'au moteur du juge (tools/anonymisation_juge.cpp, phase 2 de la fusion) : celui du moteur
 // (crypto/secure_random.h) vient avec ANONYMISATION_JUDGE_BUILD, que seule la cible anonymisation-engine-juge définit ; celui
 // de dlib ne doit pas entrer non plus.  Un vrai moteur qui le prendrait donnerait des clés prévisibles.
-#if defined(DLIB_DETERMINISTIC_RANDOM_FOR_TESTS) && !defined(ANONYMISATION_JUDGE_BUILD)
-#error "the fixed random stream of dlib is for the engine of the judge only"
+#if defined(ANONYMISATION_DETERMINISTIC_RANDOM_FOR_TESTS) && !defined(ANONYMISATION_JUDGE_BUILD)
+#error "the fixed random stream is for the engine of the judge only"
 #endif
 
 struct psd_engine
