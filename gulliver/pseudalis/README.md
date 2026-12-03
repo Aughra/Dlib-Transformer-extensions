@@ -8,15 +8,15 @@ Pseudalis protège les données personnelles des documents sur un ordinateur Win
 Un service anonymise les fichiers et les dossiers qu'il reçoit par un lecteur, par des commandes de
 l'Explorateur, par une application web et par une interface locale, et garde leurs originaux chiffrés, pour
 que chacun revienne à la demande depuis n'importe quelle copie de son fichier anonymisé, par les mêmes
-commandes, la même application et la même interface. Il repose sur [`dlib/privacy`](../../../privacy.h) et sur
+commandes, la même application et la même interface. Il repose sur [`dlib/privacy`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/dlib/dlib/privacy.h) et sur
 les modèles de reconnaissance entraînés pour l'exemple
-[`slm_document_anonymizer_ex`](../../../../examples/slm_document_anonymizer_ex.cpp), que ses moteurs embarquent.
+[`slm_document_anonymizer_ex`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/examples/slm_document_anonymizer_ex.cpp), que ses moteurs embarquent.
 
 Pseudalis Community, l'édition publiée ici, est écrite par Aldric Pierrain, Copyright (C) 2026
 Cydral Technology, et distribuée sous la Boost Software License 1.0
 ([`resources/license.txt`](resources/license.txt)). Elle n'installe aucun pilote : son lecteur est un dossier
 de son dossier de données, que le service surveille et que Windows montre sous sa lettre. L'installateur de
-chaque version se trouve dans [`dist/pseudalis`](../../../../../dist/pseudalis), où chacun le télécharge.
+chaque version se trouve dans [`dist/pseudalis`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/pseudalis), où chacun le télécharge.
 
 ## Ce qu'il fait
 
@@ -493,7 +493,7 @@ powershell -ExecutionPolicy Bypass -File dlib\dlib\external\pseudalis\tools\buil
 Le script construit chaque programme dans `build-pseudalis\bin` ; l'installateur,
 `build-pseudalis\bin\pseudalis-setup.exe`, les embarque tous, avec la bibliothèque d'exécution liée
 statiquement. Les moteurs compilent les modèles de l'en-tête
-[`examples/slm_document_anonymizer_ex.h`](../../../../examples/slm_document_anonymizer_ex.h)
+[`examples/slm_document_anonymizer_ex.h`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/examples/slm_document_anonymizer_ex.h)
 (`PSEUDALIS_MODELS_HEADER`). `-Tests` construit et lance aussi les tests.
 
 Le build vérifie, avant d'empaqueter l'installateur et une fois l'édition de liens faite, que chaque
@@ -528,7 +528,7 @@ configuration indique que la vérification est omise.
 
 ## Publier une version
 
-Une version est publiée sur GitHub seulement, dans [`dist/pseudalis`](../../../../../dist/pseudalis) : son
+Une version est publiée sur GitHub seulement, dans [`dist/pseudalis`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/pseudalis) : son
 installateur, `pseudalis-setup-<version>.exe`, que chacun y télécharge, et le flux de mises à jour qui le
 nomme, avec sa signature (ECDSA P-256), que les copies installées y lisent. Les programmes vérifient la
 signature avec la clé publique de `resources/feed-public-key.pem`, intégrée en eux. L'éditeur crée la paire

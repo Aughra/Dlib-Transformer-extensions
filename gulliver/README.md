@@ -257,7 +257,7 @@ dans un budget :
 - avec CUDA, une copie contient les blocs au format GGUF de sa matrice tels que le fichier les contient, pour
   F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, IQ4_NL, Q4_K, Q5_K et Q6_K, et des flottants en simple
   précision pour les autres formats. Les noyaux de dlib
-  ([`dlib/cuda/cuda_gguf.cu`](../../cuda/cuda_gguf.cu)) lisent les blocs sur place pour un produit de
+  ([`dlib/cuda/cuda_gguf.cu`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/dlib/dlib/cuda/cuda_gguf.cu)) lisent les blocs sur place pour un produit de
   moins de 64 tokens, un warp par ligne décodant chaque groupe de 32 poids une seule fois pour jusqu'à huit
   tokens, et les déplient à partir de 64 tokens par tuiles de 64 Mo que cuBLAS multiplie. Avant qu'une nouvelle
   copie serve, ses 64 premières lignes multiplient des activations de sonde et sont dépliées sur la carte, comparées
@@ -1376,7 +1376,7 @@ page.
 
 ## Modèles
 
-Le catalogue ([`dist/albireo/catalog.json`](../../../../dist/albireo/catalog.json)) liste des modèles des
+Le catalogue ([`dist/albireo/catalog.json`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/albireo/catalog.json)) liste des modèles des
 architectures que prend en charge le moteur (llama, mistral, mistral3, granite, granitemoe, phi3, qwen2,
 qwen3, qwen3moe, qwen3vl, qwen3vlmoe, mixtral), avec leurs fonctions, l'entreprise ou le
 consortium qui les a faits, ce qu'ils lisent, leurs descriptions dans les cinq langues, leur
@@ -1495,7 +1495,7 @@ et la quantification que livre Albireo :
 | Qwen3-Embedding-0.6B-albireo | Qwen3-Embedding-0.6B-Q8_0.gguf, 0,64 Go                  | Q8_0, 0,64 Go   | recherche dans les documents |
 
 Le build les récupère et les convertit de la même façon que l'exemple d'import de dlib lit un fichier GGUF
-([`examples/slm_gguf_import_ex.cpp`](../../../../examples/slm_gguf_import_ex.cpp)), avec le code
+([`examples/slm_gguf_import_ex.cpp`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/examples/slm_gguf_import_ex.cpp)), avec le code
 du moteur :
 
 1. [`cmake/builtin_models.cmake`](cmake/builtin_models.cmake) télécharge chaque fichier une seule fois dans le
@@ -1595,7 +1595,7 @@ pendant que le service indique au gestionnaire des services de Windows que son a
 > mot de passe sont retirés ; le catalogue est lu, avec sa signature vérifiée depuis la 7.14.0, à son adresse dans le dépôt de
 > l'original. La section est conservée comme description de l'original.
 
-Le flux et le catalogue vivent dans [`dist/albireo`](../../../../dist/albireo) du dépôt, chacun
+Le flux et le catalogue vivent dans [`dist/albireo`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/albireo) du dépôt, chacun
 avec une signature détachée (ECDSA P-256 sur ses octets exacts) que les programmes vérifient avec la clé
 publique intégrée à [`host/crypto.cpp`](host/crypto.cpp). La clé privée reste chez l'éditeur ;
 `albireo-sign keygen` refuse un chemin qui existe, pour que la clé du flux ne soit jamais remplacée, et
@@ -1641,7 +1641,7 @@ et le jeton de GitHub vient de `GITHUB_TOKEN`, `GH_TOKEN` ou `gh auth token` :
 python3 dlib/dlib/external/albireo/tools/publish_model.py model.gguf my-model parts --release albireo-models --gzip
 ```
 
-[`dist/albireo/README.md`](../../../../dist/albireo/README.md) donne chaque étape, catalogue
+[`dist/albireo/README.md`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/albireo/README.md) donne chaque étape, catalogue
 compris. Un flux qui annonce une version supérieure fait télécharger l'installateur aux services, qui vérifient sa
 taille et son SHA-256, et l'exécutent en mode mise à jour à leur démarrage suivant.
 

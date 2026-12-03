@@ -1682,6 +1682,8 @@ Le service, avec son modèle par défaut Qwen3-VL 4B Thinking, répond à une qu
 
 ## 5. Ce que le fork change dans dlib
 
+**Registre clos le 3 décembre 2026.** Le fork a retiré dlib de son dépôt ce jour-là (avec `examples/` et `models/`) : Gulliver et Pseudalis n'en lisaient plus rien. L'état final de dlib dans le fork, avec tous les changements ci-dessous, se lit à l'étiquette [`archive/dlib-2026-12-03`](https://github.com/Aughra/Dlib-Transformer-extensions/tree/archive/dlib-2026-12-03) ; les commits cités restent valables.
+
 Le fork modifie aussi dlib depuis le 2026-11-14, quand le portage le demande. Chaque changement y est noté ici, pour que vous puissiez reprendre ceux qui vous servent. Base : `184ea00`. La liste complète s'obtient par `git diff --stat 184ea00 -- dlib/dlib ':!gulliver' ':!dlib/dlib/external/pseudalis' dlib/examples`.
 
 | Fichier | Quoi | Pourquoi | Commit du fork | Vérifié | Mac ou Windows |

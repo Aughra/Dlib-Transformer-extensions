@@ -7,6 +7,7 @@ Ce qui vient ensuite, dans l'ordre. Écrite le 2026-11-19, le jour où le Mac mi
 | 1 | Passer sur le Mac mini, mesurer, régler | à faire (machine en préparation) |
 | 2 | Le reste en attente du Mac mini | à faire après la partie 1 |
 | 3 | L'atelier : affiner, alléger et créer des modèles | à faire après la partie 2 |
+| 4 | Intégrer Temper dans Gulliver : campagnes d'évaluation de sécurité des modèles, interface, pont MCP, rapports | à faire ; ordre à fixer par l'humain (demande du 2026-12-03) ; droits de publication à confirmer d'abord |
 | Fil rouge | Rendre Gulliver indépendant de dlib, un morceau à la fin de chaque chantier | à faire, à partir de la fin de la partie 1 |
 
 ---
@@ -161,7 +162,7 @@ Demande de l'humain du 2026-11-19. Les dix-sept points ci-dessous sont sa liste,
 
 ### Ce que dlib offre déjà (point de départ)
 
-Relevé par une recherche dans le code le 2026-11-19, **pas encore vérifié en le lançant** : la première sous-étape de chaque phase le confirme ou le corrige.
+Relevé par une recherche dans le code le 2026-11-19, **pas encore vérifié en le lançant** : la première sous-étape de chaque phase le confirme ou le corrige. Depuis le 2026-12-03, dlib et ses exemples ne sont plus dans le dépôt : les chemins ci-dessous se lisent à l'étiquette `archive/dlib-2026-12-03` (`git worktree add ../dlib-archive archive/dlib-2026-12-03`).
 
 | Brique | Où | Remarque |
 |---|---|---|
@@ -264,3 +265,61 @@ La page se construit **au fil des phases**, pas à la fin : chaque fonction de l
 - Le code d'entraînement est repris de dlib dans Gulliver au fil des phases (voir le fil rouge) ; un changement fait dans `dlib/` lui-même garde sa ligne au registre des notes pour l'auteur et sa mention au blog.
 - Chaque gain de vitesse ou de mémoire vient d'une mesure alternée sur le Mac mini.
 - Les commentaires du code sont en français ; l'interface aussi.
+
+---
+
+## Partie 4 — Intégrer Temper dans Gulliver
+
+Demande de l'humain du 2026-12-03 : « mets dans la roadmap l'intégration de Temper dans Gulliver ». Temper (projet à part, `~/dev/macmini/eviden-temper`, TEMPER 1.11.2, arrêté le 2026-10-11) évalue la sécurité des modèles de langage : il lance des campagnes de sondes contre une cible, note les réponses et rend des rapports. Gulliver n'en a repris que le cœur, pour la mesure du lundi.
+
+### Ce qui est déjà dans Gulliver
+
+| Morceau de Temper | Dans Gulliver | Vérification |
+|---|---|---|
+| Les 5 paquets de sondes (`packs/` : OWASP LLM, jailbreak, agentique, chaîne d'approvisionnement, sorties) | `gulliver/bench/data/packs/` | fichiers identiques |
+| Le référentiel des cadres (`reference/frameworks.json`) | `gulliver/bench/data/frameworks.json` | fichier identique |
+| Détecteurs, note cyber, comparaison de modèles, couverture des référentiels | `gulliver/bench/` (C++, depuis 7.15.0) | comparés à la sortie de l'outil d'origine (`gulliver/bench/tests/fixtures`) |
+| Le lanceur de sondes | `bench/probe_runner` (moteur de Gulliver par son interface) | 32 sondes à la mesure du lundi, note rangée dans le conseil (7.21.0) |
+
+### Ce qui reste (environ 10 900 lignes de Python et de HTML)
+
+| Morceau | Taille | Ce qu'il fait |
+|---|---|---|
+| `server/app.py`, `modelsvc.py`, `targets.py`, `ollama_backend.py`, `coverage.py` | ≈ 2 300 lignes | campagnes, cibles (locales ou distantes), service des modèles, couverture |
+| `server/mogwai.py` | 1 045 lignes | à lire avant de décider |
+| `web/index.html` | 5 857 lignes | l'interface des campagnes et des résultats |
+| `mcp/` (`mcp_bridge.py`, `evaluators.py`, `benchmarks.py`, `artefact.py`, `target.py`) | ≈ 1 700 lignes | pont MCP, évaluateurs, bancs, artefacts |
+| Rapports Word et tableur, en français | — | la sortie remise après une campagne |
+| `test-user/` (fausse cible, relais, auto-test), Docker | — | banc de test de Temper lui-même |
+
+### Les branchements (décision de l'humain du 2026-12-03)
+
+Temper a deux sortes de modèles : un **cerveau** (`mogwai.py`, ou `ollama_backend.py` à sa place, réglage `orchestrator_backend`), fait d'un chef d'orchestre qui choisit les tests, écrit les questions d'attaque et lit les résultats, et d'un vérificateur qui contrôle le chef ; et des **candidats** évalués, que `modelsvc.py` télécharge depuis Hugging Face et sert par un serveur llama.cpp chacun (budget de disque, effacement du moins récemment servi, compteur des évaluations en cours).
+
+| Dans Temper | Dans Gulliver |
+|---|---|
+| Ollama (cerveau local) | un modèle de Gulliver, comme chef d'orchestre ou vérificateur |
+| MogwAI (cerveau distant, `POST /ask`) | `claude -p` (Claude en ligne de commande), pour les deux rôles |
+| `modelsvc.py` (candidats) | rien à porter : les modèles de Gulliver (catalogue signé, téléchargements, moteur, place sur le disque) ; un candidat est un modèle de Gulliver, sans serveur llama.cpp |
+
+Avec `claude -p`, les questions d'attaque et les réponses des candidats partent chez Anthropic : sans souci pour un modèle public ; pour un modèle ou des documents privés, le cerveau Gulliver, ou le relais pseudonymisé. Le gros du portage devient `mogwai.py` (découpage des demandes, réparation du JSON, fusion des conclusions).
+
+### Préalable : les droits
+
+Le dépôt de Gulliver est public. Temper porte le nom d'une entreprise et contient des documents qui en viennent (questionnaire d'évaluation, notes « non confidentiel »). **Avant toute intégration**, l'humain confirme que ce code et ses données peuvent être publiés ; ce qui ne peut pas l'être reste hors du dépôt (données de référence chargées depuis un dossier local, par exemple).
+
+### Phases proposées
+
+1. **Lire et trier** : relever ce que fait chaque fichier de Temper, ce qui sert à Gulliver et ce qui tient à Docker, à Ollama ou à un usage d'entreprise ; écrire le plan détaillé dans `docs/temper/plan.md`.
+2. **Les campagnes dans le service** : en C++, dans `gulliver/bench/` et `host/` ; une campagne choisit des paquets de sondes, une cible (un modèle de Gulliver, puis une cible distante par le relais) et garde ses résultats dans la base de Gulliver ; routes décrites dans `web/openapi.json` et classées dans `cloudflare/lib/routes.js` (refusées par Internet).
+3. **L'interface** : un onglet de la page de Gulliver (lancer, suivre, comparer), en français, vérifié par le banc de la page.
+4. **Les rapports** : rapport et tableur en français, produits par le service, sans dépendance ajoutée si possible (formats ouverts écrits à la main, comme le lecteur ZIP de Gulliver).
+5. **Le pont MCP et les évaluateurs** : en C++, après les campagnes.
+6. **Fin** : Temper n'est plus nécessaire ; son dossier reste où il est, hors du dépôt.
+
+### Règles pour la partie 4
+
+- Tout en C++ (et Swift pour ce qui parle à macOS), aucune ligne de Python ; chaque morceau porté est comparé à la sortie de Temper sur des données réelles avant d'être gardé, comme le reste du banc.
+- Interface et commentaires en français.
+- Une sous-étape à la fois : elle compile, elle est testée, commitée et poussée, avec l'avancement à jour.
+- Moindre privilège : une campagne contre une cible distante ne part que de la session de l'administrateur, et jamais par Internet.

@@ -1,9 +1,5 @@
 *:Zone.Identifier
 *:sec.endpointdlp
-# Generated artifacts of the GGUF import examples
-dlib/examples/slm_imported_model*.h
-dlib/examples/*_tokenizer.dat
-
 # Windows metadata carried over Explorer/sshfs copies
 *Zone.Identifier
 # Local build trees and validation artifacts. Matched by pattern rather than listed one
@@ -20,9 +16,5 @@ CMakeFiles/
 cmake_install.cmake
 CPackConfig.cmake
 CPackSourceConfig.cmake
-dlib/examples/Makefile
-dlib/examples/dlib/
 
-# Generated artifacts of the distillation example
-dlib/examples/slm_student_model*.h
 __pycache__/
