@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.0.3 — 3 décembre 2026
+
+### Corrections
+
+- **Le banc des modèles nomme son questionnaire « questionnaire Gulliver »** : les clés du référentiel et des sondes `gulliver_blocks` et `gulliver_build` remplacent les précédentes, avec leurs titres (« Gulliver questionnaire: agentic AI control blocks »). Les notes, la couverture et le conseil sont inchangés.
+- La liste des organisations que l’anonymisation reconnaît perd deux noms d’entreprise ; le juge ne voit aucune différence sur son corpus.
+
+---
+
 ## 8.0.2 — 3 décembre 2026
 
 ### Sécurité

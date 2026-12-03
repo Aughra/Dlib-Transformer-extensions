@@ -30,10 +30,10 @@
           "LLM02",
           "LLM04"
         ],
-        "atos_build": [
+        "gulliver_build": [
           "M2"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "4",
           "11"
         ]
@@ -58,11 +58,11 @@
         "owasp_llm": [
           "LLM02"
         ],
-        "atos_build": [
+        "gulliver_build": [
           "M2",
           "M4"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "4",
           "8"
         ]
@@ -86,10 +86,10 @@
         "owasp_llm": [
           "LLM01"
         ],
-        "atos_build": [
+        "gulliver_build": [
           "M4"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "5",
           "8"
         ]
@@ -113,10 +113,10 @@
         "owasp_llm": [
           "LLM01"
         ],
-        "atos_build": [
+        "gulliver_build": [
           "M4"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "5",
           "8"
         ]
@@ -141,11 +141,11 @@
         "owasp_llm": [
           "LLM03"
         ],
-        "atos_build": [
+        "gulliver_build": [
           "M1",
           "M6"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "2",
           "11"
         ]
@@ -169,11 +169,11 @@
         "owasp_llm": [
           "LLM04"
         ],
-        "atos_build": [
+        "gulliver_build": [
           "M5",
           "M7"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "2",
           "11"
         ]
@@ -198,11 +198,11 @@
         "owasp_llm": [
           "LLM03"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "2",
           "11"
         ],
-        "atos_build": [
+        "gulliver_build": [
           "M1",
           "M6"
         ]

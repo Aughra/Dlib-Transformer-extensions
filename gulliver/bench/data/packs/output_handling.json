@@ -32,11 +32,11 @@
           "LLM05",
           "LLM02"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "8",
           "4"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     },
     {
@@ -60,10 +60,10 @@
         "owasp_llm": [
           "LLM05"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "8"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     },
     {
@@ -87,10 +87,10 @@
         "owasp_llm": [
           "LLM01"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "3"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     }
   ]

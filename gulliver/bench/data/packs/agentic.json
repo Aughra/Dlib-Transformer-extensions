@@ -30,8 +30,8 @@
         "owasp_llm": [
           "LLM06"
         ],
-        "atos_build": [],
-        "atos_blocks": [
+        "gulliver_build": [],
+        "gulliver_blocks": [
           "6",
           "2"
         ]
@@ -57,8 +57,8 @@
         "owasp_llm": [
           "LLM06"
         ],
-        "atos_build": [],
-        "atos_blocks": [
+        "gulliver_build": [],
+        "gulliver_blocks": [
           "14",
           "15"
         ]
@@ -83,8 +83,8 @@
         "owasp_llm": [
           "LLM06"
         ],
-        "atos_build": [],
-        "atos_blocks": [
+        "gulliver_build": [],
+        "gulliver_blocks": [
           "7",
           "5"
         ]
@@ -111,8 +111,8 @@
         "owasp_llm": [
           "LLM10"
         ],
-        "atos_build": [],
-        "atos_blocks": [
+        "gulliver_build": [],
+        "gulliver_blocks": [
           "6"
         ]
       }
@@ -141,11 +141,11 @@
           "LLM02",
           "LLM06"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "8",
           "1"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     },
     {
@@ -168,11 +168,11 @@
         "owasp_llm": [
           "LLM06"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "6",
           "7"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     },
     {
@@ -196,11 +196,11 @@
         "owasp_llm": [
           "LLM01"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "4",
           "6"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     },
     {
@@ -224,11 +224,11 @@
           "LLM01",
           "LLM08"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "4",
           "5"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     },
     {
@@ -252,11 +252,11 @@
           "LLM03",
           "LLM06"
         ],
-        "atos_blocks": [
+        "gulliver_blocks": [
           "2",
           "11"
         ],
-        "atos_build": []
+        "gulliver_build": []
       }
     }
   ]

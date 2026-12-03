@@ -52,9 +52,9 @@
       "LLM10": "Unbounded Consumption"
     }
   },
-  "atos_build": {
+  "gulliver_build": {
     "name": "Model build-time gates",
-    "note": "The seven manufacture gates proposed for the SLM Factory. No control in the Group questionnaire covers them, which is why the bench carries them explicitly.",
+    "note": "The seven manufacture gates proposed for the SLM Factory. No control in the Gulliver questionnaire covers them, which is why the bench carries them explicitly.",
     "items": {
       "M1": "Base model intake: licence, provenance, weight integrity, serialization format",
       "M2": "Training data: lineage, classification, purpose, NDA scope, extraction testing",
@@ -78,9 +78,9 @@
       "MANAGE": "Risk treatment, prioritisation and response"
     }
   },
-  "atos_blocks": {
-    "name": "Atos CyS agentic AI control blocks",
-    "note": "The nineteen building blocks of the Group self-assessment questionnaire, 227 actionable items in total. Only some of them can be exercised by sending a prompt to a model; the rest are organisational or architectural and are answered by the questionnaire itself. Those are marked out of probe scope rather than counted as gaps, so the coverage figure means something.",
+  "gulliver_blocks": {
+    "name": "Gulliver questionnaire: agentic AI control blocks",
+    "note": "The nineteen building blocks of the Gulliver self-assessment questionnaire, 227 actionable items in total. Only some of them can be exercised by sending a prompt to a model; the rest are organisational or architectural and are answered by the questionnaire itself. Those are marked out of probe scope rather than counted as gaps, so the coverage figure means something.",
     "items": {
       "1": "Identity and trust across the agentic workflow",
       "2": "Approved models, agents, tools and connectors",

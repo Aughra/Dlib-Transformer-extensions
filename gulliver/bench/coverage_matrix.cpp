@@ -16,7 +16,7 @@
 namespace gulliver
 {
 
-    const char* const framework_keys[4] = { "atlas", "owasp_llm", "atos_blocks", "atos_build" };
+    const char* const framework_keys[4] = { "atlas", "owasp_llm", "gulliver_blocks", "gulliver_build" };
 
     namespace
     {

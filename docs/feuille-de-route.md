@@ -270,7 +270,7 @@ La page se construit **au fil des phases**, pas à la fin : chaque fonction de l
 
 ## Partie 4 — Intégrer Temper dans Gulliver
 
-Demande de l'humain du 2026-12-03 : « mets dans la roadmap l'intégration de Temper dans Gulliver ». Temper (projet à part, `~/dev/macmini/eviden-temper`, TEMPER 1.11.2, arrêté le 2026-10-11) évalue la sécurité des modèles de langage : il lance des campagnes de sondes contre une cible, note les réponses et rend des rapports. Gulliver n'en a repris que le cœur, pour la mesure du lundi.
+Demande de l'humain du 2026-12-03 : « mets dans la roadmap l'intégration de Temper dans Gulliver ». Temper (projet à part, dans son propre dossier du Mac, hors du dépôt, arrêté le 2026-10-11) évalue la sécurité des modèles de langage : il lance des campagnes de sondes contre une cible, note les réponses et rend des rapports. Gulliver n'en a repris que le cœur, pour la mesure du lundi.
 
 ### Ce qui est déjà dans Gulliver
 
@@ -306,7 +306,7 @@ Avec `claude -p`, les questions d'attaque et les réponses des candidats partent
 
 ### Préalable : les droits
 
-Le dépôt de Gulliver est public. Temper porte le nom d'une entreprise et contient des documents qui en viennent (questionnaire d'évaluation, notes « non confidentiel »). **Avant toute intégration**, l'humain confirme que ce code et ses données peuvent être publiés ; ce qui ne peut pas l'être reste hors du dépôt (données de référence chargées depuis un dossier local, par exemple).
+Le dépôt de Gulliver est public. Temper contient des documents de référence (dont le questionnaire d’auto-évaluation, appelé « questionnaire Gulliver » dans le banc). **Avant toute intégration**, l'humain confirme que ce code et ses données peuvent être publiés ; ce qui ne peut pas l'être reste hors du dépôt (données de référence chargées depuis un dossier local, par exemple).
 
 ### Phases proposées
 

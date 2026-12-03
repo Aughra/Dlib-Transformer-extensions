@@ -13,7 +13,7 @@ namespace gulliver
 
     // Les quatre référentiels du périmètre.  nist_ai_rmf, présent dans le catalogue,
     // est hors périmètre des sondes et n'est pas compté, comme dans l'outil d'origine.
-    extern const char* const framework_keys[4];   // atlas, owasp_llm, atos_blocks, atos_build
+    extern const char* const framework_keys[4];   // atlas, owasp_llm, gulliver_blocks, gulliver_build
 
     // Plie les déclarations de couverture des sondes (et des outils, s'il y en a) contre
     // le catalogue des référentiels, et rend la matrice : par référentiel, ce qui est

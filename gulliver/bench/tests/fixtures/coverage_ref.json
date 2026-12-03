@@ -16,7 +16,7 @@
       "out_of_scope": 0,
       "ratio": 1.0
     },
-    "atos_blocks": {
+    "gulliver_blocks": {
       "total": 19,
       "in_scope": 11,
       "covered": 11,
@@ -24,7 +24,7 @@
       "out_of_scope": 8,
       "ratio": 1.0
     },
-    "atos_build": {
+    "gulliver_build": {
       "total": 7,
       "in_scope": 7,
       "covered": 6,
@@ -89,7 +89,7 @@
       "out_of_scope": [],
       "unknown": []
     },
-    "atos_blocks": {
+    "gulliver_blocks": {
       "covered": [
         "1",
         "2",
@@ -116,7 +116,7 @@
       ],
       "unknown": []
     },
-    "atos_build": {
+    "gulliver_build": {
       "covered": [
         "M1",
         "M2",
