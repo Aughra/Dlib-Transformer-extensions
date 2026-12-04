@@ -450,6 +450,23 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    gulliver_engine_uses_swift(apprenti_runtime)
    target_compile_options(apprenti_runtime PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(apprenti_runtime ${CMAKE_BINARY_DIR}/tests)
+   # L'atelier, étape 1 : le grand modèle écrit les leçons de son apprenti (2026-12-04).  Dans bin/, sous la
+   # protection du surveillant (calcul de plusieurs heures).
+   add_executable(atelier_maitre atelier/maitre.cpp engine/chat_format.cpp engine/cpu_runtime.cpp
+      engine/cpu_runtime_metal.cpp engine/metal_device.cpp engine/model_config.cpp engine/model_file.cpp
+      $<TARGET_OBJECTS:gulliver-kernels> common/system_info.cpp)
+   target_link_libraries(atelier_maitre PRIVATE gulliver_common Threads::Threads)
+   gulliver_engine_uses_swift(atelier_maitre)
+   target_compile_options(atelier_maitre PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_output_dir(atelier_maitre ${CMAKE_BINARY_DIR}/bin)
+   # L'atelier, étape 2 : l'élève affiné sur les leçons du maître (2026-12-04), dans bin/ comme le maître.
+   add_executable(atelier_eleve atelier/eleve.cpp engine/cpu_runtime.cpp engine/cpu_runtime_metal.cpp
+      engine/metal_device.cpp engine/model_config.cpp engine/model_file.cpp $<TARGET_OBJECTS:gulliver-kernels>
+      common/system_info.cpp)
+   target_link_libraries(atelier_eleve PRIVATE gulliver_common Threads::Threads "-framework Accelerate")
+   gulliver_engine_uses_swift(atelier_eleve)
+   target_compile_options(atelier_eleve PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_output_dir(atelier_eleve ${CMAKE_BINARY_DIR}/bin)
    # Les noyaux Metal comparés au processeur, sur des données aléatoires (portage macOS).
    add_executable(test_metal tests/test_metal.cpp engine/metal_device.cpp $<TARGET_OBJECTS:gulliver-kernels>
       common/system_info.cpp)

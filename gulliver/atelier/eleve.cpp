@@ -1,0 +1,885 @@
+// Copyright (C) 2026  papy cyber
+// License: Boost Software License   See LICENSE.txt for the full license.
+/*
+    L'élève de l'atelier (fork pour macOS, 2026-12-04, étape 2 de « instruire l'apprenti ») : affine un petit modèle
+    dense de la famille llama / granite sur les leçons écrites par son maître (atelier_maitre), pour qu'il devine plus
+    souvent le token que le maître choisirait.
+
+        atelier_eleve verifier                                    # passe arrière contre différences finies
+        atelier_eleve comparer apprenti.gguf lecons.bin           # passe avant contre le moteur de Gulliver
+        atelier_eleve mesurer  apprenti.gguf lecons.bin           # perte et accord sur les leçons de validation
+        atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16]
+
+    Le modèle est calculé en nombres pleins (float), ses poids développés depuis le GGUF ; les produits de matrices
+    passent par Accelerate (BLAS).  La perte est l'entropie croisée sur les tokens de la réponse du maître seulement :
+    l'apprenti n'écrit jamais le prompt.  L'accord est la part des positions où le token le plus probable de l'élève
+    est celui du maître, ce qu'une étape du moteur garde.  Une leçon sur vingt sert à la validation, jamais à
+    l'entraînement.  L'optimiseur est AdamW (pas qui monte sur 30 pas puis descend en cosinus jusqu'au dixième,
+    norme des gradients bornée à 1).  sortie.gguf est une copie du fichier de l'apprenti où chaque tenseur est réécrit
+    à sa place, dans son format (Q8_0, F16 ou F32) : mêmes métadonnées, même vocabulaire.
+
+    Modèles acceptés : architectures llama, mistral et granite (multiplicateurs de granite compris), denses, sans
+    biais, sans normes de q et k, rotation des positions sans YaRN.  C'est le cas de Granite 4.0 350M et 1B.
+*/
+
+#define ACCELERATE_NEW_LAPACK
+#include <Accelerate/Accelerate.h>
+#include <dispatch/dispatch.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <memory>
+#include <numeric>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "../engine/cpu_runtime.h"
+#include "../engine/model_config.h"
+#include "../engine/model_file.h"
+#include "../engine/qkernels.h"
+#include "../engine/thread_pool.h"
+
+using namespace gulliver;
+
+namespace
+{
+    using clock_type = std::chrono::steady_clock;
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Petits outils de calcul, en float ou en double.
+
+    // C[M×N] = alpha · op(A) · op(B) + beta · C, matrices rangées par lignes.
+    void mm(bool ta, bool tb, long M, long N, long K, float alpha, const float* A, long lda, const float* B, long ldb,
+            float beta, float* C, long ldc)
+    {
+        cblas_sgemm(CblasRowMajor, ta ? CblasTrans : CblasNoTrans, tb ? CblasTrans : CblasNoTrans,
+                    static_cast<int>(M), static_cast<int>(N), static_cast<int>(K), alpha, A, static_cast<int>(lda),
+                    B, static_cast<int>(ldb), beta, C, static_cast<int>(ldc));
+    }
+    void mm(bool ta, bool tb, long M, long N, long K, double alpha, const double* A, long lda, const double* B,
+            long ldb, double beta, double* C, long ldc)
+    {
+        cblas_dgemm(CblasRowMajor, ta ? CblasTrans : CblasNoTrans, tb ? CblasTrans : CblasNoTrans,
+                    static_cast<int>(M), static_cast<int>(N), static_cast<int>(K), alpha, A, static_cast<int>(lda),
+                    B, static_cast<int>(ldb), beta, C, static_cast<int>(ldc));
+    }
+
+    // fn(i) pour i < n, réparti sur les cœurs par paquets.
+    template <typename F>
+    void par(long n, F fn)
+    {
+        if (n < 64)
+        {
+            for (long i = 0; i < n; ++i) fn(i);
+            return;
+        }
+        const long chunk = std::max<long>(1, n / 64);
+        const long parts = (n + chunk - 1) / chunk;
+        dispatch_apply(static_cast<size_t>(parts), DISPATCH_APPLY_AUTO, ^(size_t p) {
+            const long a = static_cast<long>(p) * chunk, b = std::min(n, a + chunk);
+            for (long i = a; i < b; ++i) fn(i);
+        });
+    }
+
+    // fn(i) pour i < n, un i par tâche (les têtes de l'attention).
+    template <typename F>
+    void pour(long n, F fn)
+    {
+        dispatch_apply(static_cast<size_t>(n), DISPATCH_APPLY_AUTO, ^(size_t i) { fn(static_cast<long>(i)); });
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // La forme du modèle et ses poids.
+
+    struct forme
+    {
+        long V = 0, D = 0, L = 0, H = 0, KVH = 0, hd = 0, F = 0, rope_dims = 0;
+        double eps = 1e-5, es = 1.0, rs = 1.0, as = 0.0, ls = 1.0;
+        double rope_base = 10000.0, rope_freq_scale = 1.0, rope_attn_factor = 1.0;
+        long Dq() const { return H * hd; }
+        long Dkv() const { return KVH * hd; }
+    };
+
+    // Les poids d'une couche, et ceux du modèle, rangés à la suite dans un seul tableau (pour l'optimiseur).
+    template <typename R>
+    struct poids
+    {
+        forme f;
+        std::vector<R> all;
+        // Décalages dans all.
+        size_t E = 0, on = 0;
+        struct couche { size_t an, wq, wk, wv, wo, fn, wg, wu, wd; };
+        std::vector<couche> c;
+
+        void disposer(const forme& fo)
+        {
+            f = fo;
+            size_t at = 0;
+            auto take = [&](size_t n) { const size_t a = at; at += n; return a; };
+            const size_t D = static_cast<size_t>(f.D), Dq = static_cast<size_t>(f.Dq()),
+                         Dkv = static_cast<size_t>(f.Dkv()), F = static_cast<size_t>(f.F);
+            E = take(static_cast<size_t>(f.V) * D);
+            c.resize(static_cast<size_t>(f.L));
+            for (auto& l : c)
+            {
+                l.an = take(D); l.wq = take(Dq * D); l.wk = take(Dkv * D); l.wv = take(Dkv * D);
+                l.wo = take(D * Dq); l.fn = take(D); l.wg = take(F * D); l.wu = take(F * D); l.wd = take(D * F);
+            }
+            on = take(D);
+            all.assign(at, R(0));
+        }
+        R* p(size_t off) { return all.data() + off; }
+        const R* p(size_t off) const { return all.data() + off; }
+    };
+
+    // Une leçon : les tokens du prompt et de la réponse, la réponse commençant à prompt.
+    struct lecon
+    {
+        std::vector<int> tokens;
+        long prompt = 0;
+    };
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Le calcul : passe avant (qui garde ce dont la passe arrière a besoin), perte, passe arrière.
+
+    template <typename R>
+    struct calcul
+    {
+        const poids<R>& w;
+        explicit calcul(const poids<R>& w_) : w(w_) {}
+
+        // Ce que la passe avant garde, par couche.
+        struct garde
+        {
+            std::vector<R> x, r1, xn, q, k, v, P, O, xm, r2, xn2, g, u;
+        };
+        std::vector<garde> g_;
+        std::vector<R> x_, xf_, rf_, cos_, sin_, z_;
+        std::vector<long> rows_;   // positions dont on calcule les logits
+        long T_ = 0;
+
+        void tables(long T)
+        {
+            const forme& f = w.f;
+            const long half = f.rope_dims / 2;
+            cos_.assign(static_cast<size_t>(T * half), R(0));
+            sin_.assign(static_cast<size_t>(T * half), R(0));
+            const double theta_scale = std::pow(f.rope_base, -2.0 / static_cast<double>(f.rope_dims));
+            for (long pos = 0; pos < T; ++pos)
+            {
+                double tp = 1.0;
+                for (long i = 0; i < half; ++i)
+                {
+                    // Comme cpu_runtime::ensure_rope : l'angle en float, multiplié par le facteur d'échelle.
+                    const float theta = static_cast<float>(f.rope_freq_scale)
+                        * static_cast<float>(static_cast<double>(pos) * tp);
+                    cos_[static_cast<size_t>(pos * half + i)] = static_cast<R>(std::cos(theta) * f.rope_attn_factor);
+                    sin_[static_cast<size_t>(pos * half + i)] = static_cast<R>(std::sin(theta) * f.rope_attn_factor);
+                    tp *= theta_scale;
+                }
+            }
+        }
+
+        // Rotation des positions (paires consécutives) de rows lignes de heads têtes ; inverse : la transposée.
+        void rope(R* x, long T, long heads, bool inverse) const
+        {
+            const forme& f = w.f;
+            const long half = f.rope_dims / 2, hd = f.hd;
+            par(T, [&](long t) {
+                const R* c = cos_.data() + t * half;
+                const R* s = sin_.data() + t * half;
+                for (long h = 0; h < heads; ++h)
+                {
+                    R* v = x + (t * heads + h) * hd;
+                    for (long i = 0; i < half; ++i)
+                    {
+                        const R x0 = v[2 * i], x1 = v[2 * i + 1];
+                        if (!inverse)
+                        {
+                            v[2 * i] = x0 * c[i] - x1 * s[i];
+                            v[2 * i + 1] = x0 * s[i] + x1 * c[i];
+                        }
+                        else
+                        {
+                            v[2 * i] = x0 * c[i] + x1 * s[i];
+                            v[2 * i + 1] = -x0 * s[i] + x1 * c[i];
+                        }
+                    }
+                }
+            });
+        }
+
+        void rmsnorm(const R* x, const R* gamma, R* y, R* rinv, long T) const
+        {
+            const long D = w.f.D;
+            const R eps = static_cast<R>(w.f.eps);
+            par(T, [&](long t) {
+                const R* xr = x + t * D;
+                R ss = 0;
+                for (long i = 0; i < D; ++i) ss += xr[i] * xr[i];
+                const R r = R(1) / std::sqrt(ss / static_cast<R>(D) + eps);
+                rinv[t] = r;
+                for (long i = 0; i < D; ++i) y[t * D + i] = xr[i] * r * gamma[i];
+            });
+        }
+
+        // dx (ajouté) et dgamma (ajouté) de y = x · r · gamma.
+        void rmsnorm_back(const R* x, const R* gamma, const R* rinv, const R* dy, R* dx, R* dgamma, long T) const
+        {
+            const long D = w.f.D;
+            std::vector<R> dg(static_cast<size_t>(T * D));
+            par(T, [&](long t) {
+                const R* xr = x + t * D;
+                const R* dyr = dy + t * D;
+                const R r = rinv[t];
+                R dot = 0;
+                for (long i = 0; i < D; ++i) dot += dyr[i] * gamma[i] * xr[i];
+                const R k = r * r * r * dot / static_cast<R>(D);
+                for (long i = 0; i < D; ++i)
+                {
+                    dx[t * D + i] += r * dyr[i] * gamma[i] - k * xr[i];
+                    dg[static_cast<size_t>(t * D + i)] = dyr[i] * xr[i] * r;
+                }
+            });
+            for (long t = 0; t < T; ++t)
+                for (long i = 0; i < D; ++i) dgamma[i] += dg[static_cast<size_t>(t * D + i)];
+        }
+
+        /*
+            La passe avant sur tokens ; rows : les positions dont on veut les logits (dans z_, rows × V, déjà divisés
+            par le multiplicateur des logits).
+        */
+        void avant(const std::vector<int>& tokens, const std::vector<long>& rows)
+        {
+            const forme& f = w.f;
+            const long T = static_cast<long>(tokens.size()), D = f.D, Dq = f.Dq(), Dkv = f.Dkv(), F = f.F;
+            const long H = f.H, hd = f.hd, grp = f.H / f.KVH;
+            T_ = T;
+            rows_ = rows;
+            tables(T);
+            x_.assign(static_cast<size_t>(T * D), R(0));
+            for (long t = 0; t < T; ++t)
+            {
+                const R* e = w.p(w.E) + static_cast<size_t>(tokens[static_cast<size_t>(t)]) * static_cast<size_t>(D);
+                for (long i = 0; i < D; ++i) x_[static_cast<size_t>(t * D + i)] = e[i] * static_cast<R>(f.es);
+            }
+            g_.resize(static_cast<size_t>(f.L));
+            const R as = static_cast<R>(f.as != 0.0 ? f.as : 1.0 / std::sqrt(static_cast<double>(hd)));
+            const R rs = static_cast<R>(f.rs);
+            for (long li = 0; li < f.L; ++li)
+            {
+                const auto& c = w.c[static_cast<size_t>(li)];
+                garde& G = g_[static_cast<size_t>(li)];
+                G.x = x_;
+                G.r1.resize(static_cast<size_t>(T));
+                G.xn.resize(static_cast<size_t>(T * D));
+                rmsnorm(x_.data(), w.p(c.an), G.xn.data(), G.r1.data(), T);
+                G.q.resize(static_cast<size_t>(T * Dq));
+                G.k.resize(static_cast<size_t>(T * Dkv));
+                G.v.resize(static_cast<size_t>(T * Dkv));
+                mm(false, true, T, Dq, D, R(1), G.xn.data(), D, w.p(c.wq), D, R(0), G.q.data(), Dq);
+                mm(false, true, T, Dkv, D, R(1), G.xn.data(), D, w.p(c.wk), D, R(0), G.k.data(), Dkv);
+                mm(false, true, T, Dkv, D, R(1), G.xn.data(), D, w.p(c.wv), D, R(0), G.v.data(), Dkv);
+                rope(G.q.data(), T, H, false);
+                rope(G.k.data(), T, f.KVH, false);
+                G.P.assign(static_cast<size_t>(H * T * T), R(0));
+                G.O.assign(static_cast<size_t>(T * Dq), R(0));
+                pour(H, [&](long h) {
+                    const long kg = h / grp;
+                    R* P = G.P.data() + static_cast<size_t>(h * T * T);
+                    mm(false, true, T, T, hd, as, G.q.data() + h * hd, Dq, G.k.data() + kg * hd, Dkv, R(0), P, T);
+                    for (long i = 0; i < T; ++i)
+                    {
+                        R* row = P + i * T;
+                        R mx = row[0];
+                        for (long j = 1; j <= i; ++j) mx = std::max(mx, row[j]);
+                        R sum = 0;
+                        for (long j = 0; j <= i; ++j) { row[j] = std::exp(row[j] - mx); sum += row[j]; }
+                        const R inv = R(1) / sum;
+                        for (long j = 0; j <= i; ++j) row[j] *= inv;
+                        for (long j = i + 1; j < T; ++j) row[j] = 0;
+                    }
+                    mm(false, false, T, hd, T, R(1), P, T, G.v.data() + kg * hd, Dkv, R(0), G.O.data() + h * hd, Dq);
+                });
+                std::vector<R> a(static_cast<size_t>(T * D));
+                mm(false, true, T, D, Dq, R(1), G.O.data(), Dq, w.p(c.wo), Dq, R(0), a.data(), D);
+                for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
+                G.xm = x_;
+                G.r2.resize(static_cast<size_t>(T));
+                G.xn2.resize(static_cast<size_t>(T * D));
+                rmsnorm(x_.data(), w.p(c.fn), G.xn2.data(), G.r2.data(), T);
+                G.g.resize(static_cast<size_t>(T * F));
+                G.u.resize(static_cast<size_t>(T * F));
+                mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wg), D, R(0), G.g.data(), F);
+                mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wu), D, R(0), G.u.data(), F);
+                std::vector<R> s(static_cast<size_t>(T * F));
+                par(T, [&](long t) {
+                    for (long i = t * F; i < (t + 1) * F; ++i)
+                    {
+                        const R gv = G.g[static_cast<size_t>(i)];
+                        s[static_cast<size_t>(i)] = gv / (R(1) + std::exp(-gv)) * G.u[static_cast<size_t>(i)];
+                    }
+                });
+                mm(false, true, T, D, F, R(1), s.data(), F, w.p(c.wd), F, R(0), a.data(), D);
+                for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
+            }
+            xf_.resize(static_cast<size_t>(T * D));
+            rf_.resize(static_cast<size_t>(T));
+            rmsnorm(x_.data(), w.p(w.on), xf_.data(), rf_.data(), T);
+            const long Rn = static_cast<long>(rows.size());
+            std::vector<R> sel(static_cast<size_t>(Rn * D));
+            for (long r = 0; r < Rn; ++r)
+                std::copy_n(xf_.data() + rows[static_cast<size_t>(r)] * D, D, sel.data() + r * D);
+            z_.resize(static_cast<size_t>(Rn * f.V));
+            mm(false, true, Rn, f.V, D, static_cast<R>(1.0 / f.ls), sel.data(), D, w.p(w.E), D, R(0), z_.data(), f.V);
+        }
+
+        /*
+            Perte (somme des entropies croisées des rows lignes contre targets) et accord ; remplace z_ par dperte/dz,
+            multiplié par scale.
+        */
+        double perte(const std::vector<int>& targets, long& accords, R scale)
+        {
+            const long V = w.f.V, Rn = static_cast<long>(targets.size());
+            std::vector<double> l(static_cast<size_t>(Rn));
+            std::vector<char> ok(static_cast<size_t>(Rn));
+            par(Rn, [&](long r) {
+                R* z = z_.data() + r * V;
+                const long best = static_cast<long>(std::max_element(z, z + V) - z);
+                const R mx = z[best];
+                double sum = 0;
+                for (long i = 0; i < V; ++i) sum += std::exp(static_cast<double>(z[i] - mx));
+                const int t = targets[static_cast<size_t>(r)];
+                l[static_cast<size_t>(r)] = std::log(sum) - static_cast<double>(z[t] - mx);
+                ok[static_cast<size_t>(r)] = best == t;
+                for (long i = 0; i < V; ++i)
+                    z[i] = static_cast<R>(std::exp(static_cast<double>(z[i] - mx)) / sum) * scale;
+                z[t] -= scale;
+            });
+            double total = 0;
+            for (long r = 0; r < Rn; ++r) { total += l[static_cast<size_t>(r)]; accords += ok[static_cast<size_t>(r)]; }
+            return total;
+        }
+
+        // La passe arrière, depuis z_ (dperte/dz) : ajoute les gradients dans d (même disposition que w).
+        void arriere(const std::vector<int>& tokens, poids<R>& d)
+        {
+            const forme& f = w.f;
+            const long T = T_, D = f.D, Dq = f.Dq(), Dkv = f.Dkv(), F = f.F, H = f.H, hd = f.hd, grp = f.H / f.KVH;
+            const long Rn = static_cast<long>(rows_.size());
+            const R ls = static_cast<R>(1.0 / f.ls), rs = static_cast<R>(f.rs);
+            const R as = static_cast<R>(f.as != 0.0 ? f.as : 1.0 / std::sqrt(static_cast<double>(hd)));
+            // Les logits : z = sel · Eᵀ · ls.
+            std::vector<R> sel(static_cast<size_t>(Rn * D)), dsel(static_cast<size_t>(Rn * D));
+            for (long r = 0; r < Rn; ++r)
+                std::copy_n(xf_.data() + rows_[static_cast<size_t>(r)] * D, D, sel.data() + r * D);
+            mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel.data(), D, R(1), d.p(d.E), D);
+            mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel.data(), D);
+            std::vector<R> dxf(static_cast<size_t>(T * D), R(0)), dx(static_cast<size_t>(T * D), R(0));
+            for (long r = 0; r < Rn; ++r)
+                for (long i = 0; i < D; ++i) dxf[static_cast<size_t>(rows_[static_cast<size_t>(r)] * D + i)] += dsel[static_cast<size_t>(r * D + i)];
+            rmsnorm_back(x_.data(), w.p(w.on), rf_.data(), dxf.data(), dx.data(), d.p(d.on), T);
+
+            std::vector<R> da(static_cast<size_t>(T * D)), ds(static_cast<size_t>(T * F)), s(static_cast<size_t>(T * F));
+            std::vector<R> dg(static_cast<size_t>(T * F)), du(static_cast<size_t>(T * F)), dxn(static_cast<size_t>(T * D));
+            std::vector<R> dO(static_cast<size_t>(T * Dq)), dq(static_cast<size_t>(T * Dq));
+            std::vector<R> dk(static_cast<size_t>(T * Dkv)), dv(static_cast<size_t>(T * Dkv));
+            for (long li = f.L - 1; li >= 0; --li)
+            {
+                const auto& c = w.c[static_cast<size_t>(li)];
+                const auto& cd = d.c[static_cast<size_t>(li)];
+                garde& G = g_[static_cast<size_t>(li)];
+                // La montée : x += rs · (silu(g) · u) · Wdᵀ.
+                for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i];
+                par(T, [&](long t) {
+                    for (long i = t * F; i < (t + 1) * F; ++i)
+                    {
+                        const R gv = G.g[static_cast<size_t>(i)];
+                        s[static_cast<size_t>(i)] = gv / (R(1) + std::exp(-gv)) * G.u[static_cast<size_t>(i)];
+                    }
+                });
+                mm(true, false, D, F, T, R(1), da.data(), D, s.data(), F, R(1), d.p(cd.wd), F);
+                mm(false, false, T, F, D, R(1), da.data(), D, w.p(c.wd), F, R(0), ds.data(), F);
+                par(T, [&](long t) {
+                    for (long i = t * F; i < (t + 1) * F; ++i)
+                    {
+                        const size_t k = static_cast<size_t>(i);
+                        const R gv = G.g[k], sg = R(1) / (R(1) + std::exp(-gv));
+                        du[k] = ds[k] * gv * sg;
+                        dg[k] = ds[k] * G.u[k] * sg * (R(1) + gv * (R(1) - sg));
+                    }
+                });
+                mm(true, false, F, D, T, R(1), dg.data(), F, G.xn2.data(), D, R(1), d.p(cd.wg), D);
+                mm(true, false, F, D, T, R(1), du.data(), F, G.xn2.data(), D, R(1), d.p(cd.wu), D);
+                mm(false, false, T, D, F, R(1), dg.data(), F, w.p(c.wg), D, R(0), dxn.data(), D);
+                mm(false, false, T, D, F, R(1), du.data(), F, w.p(c.wu), D, R(1), dxn.data(), D);
+                rmsnorm_back(G.xm.data(), w.p(c.fn), G.r2.data(), dxn.data(), dx.data(), d.p(cd.fn), T);
+                // L'attention : x += rs · O · Woᵀ.
+                for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i];
+                mm(true, false, D, Dq, T, R(1), da.data(), D, G.O.data(), Dq, R(1), d.p(cd.wo), Dq);
+                mm(false, false, T, Dq, D, R(1), da.data(), D, w.p(c.wo), Dq, R(0), dO.data(), Dq);
+                std::fill(dk.begin(), dk.end(), R(0));
+                std::fill(dv.begin(), dv.end(), R(0));
+                // Une tête de clés à la fois par fil : ses têtes de requêtes ajoutent dans les mêmes dk et dv.
+                pour(f.KVH, [&](long kg) {
+                    std::vector<R> dP(static_cast<size_t>(T * T));
+                    for (long h = kg * grp; h < (kg + 1) * grp; ++h)
+                    {
+                        const R* P = G.P.data() + static_cast<size_t>(h * T * T);
+                        mm(false, true, T, T, hd, R(1), dO.data() + h * hd, Dq, G.v.data() + kg * hd, Dkv, R(0), dP.data(), T);
+                        mm(true, false, T, hd, T, R(1), P, T, dO.data() + h * hd, Dq, R(1), dv.data() + kg * hd, Dkv);
+                        for (long i = 0; i < T; ++i)
+                        {
+                            R* dr = dP.data() + i * T;
+                            const R* pr = P + i * T;
+                            R dot = 0;
+                            for (long j = 0; j <= i; ++j) dot += dr[j] * pr[j];
+                            for (long j = 0; j <= i; ++j) dr[j] = pr[j] * (dr[j] - dot) * as;
+                            for (long j = i + 1; j < T; ++j) dr[j] = 0;
+                        }
+                        mm(false, false, T, hd, T, R(1), dP.data(), T, G.k.data() + kg * hd, Dkv, R(0), dq.data() + h * hd, Dq);
+                        mm(true, false, T, hd, T, R(1), dP.data(), T, G.q.data() + h * hd, Dq, R(1), dk.data() + kg * hd, Dkv);
+                    }
+                });
+                rope(dq.data(), T, H, true);
+                rope(dk.data(), T, f.KVH, true);
+                mm(true, false, Dq, D, T, R(1), dq.data(), Dq, G.xn.data(), D, R(1), d.p(cd.wq), D);
+                mm(true, false, Dkv, D, T, R(1), dk.data(), Dkv, G.xn.data(), D, R(1), d.p(cd.wk), D);
+                mm(true, false, Dkv, D, T, R(1), dv.data(), Dkv, G.xn.data(), D, R(1), d.p(cd.wv), D);
+                mm(false, false, T, D, Dq, R(1), dq.data(), Dq, w.p(c.wq), D, R(0), dxn.data(), D);
+                mm(false, false, T, D, Dkv, R(1), dk.data(), Dkv, w.p(c.wk), D, R(1), dxn.data(), D);
+                mm(false, false, T, D, Dkv, R(1), dv.data(), Dkv, w.p(c.wv), D, R(1), dxn.data(), D);
+                rmsnorm_back(G.x.data(), w.p(c.an), G.r1.data(), dxn.data(), dx.data(), d.p(cd.an), T);
+            }
+            // L'entrée : x0 = E[token] · es.
+            const R es = static_cast<R>(f.es);
+            for (long t = 0; t < T; ++t)
+            {
+                R* de = d.p(d.E) + static_cast<size_t>(tokens[static_cast<size_t>(t)]) * static_cast<size_t>(D);
+                for (long i = 0; i < D; ++i) de[i] += es * dx[static_cast<size_t>(t * D + i)];
+            }
+        }
+    };
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Lecture du GGUF de l'apprenti, écriture du GGUF de l'élève.
+
+    forme forme_de(const model_config& cfg)
+    {
+        const bool llama_like = cfg.arch == "llama" || cfg.arch == "mistral" || cfg.arch == "granite";
+        if (!llama_like || cfg.n_experts > 0 || cfg.recurrent() || cfg.qkv_bias || cfg.qk_norm || cfg.fused_qkv
+            || cfg.yarn || !cfg.rope_freq_factors.empty() || cfg.rope != rope_style::norm || !cfg.tied_embeddings)
+            throw std::runtime_error("atelier_eleve: only dense llama/granite models with tied embeddings, no bias, "
+                                     "no q/k norm and plain rotary positions are supported");
+        forme f;
+        f.V = cfg.vocab; f.D = cfg.d_model; f.L = cfg.n_layers; f.H = cfg.n_heads; f.KVH = cfg.n_kv_heads;
+        f.hd = cfg.head_dim; f.F = cfg.d_ffn; f.rope_dims = cfg.rope_dims; f.eps = cfg.rms_eps;
+        f.es = cfg.embedding_scale; f.rs = cfg.residual_scale; f.as = cfg.attention_scale; f.ls = cfg.logit_scale;
+        f.rope_base = cfg.rope_base; f.rope_freq_scale = cfg.rope_freq_scale; f.rope_attn_factor = cfg.rope_attn_factor;
+        if (f.rope_dims != f.hd) throw std::runtime_error("atelier_eleve: partial rotary positions are not supported");
+        return f;
+    }
+
+    // Le nom GGUF de chaque morceau de poids, avec son décalage et son nombre d'éléments.
+    struct morceau { std::string nom; size_t off; size_t n; };
+
+    std::vector<morceau> morceaux(const poids<float>& w)
+    {
+        const forme& f = w.f;
+        const size_t D = static_cast<size_t>(f.D), Dq = static_cast<size_t>(f.Dq()),
+                     Dkv = static_cast<size_t>(f.Dkv()), F = static_cast<size_t>(f.F);
+        std::vector<morceau> m;
+        m.push_back({ "token_embd.weight", w.E, static_cast<size_t>(f.V) * D });
+        for (long li = 0; li < f.L; ++li)
+        {
+            const auto& c = w.c[static_cast<size_t>(li)];
+            const std::string b = "blk." + std::to_string(li) + ".";
+            m.push_back({ b + "attn_norm.weight", c.an, D });
+            m.push_back({ b + "attn_q.weight", c.wq, Dq * D });
+            m.push_back({ b + "attn_k.weight", c.wk, Dkv * D });
+            m.push_back({ b + "attn_v.weight", c.wv, Dkv * D });
+            m.push_back({ b + "attn_output.weight", c.wo, D * Dq });
+            m.push_back({ b + "ffn_norm.weight", c.fn, D });
+            m.push_back({ b + "ffn_gate.weight", c.wg, F * D });
+            m.push_back({ b + "ffn_up.weight", c.wu, F * D });
+            m.push_back({ b + "ffn_down.weight", c.wd, D * F });
+        }
+        m.push_back({ "output_norm.weight", w.on, D });
+        return m;
+    }
+
+    // Les poids du fichier, développés en float (rangés par lignes : une ligne GGUF = une ligne de la matrice).
+    poids<float> charger(const model_file& file, const model_config& cfg)
+    {
+        poids<float> w;
+        w.disposer(forme_de(cfg));
+        for (const morceau& m : morceaux(w))
+        {
+            const tensor_view* t = file.find(m.nom);
+            if (!t || t->elements() != m.n) throw std::runtime_error("atelier_eleve: tensor " + m.nom + " is missing or has another shape");
+            const long cols = static_cast<long>(t->dims[0]);
+            const long rows = static_cast<long>(m.n) / cols;
+            const size_t rb = qk_row_bytes(t->type, cols);
+            for (long r = 0; r < rows; ++r)
+                qk_dequantize_row(t->type, t->data + static_cast<size_t>(r) * rb, w.p(m.off) + static_cast<size_t>(r * cols), cols);
+        }
+        return w;
+    }
+
+    uint16_t vers_demi(float x)
+    {
+        __fp16 h = static_cast<__fp16>(x);
+        uint16_t u;
+        std::memcpy(&u, &h, 2);
+        return u;
+    }
+
+    // Une ligne de float dans le format du tenseur (Q8_0 comme ggml : échelle max|x|/127, arrondi au plus proche).
+    void encoder(ggml_type type, const float* x, long n, uint8_t* out)
+    {
+        if (type == ggml_type::F32) { std::memcpy(out, x, static_cast<size_t>(n) * 4); return; }
+        if (type == ggml_type::F16)
+        {
+            for (long i = 0; i < n; ++i) { const uint16_t h = vers_demi(x[i]); std::memcpy(out + 2 * i, &h, 2); }
+            return;
+        }
+        if (type != ggml_type::Q8_0) throw std::runtime_error("atelier_eleve: only Q8_0, F16 and F32 tensors can be written");
+        for (long b = 0; b < n / 32; ++b)
+        {
+            const float* v = x + b * 32;
+            float amax = 0;
+            for (int i = 0; i < 32; ++i) amax = std::max(amax, std::fabs(v[i]));
+            const float d = amax / 127.0f;
+            const float id = d != 0.0f ? 1.0f / d : 0.0f;
+            uint8_t* blk = out + b * 34;
+            const uint16_t h = vers_demi(d);
+            std::memcpy(blk, &h, 2);
+            for (int i = 0; i < 32; ++i) blk[2 + i] = static_cast<uint8_t>(static_cast<int8_t>(std::lround(v[i] * id)));
+        }
+    }
+
+    // Copie du fichier d'origine, chaque tenseur réécrit à sa place.
+    void ecrire_gguf(const model_file& file, const poids<float>& w, const std::string& sortie)
+    {
+        const std::string tmp = sortie + ".partial";
+        {
+            std::ifstream in(file.path(), std::ios::binary);
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            out << in.rdbuf();
+            if (!out) throw std::runtime_error("atelier_eleve: cannot write " + tmp);
+        }
+        std::fstream out(tmp, std::ios::binary | std::ios::in | std::ios::out);
+        for (const morceau& m : morceaux(w))
+        {
+            const tensor_view* t = file.find(m.nom);
+            const long cols = static_cast<long>(t->dims[0]);
+            const long rows = static_cast<long>(m.n) / cols;
+            const size_t rb = qk_row_bytes(t->type, cols);
+            std::vector<uint8_t> buf(rb * static_cast<size_t>(rows));
+            par(rows, [&](long r) { encoder(t->type, w.p(m.off) + static_cast<size_t>(r * cols), cols, buf.data() + static_cast<size_t>(r) * rb); });
+            out.seekp(static_cast<std::streamoff>(t->data - file.data()));
+            out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+        }
+        out.close();
+        if (!out) throw std::runtime_error("atelier_eleve: cannot write " + tmp);
+        if (std::rename(tmp.c_str(), sortie.c_str()) != 0) throw std::runtime_error("atelier_eleve: cannot rename " + tmp);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Les leçons.
+
+    std::vector<lecon> lire_lecons(const std::string& path, long max_len)
+    {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) throw std::runtime_error("atelier_eleve: cannot read " + path);
+        std::vector<lecon> out;
+        uint32_t np = 0, nr = 0;
+        while (in.read(reinterpret_cast<char*>(&np), 4) && in.read(reinterpret_cast<char*>(&nr), 4))
+        {
+            lecon l;
+            l.tokens.resize(np + nr);
+            in.read(reinterpret_cast<char*>(l.tokens.data()), static_cast<std::streamsize>(4 * (np + nr)));
+            if (!in) break;
+            l.prompt = np;
+            if (nr == 0 || np == 0) continue;
+            if (static_cast<long>(l.tokens.size()) > max_len) l.tokens.resize(static_cast<size_t>(max_len));
+            if (static_cast<long>(l.tokens.size()) > l.prompt) out.push_back(std::move(l));
+        }
+        return out;
+    }
+
+    // Les positions qui prédisent un token de la réponse, et ces tokens.
+    void cibles(const lecon& l, std::vector<long>& rows, std::vector<int>& targets)
+    {
+        rows.clear();
+        targets.clear();
+        for (long p = l.prompt - 1; p + 1 < static_cast<long>(l.tokens.size()); ++p)
+        {
+            rows.push_back(p);
+            targets.push_back(l.tokens[static_cast<size_t>(p + 1)]);
+        }
+    }
+
+    // Perte moyenne et accord sur des leçons.
+    void evaluer(const poids<float>& w, const std::vector<lecon>& ls, double& perte, double& accord)
+    {
+        calcul<float> c(w);
+        double total = 0;
+        long n = 0, ok = 0;
+        std::vector<long> rows;
+        std::vector<int> targets;
+        for (const lecon& l : ls)
+        {
+            cibles(l, rows, targets);
+            c.avant(l.tokens, rows);
+            total += c.perte(targets, ok, 0.0f);
+            n += static_cast<long>(targets.size());
+        }
+        perte = total / std::max<long>(1, n);
+        accord = static_cast<double>(ok) / std::max<long>(1, n);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Les commandes.
+
+    // La passe arrière d'un modèle minuscule tiré au hasard, en double, contre des différences finies centrées.
+    int verifier()
+    {
+        forme f;
+        f.V = 37; f.D = 16; f.L = 2; f.H = 4; f.KVH = 2; f.hd = 4; f.F = 24; f.rope_dims = 4;
+        f.es = 3.0; f.rs = 0.5; f.as = 0.3; f.ls = 2.0; f.rope_base = 100.0; f.eps = 1e-5;
+        poids<double> w, d;
+        w.disposer(f);
+        d.disposer(f);
+        std::mt19937 rng(7);
+        std::normal_distribution<double> nd(0.0, 0.3);
+        for (auto& v : w.all) v = nd(rng);
+        for (long li = 0; li < f.L; ++li)
+        {
+            for (long i = 0; i < f.D; ++i) { w.p(w.c[static_cast<size_t>(li)].an)[i] += 1.0; w.p(w.c[static_cast<size_t>(li)].fn)[i] += 1.0; }
+        }
+        for (long i = 0; i < f.D; ++i) w.p(w.on)[i] += 1.0;
+        const std::vector<int> tokens = { 3, 17, 5, 9, 30, 1, 22, 8, 14 };
+        const std::vector<long> rows = { 3, 4, 5, 6, 7 };
+        const std::vector<int> targets = { 9, 30, 1, 22, 8 };
+        auto loss = [&](const poids<double>& p) {
+            calcul<double> c(p);
+            c.avant(tokens, rows);
+            long ok = 0;
+            return c.perte(targets, ok, 1.0);
+        };
+        {
+            calcul<double> c(w);
+            c.avant(tokens, rows);
+            long ok = 0;
+            c.perte(targets, ok, 1.0);
+            c.arriere(tokens, d);
+        }
+        double worst = 0;
+        long checked = 0;
+        const double h = 1e-5;
+        for (size_t i = 0; i < w.all.size(); ++i)
+        {
+            const double keep = w.all[i];
+            w.all[i] = keep + h;
+            const double lp = loss(w);
+            w.all[i] = keep - h;
+            const double lm = loss(w);
+            w.all[i] = keep;
+            const double num = (lp - lm) / (2 * h);
+            const double err = std::fabs(num - d.all[i]) / std::max(1e-6, std::fabs(num) + std::fabs(d.all[i]));
+            worst = std::max(worst, err);
+            ++checked;
+        }
+        std::printf("gradient check: %ld parameters, worst relative error %.3g\n", checked, worst);
+        return worst < 1e-5 ? 0 : 1;
+    }
+
+    // Les logits de l'élève contre ceux du moteur de Gulliver (processeur, poids développés en float).
+    int comparer(const std::string& path, const std::string& lecons)
+    {
+        auto file = std::make_shared<model_file>(path);
+        model_config cfg = read_model_config(*file);
+        poids<float> w = charger(*file, cfg);
+        std::vector<lecon> ls = lire_lecons(lecons, 1024);
+        if (ls.empty()) throw std::runtime_error("atelier_eleve: no lesson");
+        const lecon& l = ls[0];
+        std::vector<long> rows;
+        for (long p = 0; p < static_cast<long>(l.tokens.size()); p += 7) rows.push_back(p);
+        calcul<float> c(w);
+        c.avant(l.tokens, rows);
+
+        qk_set_exact_products(true);
+        thread_pool pool(static_cast<int>(std::thread::hardware_concurrency()));
+        cpu_runtime rt(file, cfg, pool, size_t(1) << 30, 256, kv_format::f16);
+        const int seq = rt.create_sequence();
+        rt.reserve_sequence(seq, static_cast<long>(l.tokens.size()));
+        forward_batch b;
+        b.tokens = l.tokens;
+        b.segments.push_back({ seq, 0, static_cast<long>(l.tokens.size()) });
+        b.logit_rows = rows;
+        std::vector<float> logits;
+        rt.forward(b, logits);
+        double worst = 0, scale = 0;
+        long same = 0;
+        for (size_t r = 0; r < rows.size(); ++r)
+        {
+            const float* a = c.z_.data() + r * static_cast<size_t>(cfg.vocab);
+            const float* e = logits.data() + r * static_cast<size_t>(cfg.vocab);
+            for (long i = 0; i < cfg.vocab; ++i)
+            {
+                worst = std::max(worst, static_cast<double>(std::fabs(a[i] - e[i])));
+                scale = std::max(scale, static_cast<double>(std::fabs(e[i])));
+            }
+            same += (std::max_element(a, a + cfg.vocab) - a) == (std::max_element(e, e + cfg.vocab) - e);
+        }
+        std::printf("%zu positions of a lesson of %zu tokens: largest logit gap %.4g (largest logit %.4g), "
+                    "same most likely token at %ld of %zu\n", rows.size(), l.tokens.size(), worst, scale, same, rows.size());
+        return worst <= 1e-2 * scale && same == static_cast<long>(rows.size()) ? 0 : 1;
+    }
+
+    void partager(const std::vector<lecon>& ls, std::vector<lecon>& train, std::vector<lecon>& valid)
+    {
+        for (size_t i = 0; i < ls.size(); ++i) (i % 20 == 19 ? valid : train).push_back(ls[i]);
+    }
+
+    int mesurer(const std::string& path, const std::string& lecons)
+    {
+        auto file = std::make_shared<model_file>(path);
+        model_config cfg = read_model_config(*file);
+        poids<float> w = charger(*file, cfg);
+        std::vector<lecon> train, valid;
+        partager(lire_lecons(lecons, 1024), train, valid);
+        double p = 0, a = 0;
+        const auto t0 = clock_type::now();
+        evaluer(w, valid, p, a);
+        std::printf("validation: %zu lessons, loss %.4f, agreement %.2f %% (%.0f s)\n", valid.size(), p, 100 * a,
+                    std::chrono::duration<double>(clock_type::now() - t0).count());
+        return 0;
+    }
+
+    int instruire(const std::string& path, const std::string& lecons, const std::string& sortie, long epoques,
+                  double pas_max, long lot)
+    {
+        auto file = std::make_shared<model_file>(path);
+        model_config cfg = read_model_config(*file);
+        poids<float> w = charger(*file, cfg);
+        std::vector<lecon> train, valid;
+        partager(lire_lecons(lecons, 1024), train, valid);
+        // Une validation plus courte pendant l'entraînement (les 120 premières leçons de validation), complète à la fin.
+        std::vector<lecon> vpetit(valid.begin(), valid.begin() + std::min<long>(120, static_cast<long>(valid.size())));
+        double vp = 0, va = 0;
+        evaluer(w, vpetit, vp, va);
+        std::printf("before: %zu training lessons, %zu validation lessons; validation loss %.4f, agreement %.2f %%\n",
+                    train.size(), valid.size(), vp, 100 * va);
+        std::fflush(stdout);
+
+        poids<float> d, m1, m2;
+        d.disposer(w.f); m1.disposer(w.f); m2.disposer(w.f);
+        const long par_epoque = (static_cast<long>(train.size()) + lot - 1) / lot;
+        const long total = par_epoque * epoques, chauffe = std::min<long>(30, total / 10 + 1);
+        const float b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
+        std::mt19937 rng(1234);
+        std::vector<size_t> ordre(train.size());
+        std::iota(ordre.begin(), ordre.end(), size_t(0));
+        long pas = 0;
+        const auto t0 = clock_type::now();
+        long tokens_vus = 0;
+        std::vector<long> rows;
+        std::vector<int> targets;
+        for (long e = 0; e < epoques; ++e)
+        {
+            std::shuffle(ordre.begin(), ordre.end(), rng);
+            for (long b = 0; b < par_epoque; ++b)
+            {
+                std::fill(d.all.begin(), d.all.end(), 0.0f);
+                const size_t a = static_cast<size_t>(b * lot), z = std::min(ordre.size(), a + static_cast<size_t>(lot));
+                long n_cibles = 0;
+                for (size_t i = a; i < z; ++i) n_cibles += static_cast<long>(train[ordre[i]].tokens.size()) - train[ordre[i]].prompt;
+                double somme = 0;
+                long ok = 0;
+                for (size_t i = a; i < z; ++i)
+                {
+                    const lecon& l = train[ordre[i]];
+                    cibles(l, rows, targets);
+                    calcul<float> c(w);
+                    c.avant(l.tokens, rows);
+                    somme += c.perte(targets, ok, 1.0f / static_cast<float>(n_cibles));
+                    c.arriere(l.tokens, d);
+                    tokens_vus += static_cast<long>(l.tokens.size());
+                }
+                // Norme des gradients bornée à 1, puis AdamW.
+                double nn = 0;
+                for (float g : d.all) nn += static_cast<double>(g) * g;
+                const float clip = static_cast<float>(std::min(1.0, 1.0 / (std::sqrt(nn) + 1e-12)));
+                ++pas;
+                const double prog = static_cast<double>(pas - chauffe) / std::max<long>(1, total - chauffe);
+                const double lr = pas <= chauffe ? pas_max * pas / chauffe
+                    : pas_max * (0.1 + 0.9 * 0.5 * (1 + std::cos(3.141592653589793 * std::min(1.0, prog))));
+                const float c1 = 1.0f / (1.0f - std::pow(b1, static_cast<float>(pas)));
+                const float c2 = 1.0f / (1.0f - std::pow(b2, static_cast<float>(pas)));
+                const float flr = static_cast<float>(lr);
+                par(static_cast<long>(w.all.size() / 4096 + 1), [&](long blk) {
+                    const size_t i0 = static_cast<size_t>(blk) * 4096, i1 = std::min(w.all.size(), i0 + 4096);
+                    for (size_t i = i0; i < i1; ++i)
+                    {
+                        const float g = d.all[i] * clip;
+                        m1.all[i] = b1 * m1.all[i] + (1 - b1) * g;
+                        m2.all[i] = b2 * m2.all[i] + (1 - b2) * g * g;
+                        w.all[i] -= flr * (m1.all[i] * c1) / (std::sqrt(m2.all[i] * c2) + eps);
+                    }
+                });
+                const double s = std::chrono::duration<double>(clock_type::now() - t0).count();
+                std::printf("epoch %ld step %ld/%ld: loss %.4f, agreement %.2f %%, gradient norm %.3f, rate %.2e, "
+                            "%.0f tokens/s\n", e + 1, pas, total, somme / n_cibles, 100.0 * ok / n_cibles,
+                            std::sqrt(nn), lr, tokens_vus / s);
+                std::fflush(stdout);
+                if (pas % 50 == 0 || pas == total)
+                {
+                    evaluer(w, vpetit, vp, va);
+                    std::printf("  validation (%zu lessons): loss %.4f, agreement %.2f %%\n", vpetit.size(), vp, 100 * va);
+                    std::fflush(stdout);
+                }
+            }
+            ecrire_gguf(*file, w, sortie);
+            std::printf("epoch %ld written to %s\n", e + 1, sortie.c_str());
+            std::fflush(stdout);
+        }
+        evaluer(w, valid, vp, va);
+        std::printf("after: validation (%zu lessons) loss %.4f, agreement %.2f %%\n", valid.size(), vp, 100 * va);
+        return 0;
+    }
+}
+
+int main(int argc, char** argv)
+{
+    try
+    {
+        const std::string c = argc > 1 ? argv[1] : "";
+        if (c == "verifier") return verifier();
+        if (c == "comparer" && argc >= 4) return comparer(argv[2], argv[3]);
+        if (c == "mesurer" && argc >= 4) return mesurer(argv[2], argv[3]);
+        if (c == "instruire" && argc >= 5)
+            return instruire(argv[2], argv[3], argv[4], argc > 5 ? std::atol(argv[5]) : 2,
+                             argc > 6 ? std::atof(argv[6]) : 5e-5, argc > 7 ? std::atol(argv[7]) : 16);
+        std::printf("usage: atelier_eleve verifier\n"
+                    "       atelier_eleve comparer apprenti.gguf lecons.bin\n"
+                    "       atelier_eleve mesurer apprenti.gguf lecons.bin\n"
+                    "       atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16]\n");
+        return 2;
+    }
+    catch (const std::exception& e)
+    {
+        std::printf("atelier_eleve: %s\n", e.what());
+        return 1;
+    }
+}

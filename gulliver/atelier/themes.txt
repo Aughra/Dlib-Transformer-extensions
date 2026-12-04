@@ -1,0 +1,205 @@
+# Thèmes des questions que le grand modèle se pose à lui-même pour instruire son apprenti (atelier_maitre questions).
+# Un thème par ligne ; « [en] » devant un thème : questions en anglais, sinon en français.  Les lignes qui commencent
+# par # sont ignorées.  Thèmes généraux et publics, choisis à la main (2026-12-04) : aucune conversation de l'humain.
+la cuisine de tous les jours et les recettes simples
+la pâtisserie française
+le jardinage sur un balcon
+les plantes d'intérieur
+le compost et le tri des déchets
+les économies d'énergie à la maison
+le budget d'un ménage et l'épargne
+les impôts et les démarches administratives en France
+la retraite et ses régimes
+la santé du sommeil
+l'activité physique après cinquante ans
+la nutrition et l'alimentation équilibrée
+les premiers secours
+les maladies courantes de l'hiver
+la santé mentale et le stress
+les animaux de compagnie : chiens et chats
+les oiseaux des jardins
+la randonnée en montagne
+le vélo et son entretien
+les voyages en train en Europe
+préparer un voyage à l'étranger
+la géographie de la France et ses régions
+l'histoire de France au Moyen Âge
+la Révolution française
+les deux guerres mondiales
+l'histoire de l'Antiquité grecque et romaine
+la construction européenne
+les institutions de la Ve République
+le droit du travail en France
+le droit de la consommation et les litiges
+la location et l'achat d'un logement
+la copropriété
+la littérature française du XIXe siècle
+la poésie
+les grands romans classiques
+la bande dessinée franco-belge
+le cinéma français
+la musique classique
+le jazz
+la chanson française
+la peinture impressionniste
+l'architecture et les monuments
+la photographie numérique
+la philosophie des Lumières
+la logique et le raisonnement
+l'éthique et la morale
+la grammaire et l'orthographe françaises
+la conjugaison des verbes
+écrire une lettre formelle ou un courriel
+rédiger un CV et une lettre de motivation
+préparer un entretien d'embauche
+la prise de parole en public
+apprendre une langue étrangère
+l'éducation des enfants
+aider un adolescent dans ses devoirs
+les mathématiques du collège
+l'algèbre et les équations
+la géométrie
+les probabilités et les statistiques
+l'analyse : dérivées et intégrales
+l'arithmétique et les nombres premiers
+la physique : mécanique et forces
+l'électricité et les circuits
+l'optique et la lumière
+la thermodynamique
+la chimie de tous les jours
+le tableau périodique et les atomes
+la biologie cellulaire
+la génétique et l'ADN
+l'évolution des espèces
+le corps humain et ses organes
+l'astronomie et le système solaire
+les étoiles, les galaxies et l'univers
+la conquête spatiale
+la météorologie
+le climat et son évolution
+les océans et la vie marine
+les volcans et les séismes
+la géologie et les roches
+l'écologie et la biodiversité
+les énergies renouvelables
+le nucléaire civil
+la voiture électrique
+l'économie : inflation et taux d'intérêt
+la bourse et les placements
+la création d'une entreprise
+la gestion de projet
+le management d'une équipe
+le marketing et la communication
+la comptabilité de base
+la négociation
+la productivité et l'organisation personnelle
+les mathématiques financières : crédits et intérêts
+l'informatique pour débutants
+choisir et entretenir un ordinateur
+les systèmes d'exploitation : macOS, Linux, Windows
+la ligne de commande et le shell
+les réseaux informatiques : adresses IP, DNS, routeurs
+le Wi-Fi à la maison
+le cloud et le stockage en ligne
+les sauvegardes de données
+la cybersécurité pour les particuliers
+les mots de passe et l'authentification à deux facteurs
+l'hameçonnage et les arnaques en ligne
+le chiffrement et la cryptographie
+la sécurité des réseaux d'entreprise
+les pare-feu et la segmentation réseau
+la gestion des vulnérabilités et des correctifs
+la réponse aux incidents de sécurité
+les journaux d'événements et la détection d'intrusion
+la protection des données personnelles et le RGPD
+les rançongiciels
+la sécurité des applications web
+les certificats et TLS
+la sécurité du cloud
+l'analyse de risques en sécurité
+l'intelligence artificielle et l'apprentissage automatique
+les grands modèles de langage
+les réseaux de neurones
+l'éthique de l'intelligence artificielle
+la programmation en Python
+la programmation en C++
+la programmation en JavaScript
+la programmation en Rust
+la programmation en Swift
+les structures de données : listes, arbres, tables de hachage
+les algorithmes de tri et de recherche
+la complexité des algorithmes
+les bases de données et SQL
+la conception d'une API web
+Git et la gestion de versions
+les tests logiciels
+le débogage d'un programme
+l'architecture logicielle
+la programmation concurrente et les fils d'exécution
+les expressions régulières
+le développement web : HTML et CSS
+les conteneurs et Docker
+l'automatisation de tâches par des scripts
+le calcul sur GPU
+l'électronique et Arduino
+la domotique
+la téléphonie mobile et les smartphones
+les jeux de société
+les échecs
+le sport : football, rugby, tennis
+les Jeux olympiques
+la mythologie grecque
+les religions du monde
+la sociologie et la vie en société
+la psychologie et les émotions
+la communication non violente
+les relations familiales
+l'organisation d'une fête ou d'un mariage
+le bricolage et les outils
+la plomberie et l'électricité domestique
+la rénovation énergétique d'une maison
+la décoration intérieure
+la couture et le tricot
+la mode et les vêtements
+le vin et la gastronomie régionale
+le fromage et les produits du terroir
+la cuisine végétarienne
+les fêtes et traditions françaises
+les langues régionales de France
+la francophonie dans le monde
+les pays d'Afrique
+l'Asie : Chine, Japon, Inde
+les Amériques
+la géopolitique contemporaine
+les médias et l'information
+la désinformation et l'esprit critique
+la rédaction d'un article ou d'un résumé
+la traduction entre le français et l'anglais
+les dictons et les expressions françaises
+les énigmes et les devinettes
+l'humour et les jeux de mots
+écrire une histoire courte
+[en] everyday cooking and recipes
+[en] personal finance and saving money
+[en] travel planning
+[en] health and fitness
+[en] world history
+[en] physics and astronomy
+[en] mathematics problems
+[en] programming in Python
+[en] programming in C++
+[en] web development
+[en] Linux and the command line
+[en] computer networking
+[en] cybersecurity basics
+[en] incident response and threat detection
+[en] cryptography
+[en] machine learning
+[en] databases and SQL
+[en] software design and architecture
+[en] writing a professional email
+[en] English grammar
+[en] science explained simply
+[en] climate and environment
+[en] productivity and time management
+[en] career advice
