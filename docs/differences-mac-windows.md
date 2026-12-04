@@ -7,7 +7,7 @@ Le détail de chaque changement se trouve ailleurs :
 - la liste par version dans les [notes de version de Gulliver](../gulliver/web/changelog.md) (« v. x.y.z ») ;
 - l'historique dans le [journal](../logs/journal-modifications.md).
 
-Base de comparaison : l'original au commit `184ea00` (Albireo 1.0.12, Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Gulliver 8.3.0, 3 décembre 2026. Ce que le fork change dans l'anonymisation (ex-Pseudalis) est dans [son propre tableau](anonymisation/differences-mac-windows.md).
+Base de comparaison : l'original au commit `184ea00` (Albireo 1.0.12, Pseudalis 1.0.5), dernière fusion. Dernière mise à jour de ce tableau : Gulliver 8.4.0, 4 décembre 2026. Ce que le fork change dans l'anonymisation (ex-Pseudalis) est dans [son propre tableau](anonymisation/differences-mac-windows.md).
 
 ## 1. Vitesse du moteur
 
@@ -60,7 +60,7 @@ Modèles mesurés : Qwen3-VL 2B Instruct (« 2B ») et Qwen3-VL 4B Thinking (« 
 | Routeur des experts | — (pas de GPU sur Mac) | Quatre colonnes à la fois et quatre sommes indépendantes | 64 additions à la chaîne par voie : le routeur attendait la mémoire | 30B-A3B +4 %, Qwen3.6-11B-A3B +3,5 %, LFM2.5-8B-A1B +4 % ; avec le changement 57, le 30B écrit 91 tokens/s, au niveau de llama.cpp | changement 58, v. 6.44.0 |
 | Passes de deux tokens (deux séquences, brouillon d’un token) | — (pas de GPU sur Mac) | Chaque bloc de poids Q4_K ou Q6_K décodé une fois pour les deux tokens (`mv_*_e2`, d’après les noyaux « ext » de llama.cpp) | Les accélérateurs développaient les poids en demi-précision et coûtaient 40 % de plus qu’une passe d’un token | Mac mini : Granite 8B −3,8 %, Qwen3.6-35B-A3B −6,2 % par étape de deux séquences | changement 62, Gulliver 8.1.0 |
 | Accélérateurs, grandes matrices (2 à 8 tokens) | — (pas de GPU sur Mac) | 4 simdgroups au lieu de 8 pour les matrices d’au moins 4 096 × 4 096 (`mv_nax4_*`) | La somme des huit parts coûtait plus que le parallélisme ne rapportait | Mac mini : Granite 8B −3,3 % (2 tokens) à −7,3 % (8 tokens) ; Qwen3.6-35B-A3B inchangé | changement 63, Gulliver 8.2.0 |
-| L’apprenti (brouillons d’un petit modèle) | Brouillons tirés de la conversation seulement | Un petit modèle installé de même vocabulaire, au plus 30 % de la taille du modèle, écrit d’avance 5 tokens quand la conversation n’en donne pas (réglage « L’apprenti ») ; pas pour les modèles à experts | Les réponses libres ne recopient rien : la recherche dans la conversation n’y gagnait presque rien | Mac mini : Qwen2.5-Coder 7B + 1,5B +19 %, Qwen3-VL 8B + 2B +16 % ; mêmes réponses (sauf quasi-égalités) | changement 64, Gulliver 8.3.0 |
+| L’apprenti (brouillons d’un petit modèle) | Brouillons tirés de la conversation seulement | Un petit modèle installé de même vocabulaire, au plus 30 % de la taille du modèle, écrit d’avance 2 à 5 tokens, selon sa justesse, quand la conversation n’en donne pas (réglage « L’apprenti ») ; seuls ses tokens spéciaux peuvent différer ; pas pour les modèles à experts | Les réponses libres ne recopient rien : la recherche dans la conversation n’y gagnait presque rien | Mac mini : Qwen2.5-Coder 7B + 1,5B +19 %, Qwen3-VL 8B + 2B +16 %, Granite 4.2 8B + Granite 4.0 350M +12 % ; mêmes réponses (sauf quasi-égalités) | changements 64 et 65, Gulliver 8.3.0 et 8.4.0 |
 
 ## 2. Modèles : téléchargement, vérification, réserve
 

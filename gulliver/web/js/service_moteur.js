@@ -234,26 +234,28 @@ export const items = {
     effect: 'Un petit modèle installé, de la même famille, écrit d’avance les mots du modèle, qui les vérifie d’un coup.',
     principle: 'Au chargement d’un modèle dense, le service cherche parmi les modèles installés un « apprenti » au moins trois ' +
       'fois plus léger qui parle avec les mêmes mots ; quand la conversation ne donne rien à recopier, l’apprenti devine ' +
-      'les cinq mots suivants et le modèle garde ceux qu’il aurait écrits.',
+      'les mots suivants (de deux à cinq, selon sa justesse) et le modèle garde ceux qu’il aurait écrits.',
     pros: ['Réponses libres plus rapides (mesuré sur le Mac mini, 10 questions) : Qwen2.5-Coder 7B avec le 1,5B +19 %, ' +
-      'Qwen3-VL 8B avec le 2B +16 %.',
+      'Qwen3-VL 8B avec le 2B +16 %, Granite 4.2 8B avec Granite 4.0 350M +12 %.',
       'Rien ne change au choix des mots : un mot n’est gardé que si le modèle l’aurait écrit.'],
     cons: ['Il faut un petit modèle de la même famille installé ; sinon, rien ne change.',
       'L’apprenti prend sa place en mémoire (environ 1 Go pour un 1,5B) à côté du modèle.',
       'Les modèles à experts n’en prennent pas : sur Qwen3-Coder 30B A3B, l’écriture tombait à ×0,74.'],
     normal: "Écrire un mot coûte au modèle une passe entière. Un petit modèle de la même famille fait la même passe bien plus " +
-      "vite, et devine juste environ deux fois sur trois. Le moteur lui fait écrire cinq mots d’avance, puis le grand modèle " +
-      "vérifie les cinq en une seule passe et garde les bons. La recherche dans la conversation (les brouillons) passe en " +
+      "vite, et devine juste environ deux fois sur trois. Le moteur lui fait écrire quelques mots d’avance, puis le grand modèle " +
+      "les vérifie en une seule passe et garde les bons ; plus l’apprenti devine juste, plus il en écrit (de deux à cinq). La recherche dans la conversation (les brouillons) passe en " +
       "premier ; l’apprenti prend le relais quand elle ne trouve rien.",
     owl: "Décodage spéculatif par un modèle de brouillon. Candidats : modèles de langage installés, signés, dans un dossier " +
       "réservé aux administrateurs, d’au plus 30 % de la taille du modèle, du plus gros au plus petit ; le moteur prend le " +
-      "premier dense, non récurrent, dont les tokens communs ont les mêmes octets (Coder 7B : 152 064 tokens, 1,5B : 151 936). " +
-      "Brouillon glouton de 5 tokens au plus (k = 3 / 5 / 7 : ×1,31 / ×1,37 / ×1,20 hors du moteur), vérifié par le tirage " +
+      "premier dense, non récurrent, dont les tokens ordinaires communs ont les mêmes octets (Coder 7B : 152 064 tokens, 1,5B : 151 936 ; les tokens " +
+      "spéciaux peuvent différer, 1 % du vocabulaire au plus : Granite 4.0 350M pour Granite 4.2). Brouillon glouton de k " +
+      "tokens, la plus grande k où α^k ≥ 0,2 entre 2 et 5, α estimée d’après les tokens gardés et les refus (Coder α ≈ 0,85 : " +
+      "5 ; Granite 350M α ≈ 0,6 : 3, ×1,24 contre ×1,21 à 4 hors du moteur), vérifié par le tirage " +
       "habituel ; l’apprenti garde sa séquence et ne relit que ce que le modèle a gardé ; ses clés et valeurs en " +
       "demi-précision, deux contextes, 2 Go au plus. Ni réponses avec images, ni modèles à experts ou récurrents. Granite " +
       "4.2 3B pour le 8B (42 % de sa taille) n’est pas pris : ×1,06 seulement. Le texte est identique sauf aux " +
       "quasi-égalités (une réponse sur 40, écart de 0,0006 entre les deux meilleurs logits).",
-    marmot: "C’est comme un commis en cuisine qui prépare d’avance les cinq prochains gestes du chef. Le chef jette un coup " +
+    marmot: "C’est comme un commis en cuisine qui prépare d’avance les prochains gestes du chef. Le chef jette un coup " +
       "d’œil : « oui, oui, oui, non ». Il garde les bons, refait le faux, et la recette avance plus vite que s’il faisait tout seul.",
     bee: "Éteint, le modèle écrit comme avant, sans rien perdre. Allumé sans petit modèle de la même famille, il ne se passe " +
       "rien. Un apprenti trop gros ne ferait rien gagner : c’est pourquoi le service n’en prend pas au-delà de 30 % de la " +

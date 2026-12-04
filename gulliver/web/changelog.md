@@ -2,6 +2,19 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.4.0 — 4 décembre 2026
+
+### Performances
+
+- **Longueur des brouillons de l’apprenti ajustée à sa justesse** : le moteur estime la part des tokens de l’apprenti que le modèle garde, puis propose le plus de tokens possible tant que le dernier a encore une chance sur cinq d’être gardé, entre 2 et 5. Mesures alternées sur le Mac mini, 10 questions de l’épreuve : Granite 4.2 8B avec Granite 4.0 350M 52,3 tokens/s sans apprenti, 56,8 avec des brouillons de 5 tokens, 58,5 avec la longueur ajustée (+12 %) ; Qwen2.5-Coder 7B avec le 1,5B reste à 5 tokens, vitesse inchangée.
+- **Granite 4.2 a désormais un apprenti** : Granite 4.0 350M partage son vocabulaire, à 17 tokens spéciaux près (les balises de conversation). Le moteur accepte maintenant un apprenti dont seuls les tokens spéciaux diffèrent, dans la limite de 1 % du vocabulaire ; les tokens ordinaires doivent rester identiques. Mêmes réponses : le modèle vérifie chaque token proposé.
+
+### Plateforme
+
+- Les modèles qui donnent le nombre de têtes de clés couche par couche, toutes égales (Granite 4.0 350M et 1B), se chargent. Perplexité de Granite 4.0 350M : 28,632 sur le processeur, 28,643 sur le GPU, contre 28,614 avec llama.cpp.
+
+---
+
 ## 8.3.0 — 3 décembre 2026
 
 ### Performances

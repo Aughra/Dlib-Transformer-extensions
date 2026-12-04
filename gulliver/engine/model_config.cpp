@@ -122,6 +122,21 @@ namespace gulliver
                 c.n_kv_heads = std::max(c.n_kv_heads, static_cast<long>(v));
             }
         }
+        else if (g.has(a + ".attention.head_count_kv") && g.at(a + ".attention.head_count_kv").is_array())
+        {
+            /*
+                Granite 4.0 350M et 1B (fork pour macOS) : une valeur par couche, toutes égales, comme llama.cpp
+                l'accepte.  Seule une liste uniforme est admise : ces familles n'ont qu'un nombre de têtes de clés.
+            */
+            const std::string key = a + ".attention.head_count_kv";
+            const std::vector<int64_t>& v = g.at(key).arr_int;
+            if (v.size() < static_cast<size_t>(c.n_layers))
+                throw std::runtime_error("the model metadata lacks the key/value heads of each layer");
+            for (long li = 0; li < c.n_layers; ++li)
+                if (v[static_cast<size_t>(li)] != v[0] || v[0] < 1 || v[0] > c.n_heads)
+                    throw std::runtime_error("the model metadata holds an invalid " + key);
+            c.n_kv_heads = static_cast<long>(v[0]);
+        }
         else
             c.n_kv_heads = bounded_int(g, a + ".attention.head_count_kv", c.n_heads, 1, c.n_heads);
         c.d_model = bounded_int(g, a + ".embedding_length", 0, 1, max_width);

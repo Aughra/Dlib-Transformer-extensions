@@ -2,7 +2,7 @@
 
 *Un assistant de discussion qui tourne sur le Mac lui-même : les modèles, les documents et les conversations restent à la maison.*
 
-Version décrite : **Gulliver 8.3.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
+Version décrite : **Gulliver 8.4.0**. Ce manuel dit comment se servir de Gulliver ; la façon dont il est construit est dans le [mémo du portage](memo-portage-macos-arm64.md), et son histoire dans le [blog](../blog/README.md).
 
 ---
 
@@ -215,7 +215,7 @@ Si FileVault est désactivé sur le Mac, l'onglet le dit en rouge en tête : les
 
 Chaque réglage (moteur, GPU, contexte, mémoire de conversation, réseau, Internet, mail des comptes, relais…) a son effet en une ligne et, derrière son point d'interrogation, une fiche : principe, avantages, inconvénients, schéma, puis trois explications, celle du **hibou** 🦉 (très technique), de la **marmotte** 🦫 (simple) et de l'**abeille** 🐝 (ce qui arrive si on pousse trop ou qu'on s'en passe). Certains réglages s'appliquent tout de suite ; les autres attendent « Appliquer et redémarrer ». Le bouton « Revenir aux réglages conseillés » remet les valeurs mesurées comme les meilleures.
 
-**L'apprenti** (réglage « L'apprenti », allumé par défaut, depuis 8.3.0) : quand un modèle dense se charge, le service cherche parmi les modèles installés un petit modèle de la même famille, au plus 30 % de sa taille, qui écrit d'avance cinq mots que le modèle vérifie d'un coup. Les réponses sont les mêmes, plus rapides : +19 % pour Qwen2.5-Coder 7B avec le 1,5B, +16 % pour Qwen3-VL 8B avec le 2B (mesures du Mac mini). Pour en profiter, il suffit d'installer le petit modèle de la même famille que celui dont on se sert ; le journal du service dit, au chargement, quel apprenti a été pris (« apprentice … drafts of 5 tokens at most »). Les modèles à experts (30B A3B, 35B A3B…) et les réponses qui lisent une image n'en prennent pas.
+**L'apprenti** (réglage « L'apprenti », allumé par défaut, depuis 8.3.0) : quand un modèle dense se charge, le service cherche parmi les modèles installés un petit modèle de la même famille, au plus 30 % de sa taille, qui écrit d'avance quelques mots (de deux à cinq, selon sa justesse, depuis 8.4.0) que le modèle vérifie d'un coup. Les réponses sont les mêmes, plus rapides : +19 % pour Qwen2.5-Coder 7B avec le 1,5B, +16 % pour Qwen3-VL 8B avec le 2B, +12 % pour Granite 4.2 8B avec Granite 4.0 350M (mesures du Mac mini). Pour en profiter, il suffit d'installer le petit modèle de la même famille que celui dont on se sert (pour Granite 4.2 8B : `ibm-granite/granite-4.0-350m-GGUF`, fichier Q8_0, à valider dans l'onglet Modèles, car il n'est pas au catalogue) ; le journal du service dit, au chargement, quel apprenti a été pris (« apprentice … drafts of 5 tokens at most »). Les modèles à experts (30B A3B, 35B A3B…) et les réponses qui lisent une image n'en prennent pas.
 
 ---
 

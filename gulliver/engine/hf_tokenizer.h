@@ -603,6 +603,8 @@ namespace gulliver
         size_t size() const { return id_to_token_.size(); }
         kind type() const { return kind_; }
         int bos_id() const { return bos_; }
+        // Vrai pour un token spécial (début, fin, remplissage ou token de contrôle).
+        bool special(int id) const { return is_special(id); }
         int eos_id() const { return eos_; }
 
         // The chat template declared by the source model (raw Jinja string from

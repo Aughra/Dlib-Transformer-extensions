@@ -360,6 +360,8 @@ namespace gulliver
         std::vector<float> apprentice_logits;
         std::atomic<uint64_t> apprentice_drafted{0};
         std::atomic<uint64_t> apprentice_kept{0};
+        // Les brouillons de l'apprenti dont le modèle a refusé un token (les autres sont gardés en entier).
+        std::atomic<uint64_t> apprentice_missed{0};
     };
 
     // Une requête d'un modèle d'embedding : un vecteur par entrée, chaque entrée calculée comme
@@ -763,6 +765,26 @@ namespace gulliver
         const long apprentice_slice = 512;
 
         /*
+            La longueur des brouillons de l'apprenti, d'après ce qu'il a déjà réussi (fork pour macOS, 2026-12-04).
+            α, la chance qu'un token proposé soit gardé quand les précédents l'ont été, vaut les tokens gardés sur les
+            tokens gardés plus les refus (un refus par brouillon qui n'est pas gardé en entier), et ne dépend pas de la
+            longueur des brouillons.  La longueur est la plus grande k où le dernier token a encore une chance sur cinq
+            d'être gardé (α^k ≥ 0,2), entre 2 et apprentice_most : mesuré sur les 40 questions de l'épreuve, Coder 7B
+            et 1,5B (α ≈ 0,85) gagnent le plus à 5, Granite 4.2 8B et Granite 4.0 350M (α ≈ 0,6) à 3 (×1,24 contre
+            ×1,20 à 2 et ×1,21 à 4) ; dans le moteur, 10 questions, 350M : 52,3 tokens/s sans apprenti, 56,8 à 5 tokens,
+            58,5 avec cette longueur ; Coder 7B inchangé (mêmes brouillons).  apprentice_most tant que l'apprenti n'a pas 64 tokens gardés ou refus.
+        */
+        long apprentice_length(const loaded_model& m)
+        {
+            const double kept = static_cast<double>(m.apprentice_kept.load());
+            const double missed = static_cast<double>(m.apprentice_missed.load());
+            if (kept + missed < 64 || missed <= 0) return apprentice_most;
+            const double alpha = kept / (kept + missed);
+            if (alpha <= 0.2) return 2;
+            return std::clamp(static_cast<long>(std::floor(std::log(0.2) / std::log(alpha))), 2L, apprentice_most);
+        }
+
+        /*
             Écrit dans r.draft les tokens, most au plus, que l'apprenti du modèle écrit d'avance après les tokens de la
             réponse (kv_tokens) et next_token, en prenant chaque fois son token le plus probable.  L'apprenti garde ce
             qu'il a lu (apprentice_tokens) et ne relit que ce que le modèle a gardé de plus : ses tokens qui divergent
@@ -772,7 +794,7 @@ namespace gulliver
         void apprentice_draft(loaded_model& m, request_state& r, long most)
         {
             r.apprentice_draft = false;
-            most = std::min(most, apprentice_most);
+            most = std::min(most, apprentice_length(m));
             cpu_runtime& a = *m.apprentice;
             const long total = static_cast<long>(r.kv_tokens.size()) + 1;
             if (most <= 0 || !r.images.empty() || total + most > m.apprentice_context) return;
@@ -1581,11 +1603,26 @@ namespace gulliver
                         throw std::runtime_error("it is not a dense language model");
                     gulliver::hf_tokenizer tok;
                     tok.load_from_gguf(file->reader());
+                    /*
+                        Les tokens ordinaires communs doivent être les mêmes, octet pour octet.  Les tokens spéciaux
+                        peuvent différer, 1 % du vocabulaire au plus avec les tokens absents d'un côté (fork pour
+                        macOS, 2026-12-04) : Granite 4.2 a pris les balises <|im_start|> et <|im_end|> à la place de
+                        celles de Granite 4.0, dont tous les autres tokens sont les siens.  L'apprenti lit alors une
+                        balise qu'il comprend autrement ; le modèle vérifie chaque brouillon, si bien que cela ne coûte
+                        que des brouillons refusés, jamais une réponse différente.
+                    */
                     const long shared = std::min<long>(static_cast<long>(tok.size()), m->cfg.vocab);
-                    bool same = shared >= m->cfg.vocab - m->cfg.vocab / 100 && tok.bos_id() == m->tok.bos_id();
+                    long differ = m->cfg.vocab - shared;
+                    bool same = true;
                     for (long t = 0; same && t < shared; ++t)
-                        same = tok.token_bytes(static_cast<int>(t)) == m->tok.token_bytes(static_cast<int>(t));
-                    if (!same) throw std::runtime_error("its vocabulary is not that of the model");
+                    {
+                        const int id = static_cast<int>(t);
+                        if (tok.token_bytes(id) == m->tok.token_bytes(id)) continue;
+                        same = tok.special(id) || m->tok.special(id);
+                        ++differ;
+                    }
+                    if (!same || differ > m->cfg.vocab / 100)
+                        throw std::runtime_error("its vocabulary is not that of the model");
                     const long actx = std::min<long>(m->context, cfg.ctx_train > 0 ? cfg.ctx_train : 4096);
                     const size_t per = 2 * static_cast<size_t>(cfg.n_kv_layers()) * static_cast<size_t>(cfg.n_kv_heads)
                         * kv_row_bytes(kv_format::f16, cfg.head_dim);
@@ -2989,6 +3026,7 @@ namespace gulliver
         {
             m.apprentice_drafted += static_cast<uint64_t>(proposed);
             m.apprentice_kept += static_cast<uint64_t>(kept);
+            if (kept < proposed) ++m.apprentice_missed;
         }
         if (kept < proposed) m.runtime->truncate_sequence(r.seq, base + kept);
         long handled = 0;
