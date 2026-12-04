@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-04 — Mesurer l'élève 350M : +37 % pour Granite 4.2 8B sans raisonnement
+
+- **Quoi** : mesure de l'élève (`build/atelier/granite-4.0-350m-eleve.gguf`, SHA-256 `5980253434c6630c8d221625ce38cbb12424b505ec6207fc779ef53103ee446a`) contre le 350M d'origine, en alternance, charge 0,8 à 2,1. Hors du moteur (`tests/apprenti_runtime … 3 200 40`, deux tours) : 8B seul 48,7–49,5 tokens/s ; origine 58,5 / 60,7 (×1,20 / ×1,23, 39,6 % des propositions gardées, 2,18 tokens par passe) ; élève 76,3 / 76,5 (×1,54 / ×1,55, 58,3 %, 2,73 tokens par passe) ; à k = 5 sur 10 questions ×1,60, à k = 3 ×1,56. Une réponse sur 40 diffère, comme avec l'origine (quasi-égalité, écart 0,0054). Dans le moteur (`engine_chat`, 20 questions, deux tours) avec raisonnement (défaut de l'outil) : sans 52,2, origine 58,4, élève 60,4 ; sans raisonnement (`--reasoning off`) : sans 55,0–55,1, origine 62,4–62,8, élève 75,4–75,5 (+37 % sur le 8B seul, +21 % sur l'origine). Cause de l'écart : en mode raisonnement, Granite 4.2 écrit d'abord en anglais (« Okay, let's see… »), ce que l'élève n'a pas appris ; la page ouvre les conversations sans raisonnement (`web/js/navigation.js:80`). Les chiffres de la 8.4.0 dans le moteur (52,3 → 58,5) avaient été pris en mode raisonnement. Aucune des 40 questions de mesure n'est dans `build/atelier/questions.txt`.
+- **Fichiers** : `logs/reprise.md`, ce journal.
+- **Pourquoi** : décider si l'élève remplace le 350M d'origine comme apprenti du 8B.
+- **Étapes** : mesures ci-dessus ; l'installation dans le vrai service (import, validation signée par la Secure Enclave) a été refusée à l'agent par le garde-fou de Claude Code : elle revient à l'humain, avec le retrait de `granite-4.0-350m` (même taille que l'élève : le service trie les apprentis par taille, l'égalité laisse le choix au hasard du tri). Pas de changement de version (aucun code changé). Trois boucles d'attente orphelines de la séance d'avant arrêtées (elles se trouvaient elles-mêmes par `pgrep -f`).
+
 ## 2026-12-04 — Atelier : perte de l'élève plus rapide, leçons complètes, entraînement lancé
 
 - **Quoi** : `atelier/eleve.cpp` : la perte ne calcule plus qu'une exponentielle par logit (gardée pour le gradient, somme en double) au lieu de deux ; gradients revérifiés (`atelier_eleve verifier`, écart relatif 6,97·10⁻⁷), ~410 → ~590 tokens/s d'entraînement (GPU libre). Leçons complètes : `atelier_maitre reponses` a écrit 3 830 réponses du 8B (1 305 956 tokens en 5 306 s, 246 tokens/s, `build/atelier/lecons.bin`). Entraînement du 350M lancé (2 époques, 456 pas) : validation (120 leçons) perte 2,2987 → 1,5847 et accord 55,99 → 63,64 % au pas 100.
