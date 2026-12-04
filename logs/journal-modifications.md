@@ -2,6 +2,13 @@
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
 
+## 2026-12-04 — Atelier : perte de l'élève plus rapide, leçons complètes, entraînement lancé
+
+- **Quoi** : `atelier/eleve.cpp` : la perte ne calcule plus qu'une exponentielle par logit (gardée pour le gradient, somme en double) au lieu de deux ; gradients revérifiés (`atelier_eleve verifier`, écart relatif 6,97·10⁻⁷), ~410 → ~590 tokens/s d'entraînement (GPU libre). Leçons complètes : `atelier_maitre reponses` a écrit 3 830 réponses du 8B (1 305 956 tokens en 5 306 s, 246 tokens/s, `build/atelier/lecons.bin`). Entraînement du 350M lancé (2 époques, 456 pas) : validation (120 leçons) perte 2,2987 → 1,5847 et accord 55,99 → 63,64 % au pas 100.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `logs/reprise.md`, ce journal.
+- **Pourquoi** : instruire l'apprenti de Granite 4.2 8B pour qu'il devine plus souvent le token que le 8B garde.
+- **Étapes** : compilé, gradients vérifiés ; pas de changement de version (outil). Service redémarré à la demande de l'humain. Suite : fin de l'entraînement, mesure en alternance (sans apprenti / 350M d'origine / élève), installation s'il gagne.
+
 ## 2026-12-04 — L'atelier, étapes 1 et 2 : le maître écrit les leçons, l'élève s'entraîne (outils)
 
 - **Quoi** : choix de l'humain : instruire Granite 4.0 350M par Granite 4.2 8B, « tout en C++ ». L'entraîneur est écrit dans Gulliver plutôt que dans l'archive de dlib (figée, sans import de `granite` ni écriture de GGUF) : `atelier/maitre.cpp` (`bin/atelier_maitre`) : `questions` (le 8B propose 20 questions par thème de `atelier/themes.txt`, 202 thèmes publics choisis à la main, 24 en anglais ; aucune conversation de l'humain), `reponses` (réponses gloutonnes du 8B, 8 séquences par passe sur le GPU, leçons en tokens dans un fichier binaire) ; `atelier/eleve.cpp` (`bin/atelier_eleve`) : Granite dense en float, produits par Accelerate, passe arrière écrite à la main, AdamW, perte sur les tokens de la réponse seulement, accord (token le plus probable = celui du maître) sur une leçon sur vingt gardée pour la validation, GGUF réécrit à la place de chaque tenseur (Q8_0 comme ggml). Vérifié : `atelier_eleve verifier` (gradients d'un modèle minuscule en double contre différences finies : écart relatif 7·10⁻⁷ au plus sur 4 512 paramètres) ; `comparer` (logits du 350M contre le moteur, poids exacts : écart 0,034 pour des logits de 32, même token le plus probable aux 15 positions) ; essai sur 24 leçons : perte 2,33 → 0,90 en deux époques, ~390 tokens/s d'entraînement (GPU occupé à côté) ; GGUF écrit relu par l'élève (perte 2,0016 contre 2,0079 en float) et par le moteur (même token aux 15 positions).

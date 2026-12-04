@@ -356,13 +356,15 @@ namespace
                 R* z = z_.data() + r * V;
                 const long best = static_cast<long>(std::max_element(z, z + V) - z);
                 const R mx = z[best];
-                double sum = 0;
-                for (long i = 0; i < V; ++i) sum += std::exp(static_cast<double>(z[i] - mx));
                 const int t = targets[static_cast<size_t>(r)];
-                l[static_cast<size_t>(r)] = std::log(sum) - static_cast<double>(z[t] - mx);
+                const R zt = z[t];
+                // Une exponentielle par logit, gardée pour le gradient ; la somme en double.
+                double sum = 0;
+                for (long i = 0; i < V; ++i) { z[i] = std::exp(z[i] - mx); sum += static_cast<double>(z[i]); }
+                l[static_cast<size_t>(r)] = std::log(sum) - static_cast<double>(zt - mx);
                 ok[static_cast<size_t>(r)] = best == t;
-                for (long i = 0; i < V; ++i)
-                    z[i] = static_cast<R>(std::exp(static_cast<double>(z[i] - mx)) / sum) * scale;
+                const R k = static_cast<R>(1.0 / sum) * scale;
+                for (long i = 0; i < V; ++i) z[i] *= k;
                 z[t] -= scale;
             });
             double total = 0;
