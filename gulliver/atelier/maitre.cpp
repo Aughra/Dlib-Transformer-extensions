@@ -60,6 +60,9 @@ namespace
         std::unique_ptr<cpu_runtime> rt;
         std::vector<int> stops;
         std::vector<float> logits;
+        // Les questions rendues avec le raisonnement ouvert (commande reponses-raisonnees), pour un apprenti qui
+        // doit aussi deviner les raisonnements du modèle.
+        bool raisonnement = false;
 
         maitre(const char* path, thread_pool& pool, metal_device& gpu, long context, long sequences)
         {
@@ -91,6 +94,7 @@ namespace
             messages[0].content = question;
             render_options opt;
             current_dates(opt);
+            opt.reasoning = raisonnement && format->supports_reasoning();
             std::vector<prompt_piece> pieces;
             format->render(messages, opt, pieces);
             return chat_format::tokenize(tok, pieces);
@@ -214,10 +218,11 @@ int main(int argc, char** argv)
     try
     {
         const std::string commande = argc > 1 ? argv[1] : "";
-        if (argc < 5 || (commande != "questions" && commande != "reponses"))
+        if (argc < 5 || (commande != "questions" && commande != "reponses" && commande != "reponses-raisonnees"))
         {
             std::printf("usage: atelier_maitre questions grand.gguf themes.txt questions.txt [par_theme=10]\n"
-                        "       atelier_maitre reponses grand.gguf questions.txt lecons.bin [tokens=400] [debut=0] [nombre=0]\n");
+                        "       atelier_maitre reponses grand.gguf questions.txt lecons.bin [tokens=400] [debut=0] [nombre=0]\n"
+                        "       atelier_maitre reponses-raisonnees ... (the same, with the reasoning of the model open)\n");
             return 2;
         }
         std::string why;
@@ -273,6 +278,9 @@ int main(int argc, char** argv)
         if (debut > 0) questions.erase(questions.begin(), questions.begin() + std::min<long>(debut, static_cast<long>(questions.size())));
         if (nombre > 0 && nombre < static_cast<long>(questions.size())) questions.resize(static_cast<size_t>(nombre));
         maitre m(argv[2], pool, *gpu, 2048 + max_new, sequences);
+        m.raisonnement = commande == "reponses-raisonnees";
+        if (m.raisonnement && !m.format->supports_reasoning())
+            throw std::runtime_error("the model does not reason");
         std::ofstream out(argv[4], std::ios::binary | std::ios::app);
         if (!out) throw std::runtime_error(std::string("cannot write ") + argv[4]);
         long faites = 0, tokens = 0;
