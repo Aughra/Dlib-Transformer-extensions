@@ -2,6 +2,20 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.5.0 — 5 décembre 2026
+
+### Performances
+
+- **L'apprenti de Granite 4.2 8B a été instruit par le modèle lui-même** : un atelier de distillation (ci-dessous) a fait écrire au 8B 4 788 réponses, puis a affiné Granite 4.0 350M dessus. Sur ses leçons de contrôle, l'élève devine le token du 8B dans 65,7 % des cas, contre 56,0 % pour le 350M d'origine. Mesures alternées dans le moteur sur le Mac mini (40 questions de l'épreuve, réponses gloutonnes, 200 tokens au plus, deux tours) : sans raisonnement, Granite 4.2 8B seul 55,2 à 55,6 tokens/s, avec le 350M instruit 74,3 à 75,4 (**+35 %**) ; avec le raisonnement ouvert, 53,5 seul contre 67,1 (**+25 %**). Les réponses restent celles du 8B : chaque token proposé est vérifié.
+- Le modèle instruit n'est pas livré avec Gulliver : il se fabrique sur le Mac avec les deux outils ci-dessous, puis s'installe comme n'importe quel modèle dans l'onglet « Modèles ».
+
+### Outils
+
+- **L'atelier, premier chantier** : `bin/atelier_maitre` fait écrire au grand modèle les leçons de son apprenti — `questions` (le modèle rédige des questions sur 202 thèmes publics ; aucune conversation de l'utilisateur n'est lue), `reponses` et `reponses-raisonnees` (ses réponses gloutonnes, raisonnement fermé ou ouvert, 8 séquences par passe sur le GPU, rangées en tokens dans un fichier binaire).
+- `bin/atelier_eleve` instruit l'apprenti sur ces leçons : passe avant et arrière écrites à la main, produits par Accelerate, AdamW, perte sur les tokens de la réponse seulement, et réécriture du GGUF en Q8_0. Ses commandes : `verifier` (gradients contre différences finies, écart relatif 7·10⁻⁷ au plus), `comparer` (ses logits contre ceux du moteur), `mesurer` (accord avec le maître) et `instruire`.
+
+---
+
 ## 8.4.0 — 4 décembre 2026
 
 ### Performances

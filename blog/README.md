@@ -84,5 +84,6 @@ Chaque sujet est proposé par l'humain. Le premier jet vient de l'humain, et rel
 76. [Deux maisons sous un toit, et une langue de moins](76-deux-maisons-et-une-langue.md)
 77. [Le carton de dlib](77-le-carton-de-dlib.md)
 78. [L’apprenti](78-l-apprenti.md)
+79. [L’élève](79-l-eleve.md)
 
 Pseudalis a eu son propre carnet, clos à son épisode 8, quand il est devenu l’anonymisation de Gulliver : [le blog de Pseudalis](pseudalis/README.md).
