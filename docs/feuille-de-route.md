@@ -376,3 +376,12 @@ Les exemples sont classés **du plus utile au moins utile pour le Mac** (X1 à X
 1. Les produits de matrices de la passe avant de l'élève passent sur Metal, puis ceux de la passe arrière, puis le pas d'AdamW (l'ordre de l'archive : avant, arrière, optimiseur).
 2. **Critères vérifiables** : gradients identiques au chemin processeur dans une tolérance écrite noir sur blanc (l'archive tenait 7,8·10⁻⁶ contre des différences finies) ; un entraînement complet refait l'élève 2 avec le même accord à peu de chose près ; vitesse d'entraînement mesurée **en alternance** processeur / GPU, dans la même séance, et le gain annoncé tel qu'il est.
 3. Ensuite seulement, I1 (recouvrir la dictée et l'entraînement) prend son sens, puisque les deux étapes se disputeraient alors le GPU.
+
+**Reconnaissance du terrain (2026-12-06, lecture seule, en attendant la machine libre)** : tout le calcul de l'entraîneur
+passe par **une seule fonction**, `mm` (`gulliver/atelier/eleve.cpp`, ligne 65 pour les `float`, 72 pour les `double`),
+une enveloppe de `cblas_sgemm`. Elle est appelée 27 fois : 11 dans la passe avant, 16 dans la passe arrière. Le
+portage a donc un point d'entrée unique, et le chemin processeur reste disponible sans `#ifdef` pour servir de juge.
+Trois de ces appels portent sur le vocabulaire entier (lignes 357, 427 et 428 : la projection, puis ses deux
+gradients) : ce sont les mêmes dimensions qui ont rendu le rejeu des leçons coûteux, et donc le premier endroit à
+regarder — mais **la part exacte du temps n'est pas mesurée** ; elle le sera par instrumentation du chemin processeur,
+sur une machine au repos, avant d'écrire la moindre ligne de Metal.
