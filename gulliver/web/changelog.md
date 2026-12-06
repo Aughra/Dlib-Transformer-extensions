@@ -2,6 +2,21 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.6.0 — 6 décembre 2026
+
+### Atelier
+
+- L'apprenti peut désormais apprendre sur la **distribution complète** du modèle enseignant, et non sur son seul mot préféré. `atelier_maitre distributions` rejoue des leçons déjà écrites pour y ajouter, à chaque position, les seize mots les plus probables et leurs probabilités ; `atelier_eleve instruire` accepte un septième argument, le poids de cette distribution dans la cible (0 : le mot choisi seul, comme avant ; 1 : la distribution seule).
+- Sur les 4 788 leçons du corpus, à réglages égaux et sur les mêmes leçons de contrôle, l'accord de l'apprenti avec le modèle enseignant passe de 65,73 % (poids 0) à 66,05 % (poids 0,5) puis **66,22 %** (poids 1,0), et sa perte de validation de 1,4894 à 1,4014.
+- Le rejeu des leçons confirme leur qualité : sur 1 682 369 positions, le mot le plus probable du modèle enseignant est celui qu'il avait écrit dans 99,959 % des cas, et les seize mots gardés portent 0,9987 de sa probabilité.
+
+### Outils
+
+- `atelier_eleve gemm modele.gguf` compare le produit de matrices du processeur (Accelerate) à celui du GPU sur les formes que l'entraînement emploie vraiment, en mesures alternées, avec l'écart numérique entre les deux.
+- Deux réglages de diagnostic de l'entraînement : `ATELIER_PROFIL=1` relève le temps de chacun des trente produits de matrices, avec sa part et la part cumulée, et `ATELIER_PAS=N` arrête l'entraînement après N pas sans écrire de modèle.
+
+---
+
 ## 8.5.0 — 5 décembre 2026
 
 ### Performances

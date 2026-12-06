@@ -36,6 +36,70 @@ gratuit. Mais ces chiffres sont **estimés**, et un plan ne se fonde pas sur une
 
 Critère : un tableau des 30 sites, temps et part, dans ce fichier. Rien ne s'écrit en Metal avant lui.
 
+### Comment instrumenter (plan de l'étape 0, relu trois fois)
+
+- `mm` reçoit un paramètre par défaut `std::source_location` : les **30 appels ne changent pas d'un caractère**, et
+  chaque site s'étiquette tout seul par sa ligne et le nom de sa fonction (`avant`, `arriere`). C++23 est le
+  standard du projet depuis 7.13.1.
+- Une table statique de taille fixe, indexée par la ligne modulo sa taille, de `std::atomic<uint64_t>` : les
+  produits par tête d'attention sont appelés **depuis plusieurs fils** (`pour(H, …)`), donc des compteurs
+  ordinaires seraient faux. On range les nanosecondes, le nombre d'appels, et `M · N · K` (les FLOPs se déduisent :
+  deux opérations par terme).
+- Tout est derrière un booléen statique lu une fois (`ATELIER_PROFIL=1`) : profil éteint, le coût est un test.
+- À la fin de l'entraînement, un tableau **trié par temps décroissant** avec la part de chacun **et la part
+  cumulée** : c'est la part cumulée qui dit où il devient inutile de porter davantage.
+
+*Première relecture (suppression)* : retiré l'idée d'une table associative par chaîne de caractères, et celle de
+calculer les FLOPs à la main à chaque site — `mm` connaît `M`, `N` et `K`, cela suffit.
+*Deuxième relecture (ajout)* : les atomiques, après avoir vu que `pour(H, …)` appelle `mm` depuis plusieurs fils ;
+et la distinction passe avant / passe arrière, gratuite puisque `source_location` donne le nom de la fonction.
+*Troisième relecture (changement)* : le tableau de sortie donne la part **cumulée** et non seulement la part de
+chacun ; et l'horloge n'est lue que si le profil est allumé, pour que la mesure ne se mesure pas elle-même.
+
+## Ce que l'étape 0 a répondu (2026-12-06, Mac mini M5 Pro, charge 1,9 à 4,7, `nice -n 10`)
+
+Dix pas d'entraînement, `ATELIER_PROFIL=1 ATELIER_PAS=10`, sur l'apprenti Granite 4.0 350M (D = 1024, F = 2048,
+V = 100 352) et les 4 788 leçons. Les trente sites sont relevés ; en temps **mural** (les six sites de l'attention
+tournent dans dix-huit fils, leur temps additionné valait 28,6 % alors qu'ils ne pèsent que 8,0 %) :
+
+| Part du temps d'entraînement | |
+|---|---|
+| Les gros produits séquentiels (projections QKVO, MLP) | ~56,5 % |
+| Le bloc du vocabulaire (projection et ses deux gradients) | 17,1 % |
+| L'attention tête par tête, six sites | 8,0 % |
+| Le reste : normes, SiLU, softmax, AdamW, lecture des leçons | 18,4 % |
+
+Les gros produits tournent déjà à **1 400 à 2 100 GFLOP/s** sur le processeur : Accelerate exploite les
+accélérateurs matriciels du M5. D'où une étape 0 bis, que le plan n'avait pas prévue : **le GPU fait-il mieux ?**
+(`atelier_eleve gemm apprenti.gguf`, mesures alternées, formes lues dans le modèle)
+
+| Forme | Processeur | GPU | Rapport |
+|---|---|---|---|
+| vocabulaire, 400 × 100 352 × 1024 | 2 472 GF/s | 4 604 GF/s | **×1,86** |
+| MLP porte et montée, 400 × 2 048 × 1 024 | 1 785 | 3 297 | **×1,85** |
+| MLP descente, 400 × 1 024 × 2 048 | 1 793 | 3 013 | **×1,68** |
+| attention requêtes, 400 × 1 024 × 1 024 | 1 353 | 1 159 | ×0,86 |
+| attention sortie, 400 × 1 024 × 1 024 | 1 373 | 1 123 | ×0,82 |
+
+Deux conclusions, dont une mauvaise nouvelle qu'il vaut mieux connaître avant d'écrire mille lignes de Metal.
+
+1. **Le GPU ne gagne que sur les matrices larges.** Il donne ×1,7 à ×1,9 dès qu'une dimension dépasse deux mille,
+   et il **perd 15 à 20 %** sur les carrés de 1 024 — c'est-à-dire sur les quatre projections de l'attention. En
+   mettant ces parts ensemble, le portage complet des produits vaut de l'ordre de **×1,25**, pas un facteur. X9
+   reste à faire, mais ce n'est pas le chantier décisif qu'on croyait, et le dire maintenant évite de le vendre
+   trop cher. Le vrai facteur, s'il existe, est ailleurs : la demi-précision sur le GPU (×2 de plus, mais la
+   justesse de l'entraînement est alors à prouver), ou les 18,4 % qui ne sont pas des produits.
+2. **Bonne nouvelle inattendue : aucun risque numérique.** Sur les cinq formes, le résultat du GPU est identique à
+   celui d'Accelerate **au bit près** (écart relatif exactement 0, échelle des valeurs 0,13 à 0,18, vérifié deux
+   fois et l'échelle affichée exprès pour qu'un zéro ne puisse pas cacher un résultat nul). Les tolérances prévues
+   aux étapes suivantes se révèlent donc larges ; on les garde, car rien ne garantit que cela tienne sur toutes les
+   formes, mais la dérive de calcul n'est pas le danger qu'on redoutait.
+
+**Ordre revu en conséquence** : porter d'abord ce qui gagne (le bloc du vocabulaire, puis les deux produits du MLP),
+laisser les quatre projections de l'attention sur le processeur — où elles sont plus rapides —, et mesurer après
+chaque bloc. Le seuil de l'étape 3 n'est plus une taille à trouver : c'est « une dimension au-dessus de deux
+mille », à confirmer.
+
 ## Étape 1 — généraliser le pont `gemm` aux trois transpositions
 
 Petit changement, sans lequel les deux tiers des appels n'ont pas de chemin GPU.
@@ -134,6 +198,13 @@ sauf dans la réduction de la norme).
    identique.
 5. **Ne pas recompiler pendant un entraînement.** Réécrire `atelier_eleve` pendant qu'il tourne le fait tomber.
    Un entraînement long et une compilation ne cohabitent pas ; au besoin, un dossier de build à part.
+6. **Les produits par tête sont dans une région parallèle.** Quatre sites (l. 313, 325, 480-481, 491-492) vivent
+   dans un `pour(H, …)` qui répartit les têtes sur les cœurs. Un `MTLCommandBuffer` n'est pas partageable entre
+   fils : les porter n'est donc pas un remplacement mais une **restructuration** — sortir de la région parallèle et
+   grouper les têtes en un seul produit par lot. Les matrices d'une tête à l'autre sont séparées par un pas
+   constant (`hd` floats en colonnes), donc le produit groupé de MPS est peut-être utilisable tel quel ; à
+   vérifier, car MPS n'admet pas n'importe quel `matrixBytes`. En attendant, ces quatre sites restent sur le
+   processeur, où ils tournent déjà en parallèle.
 
 ## Critères vérifiables du chantier
 

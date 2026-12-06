@@ -7,6 +7,7 @@
 
         atelier_eleve verifier                                    # passe arrière contre différences finies
         atelier_eleve comparer apprenti.gguf lecons.bin           # passe avant contre le moteur de Gulliver
+        atelier_eleve gemm     apprenti.gguf [essais=5]           # Accelerate contre le GPU, formes de l'entraîneur
         atelier_eleve mesurer  apprenti.gguf lecons.bin           # perte et accord sur les leçons de validation
         atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16] [lambda=0]
 
@@ -30,6 +31,7 @@
 #include <dispatch/dispatch.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -40,12 +42,14 @@
 #include <memory>
 #include <numeric>
 #include <random>
+#include <source_location>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "../engine/cpu_runtime.h"
+#include "../engine/metal_device.h"
 #include "../engine/model_config.h"
 #include "../engine/model_file.h"
 #include "../engine/qkernels.h"
@@ -61,13 +65,130 @@ namespace
     // ------------------------------------------------------------------------------------------------------------
     // Petits outils de calcul, en float ou en double.
 
+    /*
+        Le relevé des produits de matrices (chantier X9, étape 0 : savoir où va le temps avant d'écrire du Metal).
+        Chaque appel de mm s'étiquette tout seul par sa ligne, grâce au paramètre std::source_location que le
+        compilateur remplit : les trente sites d'appel n'ont pas une ligne à changer.  Éteint (ATELIER_PROFIL non
+        mis à 1), le relevé ne coûte qu'un test de booléen, et l'horloge n'est pas même lue.  Les compteurs sont
+        atomiques : les produits par tête d'attention sont appelés depuis plusieurs fils (pour(H, …)).
+    */
+    const bool profil_mm = []() { const char* e = std::getenv("ATELIER_PROFIL"); return e && *e == '1'; }();
+
+    struct site_mm
+    {
+        std::atomic<uint64_t> ns{ 0 }, appels{ 0 }, termes{ 0 };   // termes : la somme des M·N·K
+        std::atomic<unsigned> ligne{ 0 };
+        const char* fonction = nullptr;
+    };
+    site_mm sites_mm[128];   // une entrée par ligne d'appel, trouvée par sondage linéaire : jamais deux sites confondus
+
+    void relever_mm(const std::source_location& ou, long M, long N, long K, uint64_t ns)
+    {
+        const unsigned ligne = static_cast<unsigned>(ou.line());
+        for (unsigned i = 0; i < 128; ++i)
+        {
+            site_mm& s = sites_mm[(ligne + i) % 128];
+            unsigned vu = s.ligne.load(std::memory_order_acquire);
+            if (vu == 0 && s.ligne.compare_exchange_strong(vu, ligne)) { s.fonction = ou.function_name(); vu = ligne; }
+            if (vu != ligne) continue;   // la place est prise par un autre site : on sonde la suivante
+            s.ns += ns;
+            s.appels += 1;
+            s.termes += static_cast<uint64_t>(M) * static_cast<uint64_t>(N) * static_cast<uint64_t>(K);
+            return;
+        }
+    }
+
+    // « avant » ou « arriere » plutôt que la signature complète que donne source_location.
+    const char* passe_de(const char* fonction)
+    {
+        if (!fonction) return "?";
+        if (std::strstr(fonction, "::arriere(")) return "arriere";
+        if (std::strstr(fonction, "::avant(")) return "avant";
+        return fonction;
+    }
+
+    /*
+        Les produits par tête d'attention tournent dans une région parallèle (pour(H, …) et pour(KVH, …)) : la somme
+        de leurs durées additionne les fils et dépasse donc le temps réellement écoulé.  On mesure à part le temps
+        **mural** de ces deux régions, seul comparable aux sites séquentiels.
+    */
+    std::atomic<uint64_t> mural_tetes[2]{ { 0 }, { 0 } };   // 0 : passe avant, 1 : passe arrière
+
+    struct chrono_mural
+    {
+        int lequel;
+        clock_type::time_point t0;
+        explicit chrono_mural(int l) : lequel(l), t0(profil_mm ? clock_type::now() : clock_type::time_point{}) {}
+        ~chrono_mural()
+        {
+            if (profil_mm)
+                mural_tetes[lequel] += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    clock_type::now() - t0).count());
+        }
+    };
+
+    // Remet les compteurs à zéro : la validation d'avant l'entraînement passe aussi par mm, et elle ne fait que des
+    // passes avant — la compter fausserait la part de la passe arrière.
+    void oublier_profil_mm()
+    {
+        for (site_mm& s : sites_mm) { s.ns = 0; s.appels = 0; s.termes = 0; }   // la ligne reste : le site est le même
+        mural_tetes[0] = 0;
+        mural_tetes[1] = 0;
+    }
+
+    // Le tableau des sites, du plus coûteux au moins, avec la part de chacun et la part cumulée : c'est elle qui
+    // dit où il devient inutile de porter davantage sur le GPU.
+    void afficher_profil_mm(double mural = 0)
+    {
+        if (!profil_mm) return;
+        std::vector<const site_mm*> v;
+        uint64_t total = 0;
+        for (const site_mm& s : sites_mm)
+            if (s.appels.load() != 0) { v.push_back(&s); total += s.ns.load(); }
+        if (total == 0) return;
+        std::sort(v.begin(), v.end(), [](const site_mm* a, const site_mm* b) { return a->ns.load() > b->ns.load(); });
+        std::printf("\nles produits de matrices, du plus coûteux au moins (ATELIER_PROFIL=1) :\n");
+        std::printf("  ligne  passe    appels      secondes   part   cumul   GFLOP/s\n");
+        double cumul = 0;
+        for (const site_mm* s : v)
+        {
+            const double sec = static_cast<double>(s->ns.load()) / 1e9;
+            const double part = 100.0 * static_cast<double>(s->ns.load()) / static_cast<double>(total);
+            cumul += part;
+            std::printf("  %5u  %-8s %8llu  %10.3f  %5.1f%%  %5.1f%%  %8.1f\n", s->ligne.load(),
+                        passe_de(s->fonction), static_cast<unsigned long long>(s->appels.load()), sec, part,
+                        cumul, sec > 0 ? 2e-9 * static_cast<double>(s->termes.load()) / sec : 0.0);
+        }
+        std::printf("  total %.3f s de produits de matrices", static_cast<double>(total) / 1e9);
+        if (mural > 0) std::printf(", pour %.3f s d'entraînement (temps mural)", mural);
+        std::printf("\n");
+        /*
+            Les sites appelés dans une région parallèle additionnent les fils : leur seconde ne vaut pas celle d'un
+            site séquentiel.  Le temps mural des deux régions de l'attention les remet à l'échelle.
+        */
+        const double av = static_cast<double>(mural_tetes[0].load()) / 1e9;
+        const double ar = static_cast<double>(mural_tetes[1].load()) / 1e9;
+        if (av > 0 || ar > 0)
+        {
+            std::printf("  dont l'attention tête par tête, en temps mural : %.3f s à l'aller, %.3f s au retour", av, ar);
+            if (mural > 0) std::printf(" (%.1f %% de l'entraînement)", 100.0 * (av + ar) / mural);
+            std::printf("\n  (leurs sites ci-dessus additionnent les fils : leurs secondes ne sont pas comparables"
+                        " aux autres, leurs GFLOP/s le sont)\n");
+        }
+    }
+
     // C[M×N] = alpha · op(A) · op(B) + beta · C, matrices rangées par lignes.
     void mm(bool ta, bool tb, long M, long N, long K, float alpha, const float* A, long lda, const float* B, long ldb,
-            float beta, float* C, long ldc)
+            float beta, float* C, long ldc, const std::source_location& ou = std::source_location::current())
     {
+        const auto t0 = profil_mm ? clock_type::now() : clock_type::time_point{};
         cblas_sgemm(CblasRowMajor, ta ? CblasTrans : CblasNoTrans, tb ? CblasTrans : CblasNoTrans,
                     static_cast<int>(M), static_cast<int>(N), static_cast<int>(K), alpha, A, static_cast<int>(lda),
                     B, static_cast<int>(ldb), beta, C, static_cast<int>(ldc));
+        if (profil_mm)
+            relever_mm(ou, M, N, K,
+                       static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                           clock_type::now() - t0).count()));
     }
     void mm(bool ta, bool tb, long M, long N, long K, double alpha, const double* A, long lda, const double* B,
             long ldb, double beta, double* C, long ldc)
@@ -307,6 +428,7 @@ namespace
                 rope(G.k.data(), T, f.KVH, false);
                 G.P.assign(static_cast<size_t>(H * T * T), R(0));
                 G.O.assign(static_cast<size_t>(T * Dq), R(0));
+                { chrono_mural ch(0);
                 pour(H, [&](long h) {
                     const long kg = h / grp;
                     R* P = G.P.data() + static_cast<size_t>(h * T * T);
@@ -323,7 +445,7 @@ namespace
                         for (long j = i + 1; j < T; ++j) row[j] = 0;
                     }
                     mm(false, false, T, hd, T, R(1), P, T, G.v.data() + kg * hd, Dkv, R(0), G.O.data() + h * hd, Dq);
-                });
+                }); }
                 std::vector<R> a(static_cast<size_t>(T * D));
                 mm(false, true, T, D, Dq, R(1), G.O.data(), Dq, w.p(c.wo), Dq, R(0), a.data(), D);
                 for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
@@ -472,6 +594,7 @@ namespace
                 std::fill(dk.begin(), dk.end(), R(0));
                 std::fill(dv.begin(), dv.end(), R(0));
                 // Une tête de clés à la fois par fil : ses têtes de requêtes ajoutent dans les mêmes dk et dv.
+                { chrono_mural ch(1);
                 pour(f.KVH, [&](long kg) {
                     std::vector<R> dP(static_cast<size_t>(T * T));
                     for (long h = kg * grp; h < (kg + 1) * grp; ++h)
@@ -491,7 +614,7 @@ namespace
                         mm(false, false, T, hd, T, R(1), dP.data(), T, G.k.data() + kg * hd, Dkv, R(0), dq.data() + h * hd, Dq);
                         mm(true, false, T, hd, T, R(1), dP.data(), T, G.q.data() + h * hd, Dq, R(1), dk.data() + kg * hd, Dkv);
                     }
-                });
+                }); }
                 rope(dq.data(), T, H, true);
                 rope(dk.data(), T, f.KVH, true);
                 mm(true, false, Dq, D, T, R(1), dq.data(), Dq, G.xn.data(), D, R(1), d.p(cd.wq), D);
@@ -852,6 +975,83 @@ namespace
     }
 
     // Les logits de l'élève contre ceux du moteur de Gulliver (processeur, poids développés en float).
+    /*
+        Le banc des produits de matrices : Accelerate (le chemin actuel de l'entraîneur) contre le GPU, sur les
+        formes que l'entraîneur emploie vraiment, lues dans le GGUF de l'apprenti.  C'est l'étape 0 bis du chantier
+        X9 : les gros produits tournent déjà à plus de 1 400 GFLOP/s sur le processeur du Mac, et porter sur le GPU
+        n'aurait aucun sens s'il ne faisait pas mieux.  Mesures alternées (processeur, GPU, processeur, GPU…) dans
+        la même séance, comme l'exige la règle de mesure, et l'écart numérique est contrôlé : une vitesse sans
+        justesse ne vaudrait rien.  Le GPU travaille dans ses propres tampons, mais la mémoire du Mac étant unifiée
+        il n'y a aucune copie : le processeur remplit les mêmes octets.
+    */
+    int banc_gemm(const std::string& path, long essais)
+    {
+        auto file = std::make_shared<model_file>(path);
+        model_config cfg = read_model_config(*file);
+        poids<float> w = charger(*file, cfg);
+        const forme& f = w.f;
+        std::string pourquoi;
+        std::unique_ptr<metal_device> gpu = metal_device::open(pourquoi);
+        if (!gpu) { std::printf("pas de GPU : %s\n", pourquoi.c_str()); return 1; }
+        const long T = 400;   // la longueur d'une leçon moyenne
+        struct cas { const char* quoi; long M, N, K; };
+        const cas tests[] = {
+            { "vocabulaire (aller)", T, f.V, f.D },
+            { "MLP, porte et montée", T, f.F, f.D },
+            { "MLP, descente", T, f.D, f.F },
+            { "attention, requêtes", T, f.Dq(), f.D },
+            { "attention, sortie", T, f.D, f.Dq() },
+        };
+        std::printf("GPU : %s ; modèle D=%ld F=%ld V=%ld Dq=%ld ; %ld essais par configuration\n",
+                    gpu->name().c_str(), f.D, f.F, f.V, f.Dq(), essais);
+        std::printf("charge : %s\n\n", [] { double l[3]{}; getloadavg(l, 3);
+                     static char b[64]; std::snprintf(b, sizeof b, "%.2f %.2f %.2f", l[0], l[1], l[2]); return b; }());
+        std::printf("  configuration            M     N     K   processeur       GPU    rapport   écart relatif\n");
+        for (const cas& c : tests)
+        {
+            const size_t na = static_cast<size_t>(c.M) * c.K, nb = static_cast<size_t>(c.N) * c.K,
+                         nc = static_cast<size_t>(c.M) * c.N;
+            metal_buffer A = gpu->allocate(4 * na), B = gpu->allocate(4 * nb), C = gpu->allocate(4 * nc);
+            float* a = static_cast<float*>(A.contents());
+            float* b = static_cast<float*>(B.contents());
+            float* cg = static_cast<float*>(C.contents());
+            std::mt19937 rng(7);
+            std::uniform_real_distribution<float> u(-0.05f, 0.05f);
+            for (size_t i = 0; i < na; ++i) a[i] = u(rng);
+            for (size_t i = 0; i < nb; ++i) b[i] = u(rng);
+            std::vector<float> ref(nc, 0.0f);
+            double tc = 1e30, tg = 1e30;   // le meilleur temps de chacun : le moins pollué par le reste de la machine
+            for (long e = 0; e < essais; ++e)
+            {
+                // Le processeur, dans son propre tableau : le résultat du GPU reste intact pour la comparaison.
+                auto t0 = clock_type::now();
+                mm(false, true, c.M, c.N, c.K, 1.0f, a, c.K, b, c.K, 0.0f, ref.data(), c.N);
+                tc = std::min(tc, std::chrono::duration<double>(clock_type::now() - t0).count());
+                std::fill_n(cg, nc, 0.0f);
+                t0 = clock_type::now();
+                auto cmd = gpu->begin();
+                cmd->gemm(A, static_cast<unsigned>(c.M), static_cast<unsigned>(c.K), static_cast<unsigned>(c.K),
+                          B, static_cast<unsigned>(c.N), static_cast<unsigned>(c.K),
+                          C, static_cast<unsigned>(c.N), 1.0f, 0.0f);
+                cmd->finish();
+                tg = std::min(tg, std::chrono::duration<double>(clock_type::now() - t0).count());
+            }
+            double worst = 0, echelle = 0;
+            for (size_t i = 0; i < nc; ++i)
+            {
+                worst = std::max(worst, std::fabs(static_cast<double>(cg[i]) - ref[i]));
+                echelle = std::max(echelle, std::fabs(static_cast<double>(ref[i])));
+            }
+            const double flops = 2.0 * static_cast<double>(c.M) * c.N * c.K;
+            // L'échelle est affichée exprès : un écart nul ne prouve rien si le résultat lui-même est nul.
+            std::printf("  %-22s %4ld %5ld %5ld  %6.0f GF/s %6.0f GF/s  ×%5.2f  %8.1e  (échelle %.3f)\n", c.quoi,
+                        c.M, c.N, c.K, 1e-9 * flops / tc, 1e-9 * flops / tg, tc / tg,
+                        echelle > 0 ? worst / echelle : -1.0, echelle);
+            std::fflush(stdout);
+        }
+        return 0;
+    }
+
     int comparer(const std::string& path, const std::string& lecons)
     {
         auto file = std::make_shared<model_file>(path);
@@ -977,6 +1177,7 @@ namespace
         d.disposer(w.f); m1.disposer(w.f); m2.disposer(w.f);
         const long par_epoque = (static_cast<long>(train.size()) + lot - 1) / lot;
         const long total = par_epoque * epoques, chauffe = std::min<long>(30, total / 10 + 1);
+        const long arret_pas = []() { const char* e = std::getenv("ATELIER_PAS"); return e ? std::atol(e) : 0L; }();
         const float b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
         std::mt19937 rng(1234);
         std::vector<size_t> ordre(train.size());
@@ -986,6 +1187,7 @@ namespace
         long tokens_vus = 0;
         std::vector<long> rows;
         std::vector<int> targets;
+        oublier_profil_mm();
         for (long e = 0; e < epoques; ++e)
         {
             std::shuffle(ordre.begin(), ordre.end(), rng);
@@ -1046,6 +1248,14 @@ namespace
                     std::printf("  validation (%zu lessons): loss %.4f, agreement %.2f %%\n", vpetit.size(), vp, 100 * va);
                     std::fflush(stdout);
                 }
+                // ATELIER_PAS=N arrête après N pas, sans écrire de modèle : c'est l'entraînement court du relevé
+                // des produits de matrices (chantier X9, étape 0), qui n'a pas besoin d'un élève au bout.
+                if (arret_pas > 0 && pas >= arret_pas)
+                {
+                    std::printf("arrêt demandé après %ld pas (ATELIER_PAS) ; aucun modèle écrit\n", pas);
+                    afficher_profil_mm(std::chrono::duration<double>(clock_type::now() - t0).count());
+                    return 0;
+                }
             }
             ecrire_gguf(*file, w, sortie);
             std::printf("epoch %ld written to %s\n", e + 1, sortie.c_str());
@@ -1053,6 +1263,7 @@ namespace
         }
         evaluer(w, valid, vp, va);
         std::printf("after: validation (%zu lessons) loss %.4f, agreement %.2f %%\n", valid.size(), vp, 100 * va);
+        afficher_profil_mm(std::chrono::duration<double>(clock_type::now() - t0).count());
         return 0;
     }
 }
@@ -1064,6 +1275,7 @@ int main(int argc, char** argv)
         const std::string c = argc > 1 ? argv[1] : "";
         if (c == "verifier") return verifier();
         if (c == "comparer" && argc >= 4) return comparer(argv[2], argv[3]);
+        if (c == "gemm" && argc >= 3) return banc_gemm(argv[2], argc > 3 ? std::atol(argv[3]) : 5);
         if (c == "mesurer" && argc >= 4) return mesurer(argv[2], argv[3]);
         if (c == "instruire" && argc >= 5)
             return instruire(argv[2], argv[3], argv[4], argc > 5 ? std::atol(argv[5]) : 2,
@@ -1072,8 +1284,12 @@ int main(int argc, char** argv)
         std::printf("usage: atelier_eleve verifier\n"
                     "       atelier_eleve comparer apprenti.gguf lecons.bin\n"
                     "       atelier_eleve mesurer apprenti.gguf lecons.bin\n"
+                    "       atelier_eleve gemm apprenti.gguf [essais=5]\n"
                     "       atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16]"
-                    " [lambda=0]\n");
+                    " [lambda=0]\n"
+                    "\n"
+                    "       ATELIER_PROFIL=1  relève le temps de chacun des produits de matrices de l'entraînement\n"
+                    "       ATELIER_PAS=N     arrête l'entraînement après N pas, sans écrire de modèle\n");
         return 2;
     }
     catch (const std::exception& e)

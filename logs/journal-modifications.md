@@ -1,3 +1,10 @@
+## 2026-12-06 — Gulliver 8.6.0 : l'apprenti instruit sur les distributions, et le relevé des produits de matrices
+
+- **Quoi** : fin du chantier X1 et étape 0 du chantier X9. X1 : trois entraînements à réglages identiques, mêmes leçons et mêmes 239 leçons de contrôle, qui départagent le poids de la distribution du maître dans la cible — accord 65,73 % (λ=0), 66,05 % (λ=0,5), **66,22 %** (λ=1,0), perte de validation 1,4894 → 1,4014 ; l'élève 4 (λ=1,0) est retenu et relu sans faute par le moteur. X9 étape 0 : relevé des trente produits de matrices de l'entraînement (`ATELIER_PROFIL=1`, `ATELIER_PAS=N`), puis banc `atelier_eleve gemm` qui compare Accelerate au GPU sur les formes réelles.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, `gulliver/web/openapi.json`, `gulliver/anonymisation/web/openapi.json`, `gulliver/web/changelog.md`, `logs/plan-x9-entraineur-gpu.md`, `logs/nuit-2026-12-06.md`.
+- **Pourquoi** : savoir si la cible douce enseigne mieux (oui, mais de peu), et savoir où va le temps de l'entraînement avant d'écrire du Metal (le relevé a renversé le plan deux fois : l'attention ne pèse que 8 % et non 28,6 %, et le GPU perd sur les matrices carrées de 1 024).
+- **Étapes** : rejeu des 4 788 leçons avec les distributions ; trois entraînements ; `comparer` sur l'élève 4 ; relevé corrigé de deux défauts (collisions de la table, fils additionnés) ; banc `gemm` ; notes de version 8.6.0 ; `verifier` et `test_openapi` repassés ; commit, push.
+
 ## 2026-12-06 — Écrire le plan de codage de X9 (l'entraîneur sur le GPU), relu trois fois
 
 - **Quoi** : plan de codage du chantier X9, en sept étapes, avec ses tolérances, ses risques et ses critères, et la trace de ses trois relectures. Fruits de la lecture du code : tout le calcul de l'entraîneur passe par une seule fonction (`mm`, 30 appels, 3 transpositions dont une seule câblée dans le pont Metal) ; la mémoire unifiée permet un **allocateur** plutôt que des copies ; le bloc du vocabulaire ne pèse, à l'estime, qu'environ un quart du travail, d'où une étape 0 de mesure avant tout code.
