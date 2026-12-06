@@ -385,3 +385,9 @@ Trois de ces appels portent sur le vocabulaire entier (lignes 357, 427 et 428 : 
 gradients) : ce sont les mêmes dimensions qui ont rendu le rejeu des leçons coûteux, et donc le premier endroit à
 regarder — mais **la part exacte du temps n'est pas mesurée** ; elle le sera par instrumentation du chemin processeur,
 sur une machine au repos, avant d'écrire la moindre ligne de Metal.
+
+**Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
+trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul
+d'ordre de grandeur donne au bloc du vocabulaire environ un quart du travail seulement, soit un gain plafonné à
+×1,35 s'il était seul porté ; et il porte des **blocs** de calcul, non des appels isolés, pour ne pas payer une
+synchronisation par produit.

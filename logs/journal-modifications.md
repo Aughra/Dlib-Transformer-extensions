@@ -1,3 +1,10 @@
+## 2026-12-06 — Écrire le plan de codage de X9 (l'entraîneur sur le GPU), relu trois fois
+
+- **Quoi** : plan de codage du chantier X9, en sept étapes, avec ses tolérances, ses risques et ses critères, et la trace de ses trois relectures. Fruits de la lecture du code : tout le calcul de l'entraîneur passe par une seule fonction (`mm`, 30 appels, 3 transpositions dont une seule câblée dans le pont Metal) ; la mémoire unifiée permet un **allocateur** plutôt que des copies ; le bloc du vocabulaire ne pèse, à l'estime, qu'environ un quart du travail, d'où une étape 0 de mesure avant tout code.
+- **Fichiers** : `logs/plan-x9-entraineur-gpu.md` (neuf), `docs/feuille-de-route.md` (renvoi depuis le chantier 2).
+- **Pourquoi** : la règle du jour demande un plan long relu trois fois avant de coder ; et les entraînements de X1 occupaient le processeur, ce qui interdisait de recompiler `atelier_eleve` — le temps était bon à cela.
+- **Étapes** : lecture de `eleve.cpp`, `metal_device.h`, `metal_device.swift` ; plan écrit puis relu trois fois (suppression du portage appel par appel, ajout de l'étape 0, changement du critère de réussite) ; commit, push.
+
 ## 2026-12-06 — Exiger un plan de codage repassé trois fois avant d'écrire du code
 
 - **Quoi** : deux règles ajoutées à la méthode de travail. Un plan de codage **assez long** s'écrit avant tout code (fichiers touchés, ordre, vérifications, critères, risques de casse ailleurs), puis se **relit trois fois** en annonçant ce que chaque passe retire, ajoute ou change. Et ce plan **n'est pas envoyé en relecture** : on ne s'arrête pas pour le faire valider, on continue, comme le veut « Mener le chantier jusqu'au bout sans s'arrêter ».

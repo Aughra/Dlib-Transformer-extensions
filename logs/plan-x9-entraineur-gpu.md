@@ -1,0 +1,169 @@
+# Plan de codage — X9 : l'entraîneur de l'atelier sur le GPU
+
+Plan écrit le 2026-12-06, pendant que les deux entraînements de X1 occupaient le processeur (donc sans compiler :
+tout ce qui suit vient de la lecture du code). Relu trois fois ; ce que chaque relecture a changé est dit à la fin.
+Le plan n'a pas été envoyé en relecture à l'humain, comme le veut la règle « avancer sans s'arrêter ».
+
+## Ce que la lecture du terrain établit
+
+| Fait | Où |
+|---|---|
+| Tout le calcul de l'entraîneur passe par **une fonction**, `mm`, enveloppe de `cblas_sgemm` | `gulliver/atelier/eleve.cpp`, l. 65 (float) et 72 (double) |
+| **30 appels** : 10 dans la passe avant, 20 dans la passe arrière | l. 303 à 502 |
+| Trois combinaisons de transposition, 10 appels chacune : `(—, —)`, `(—, ᵀ)`, `(ᵀ, —)` ; jamais `(ᵀ, ᵀ)` | idem |
+| Le GPU a déjà un `gemm` f32 et f16, par `MPSMatrixMultiplication` | `engine/metal_device.h` l. 138, `metal_device.swift` l. 372 |
+| …mais ses transpositions sont **écrites en dur** : `transposeLeft: false, transposeRight: true` | `metal_device.swift` l. 384 |
+| Le GPU peut **allouer** un tampon partagé et en donner l'adresse au processeur, ou **envelopper** des pages existantes sans copie | `metal_device.h` l. 77 et 86 ; `metal_device.swift` l. 281 et 292 |
+| Le bloc du vocabulaire est trois gros produits : la projection à l'aller, ses deux gradients au retour | `eleve.cpp` l. 357, 427, 428 |
+| Entre deux produits, du code processeur : normes RMS, SiLU, rotation des positions, softmax de l'attention, perte | partout dans `avant` et `arriere` |
+| `verifier` calcule en `double` ; Metal n'a pas de `double` | `eleve.cpp` l. 72 |
+
+## Étape 0 — mesurer où va le temps, avant d'écrire une ligne de Metal
+
+Un calcul d'ordre de grandeur sur le dos d'une enveloppe donne au bloc du vocabulaire **environ un quart** du
+travail arithmétique, pas la majorité : trois produits de `Rn × V × D` contre des couches qui, passe arrière
+comprise, pèsent près de trois fois plus. Un quart, c'est un gain plafonné à ×1,35 même en rendant le vocabulaire
+gratuit. Mais ces chiffres sont **estimés**, et un plan ne se fonde pas sur une estimation.
+
+1. Instrumenter `mm` du chemin processeur : un compteur de temps et de FLOPs par site d'appel (le numéro de ligne
+   suffit comme étiquette), affiché à la fin de l'entraînement derrière une variable d'environnement
+   (`ATELIER_PROFIL=1`), sur le modèle de `ATELIER_ROWS` déjà en place chez le maître.
+2. Faire un entraînement **court** (une dizaine de pas) sur une machine au repos, charge relevée.
+3. Classer les 30 sites par temps. Trois cas, et le plan bifurque ici :
+   - le vocabulaire domine (plus de la moitié) → étape 3 seule peut suffire ;
+   - les couches dominent → il faut les étapes 4 et 5, et l'étape 3 n'est qu'un échauffement ;
+   - les petits produits par tête d'attention pèsent → les grouper avant tout le reste.
+
+Critère : un tableau des 30 sites, temps et part, dans ce fichier. Rien ne s'écrit en Metal avant lui.
+
+## Étape 1 — généraliser le pont `gemm` aux trois transpositions
+
+Petit changement, sans lequel les deux tiers des appels n'ont pas de chemin GPU.
+
+- `gulliver_mtl_gemm` reçoit deux booléens de plus, `ta` et `tb`, passés à `MPSMatrixMultiplication`.
+- Les descripteurs suivent : l'opérande gauche est `K × M` quand `ta`, `M × K` sinon ; le droit `N × K` quand `tb`,
+  `K × N` sinon ; le résultat reste `M × N`. Les `rowBytes` restent les pas donnés par l'appelant.
+- `metal_device::gemm` prend les deux drapeaux, par défaut `false, true` : **aucun appelant existant ne change**.
+- Piège noté : MPS préfère des `rowBytes` multiples de 16 octets. Les dimensions du modèle sont des multiples de 4
+  floats, donc ce devrait passer, mais les sous-vues par tête d'attention (pas `Dq`, départ `h · hd`) sont à
+  regarder. Si MPS refuse ou rame, `MPSMatrixDescriptor.rowBytesFromColumns` donne le pas recommandé.
+
+Critère : `tests/test_metal` reçoit trois produits de référence, un par transposition, comparés au BLAS du
+processeur sur des matrices à dimensions non rondes (par exemple 37 × 53 × 91), écart relatif ≤ 10⁻⁵.
+
+## Étape 2 — les tampons : un allocateur, pas des copies
+
+C'est le point qui décide du gain. Les poids, leurs gradients, les deux moments d'AdamW et les activations de
+l'entraîneur vivent aujourd'hui dans des `std::vector<float>`. Copier tout cela vers le GPU à chaque produit
+annulerait tout.
+
+La mémoire du Mac est unifiée, et `metal_device::allocate` rend un tampon dont `contents()` est une adresse
+processeur ordinaire. Donc :
+
+- un petit allocateur de l'atelier, `tampon<float>`, qui prend sa mémoire au GPU et s'utilise comme un tableau de
+  `float` côté processeur (`data()`, `size()`) **et** comme un `metal_view` côté GPU ;
+- `poids<float>`, `gradients` et les états d'AdamW passent à ce type ; le chemin processeur continue de lire et
+  d'écrire exactement les mêmes octets, sans un `#ifdef`, et reste le juge ;
+- quand le GPU est absent (ou `ATELIER_GPU=0`), l'allocateur rend de la mémoire ordinaire : le programme tourne
+  comme avant.
+
+Critère : avec l'allocateur en place mais **aucun** produit porté, un entraînement court donne la même perte et le
+même accord qu'avant, au chiffre près, et la même vitesse à 2 % près.
+
+## Étape 3 — le premier bloc porté : le vocabulaire
+
+Trois produits énormes qui se suivent, séparés par le seul calcul de la perte. On les porte ensemble, pas un par un :
+une synchronisation pour les trois, au lieu d'une par produit.
+
+- `avant` : la projection (l. 357) sur le GPU ; `finish()` ; la perte reste sur le processeur (elle lit `z_`, que le
+  GPU vient d'écrire dans la mémoire partagée).
+- `arriere` : les deux gradients (l. 427, 428) sur le GPU, encodés à la suite, un seul `finish()`.
+- Un seuil : au-dessous de `M · N · K` à fixer par la mesure, `mm` reste sur le processeur — l'encodage d'un produit
+  coûte des dizaines de microsecondes, qu'un petit produit ne rentabilise pas.
+
+Critère : perte et accord d'un entraînement court identiques au chemin processeur à 10⁻⁴ près (l'ordre des additions
+change, pas le calcul) ; temps par pas mesuré **en alternance** processeur / GPU dans la même séance.
+
+## Étape 4 — les couches, passe avant
+
+Seulement si l'étape 0 le désigne. Porter les produits des couches sans porter ce qui les sépare ferait revenir au
+processeur entre chaque, donc il faut aussi, sur le GPU : la norme RMS, SiLU × porte, la rotation des positions, le
+softmax de l'attention. **Les noyaux existent déjà** pour le moteur (`rms_norm`, `silu_mul`, `rope`, `attention`) :
+l'étape consiste à les appeler depuis l'atelier, pas à les écrire.
+
+Critère : les activations de la passe avant GPU comparées à celles du processeur, écart relatif ≤ 10⁻⁵ sur une leçon.
+
+## Étape 5 — les couches, passe arrière
+
+Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,
+rotation, softmax de l'attention — et c'est ce que l'archive de dlib avait fait (phases 7 et 8, vérifiées contre des
+différences finies à 7,8·10⁻⁶) : on lit son code à l'étiquette `archive/dlib-2026-12-03`, on ne le copie pas tel quel.
+
+Ordre : un noyau, son contrôle, le suivant. Jamais deux noyaux non vérifiés en même temps.
+
+Critère : pour chaque noyau, le gradient GPU contre le gradient processeur sur le même état, écart relatif ≤ 10⁻⁵ ;
+et `atelier_eleve verifier` continue de passer (il reste en `double`, donc sur le processeur : c'est le juge de
+dernier recours, qui ne doit jamais dépendre du GPU).
+
+## Étape 6 — AdamW sur le GPU
+
+Le pas de l'optimiseur est une boucle sur tous les poids : lecture du gradient, deux moments, écriture du poids.
+Aucun produit de matrices, mais beaucoup de mémoire parcourue — exactement ce qu'un GPU fait bien. À faire en
+dernier, et seulement si la mesure montre qu'il pèse : la norme globale des gradients (bornée à 1) demande une
+réduction sur tous les poids, donc une synchronisation de plus.
+
+Critère : les poids après un pas, GPU contre processeur, écart relatif ≤ 10⁻⁶ (il n'y a pas de réassociation ici,
+sauf dans la réduction de la norme).
+
+## Ce qui reste sur le processeur, exprès
+
+- `verifier` et tout le chemin `double` : Metal n'a pas de `double`, et ce contrôle doit rester indépendant du GPU.
+- La lecture des leçons, la préparation des lots, l'écriture du GGUF de sortie.
+- Tout produit sous le seuil de taille.
+
+## Risques repérés
+
+1. **Amdahl.** Si le vocabulaire ne pèse qu'un quart, l'étape 3 seule plafonne à ×1,35. Le plan le dit d'avance pour
+   que le chiffre annoncé ne soit pas une déception.
+2. **Une synchronisation par produit.** Le piège principal : du code processeur entre deux produits force un
+   `finish()`. C'est pour cela qu'on porte des **blocs**, pas des appels.
+3. **La mémoire.** `z_` fait `Rn × V` floats, soit plus de cent mégaoctets par leçon. Un tampon Metal de cette
+   taille est permis (`max_buffer_bytes`), mais il faut le réutiliser d'une leçon à l'autre, pas le réallouer.
+4. **Le résultat change au dernier chiffre.** Le GPU n'additionne pas dans le même ordre. Les tolérances sont donc
+   écrites noir sur blanc à chaque étape, et l'accord final d'un entraînement complet est comparé, pas exigé
+   identique.
+5. **Ne pas recompiler pendant un entraînement.** Réécrire `atelier_eleve` pendant qu'il tourne le fait tomber.
+   Un entraînement long et une compilation ne cohabitent pas ; au besoin, un dossier de build à part.
+
+## Critères vérifiables du chantier
+
+- `atelier_eleve verifier` passe, inchangé, sur le processeur.
+- Chaque noyau porté a son contrôle contre le chemin processeur, avec sa tolérance écrite.
+- Un entraînement complet sur le GPU refait un élève dont l'accord de validation est à moins d'un demi-point de
+  celui du chemin processeur.
+- Le temps par pas est mesuré **en alternance** processeur / GPU, dans la même séance, machine au repos, charge
+  relevée, et le gain est annoncé tel qu'il est — y compris s'il est décevant.
+
+---
+
+## Les trois relectures
+
+**Première relecture — ce qu'elle a supprimé.** Le plan disait d'abord : « remplacer les 30 appels de `mm` par le
+`gemm` Metal ». Supprimé. Entre deux produits, l'entraîneur fait des normes, des SiLU, des rotations et des softmax
+sur le processeur ; chaque produit porté seul imposerait d'attendre le GPU, puis de repartir. On ne porte donc pas
+des appels mais des **blocs** qui se suivent. Supprimée aussi l'idée de copier les poids vers le GPU : la mémoire
+est unifiée, et `allocate` rend une adresse que le processeur lit directement — d'où l'étape 2, qui n'est plus un
+portage mais un allocateur.
+
+**Deuxième relecture — ce qu'elle a ajouté.** L'étape 0. En estimant les FLOPs, le bloc du vocabulaire tombe à
+environ un quart du travail, pas à la majorité comme je le croyais après le rejeu des leçons. Si c'est vrai, l'étape
+3 seule plafonne à ×1,35 et le chantier se joue dans les couches. Comme l'estimation ne vaut pas une mesure, le plan
+commence maintenant par instrumenter le chemin processeur et classer les 30 sites — et il **bifurque** selon le
+résultat au lieu de suivre un ordre décidé d'avance. Ajoutés aussi : le seuil de taille sous lequel le processeur
+reste le plus rapide, et la mention explicite de ce qui reste sur le processeur exprès.
+
+**Troisième relecture — ce qu'elle a changé.** Le critère de réussite. Il disait « les produits de matrices passent
+sur le GPU » : c'est une description du travail, pas un résultat. Il dit maintenant « le temps par pas, en mesures
+alternées », ce qui peut condamner une étape pourtant finie — et c'est le but. Changé aussi l'ordre interne de
+l'étape 1, qui garde `false, true` par défaut pour qu'aucun appelant du moteur ne bouge, et le détail du risque 5,
+appris à mes dépens aujourd'hui : on ne recompile pas un programme qui tourne.
