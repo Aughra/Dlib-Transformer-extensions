@@ -1,3 +1,10 @@
+## 2026-12-06 — Exiger un plan de codage repassé trois fois avant d'écrire du code
+
+- **Quoi** : deux règles ajoutées à la méthode de travail. Un plan de codage **assez long** s'écrit avant tout code (fichiers touchés, ordre, vérifications, critères, risques de casse ailleurs), puis se **relit trois fois** en annonçant ce que chaque passe retire, ajoute ou change. Et ce plan **n'est pas envoyé en relecture** : on ne s'arrête pas pour le faire valider, on continue, comme le veut « Mener le chantier jusqu'au bout sans s'arrêter ».
+- **Fichiers** : `CLAUDE.md` (section « Méthode de travail »).
+- **Pourquoi** : demande de l'humain. Coder d'emblée fait écrire du code qu'on jette ; trois relectures du plan coûtent quelques minutes et évitent les demi-tours. Et l'attente d'une validation contredirait la règle d'avancer sans s'arrêter.
+- **Étapes** : règles rédigées, commit, push.
+
 # Journal des modifications — fork Mac
 
 Le plus récent en haut. Une entrée par intervention ; on n'en réécrit jamais une ancienne.
