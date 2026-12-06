@@ -19,7 +19,7 @@ Demande de l'humain (2026-11-20) : la page de discussion publiée comme `dev.tor
 
 ```
 navigateur (téléphone, ailleurs)
-   │  https://gulliver.tortuetech.com        ← Cloudflare Access : login GitHub (ton équipe tortueteam)
+   │  https://gulliver.tortuetech.com        ← Cloudflare Access : login GitHub (ton équipe)
    ▼
 Cloudflare Pages
    ├─ les fichiers de la page (web/ de Gulliver), servis par Pages

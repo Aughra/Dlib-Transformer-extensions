@@ -30,7 +30,7 @@ Cette porte parle en http, sans chiffrement. Le chiffrement aurait exigé que le
 
 ## Pour les curieux : la porte du réseau, essayée
 
-Depuis l'adresse du Mac sur le réseau (`192.168.1.12`), avec `curl` :
+Depuis l'adresse du Mac sur le réseau, avec `curl` :
 
 ```
 page sans cookie:
