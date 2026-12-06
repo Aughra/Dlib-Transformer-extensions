@@ -6,6 +6,7 @@
 
         atelier_maitre questions grand.gguf themes.txt questions.txt [par_theme=10]
         atelier_maitre reponses  grand.gguf questions.txt lecons.bin [tokens=400] [debut=0] [nombre=0]
+        atelier_maitre distributions grand.gguf lecons.bin lecons-dist.bin [k=16] [debut=0] [nombre=0]
 
     « questions » : pour chaque thème de themes.txt, le modèle propose par_theme questions variées qu'un utilisateur
     poserait (en français, ou en anglais pour un thème marqué « [en] ») ; une question par ligne dans questions.txt.
@@ -16,9 +17,17 @@
 
         uint32 tokens du prompt, uint32 tokens de la réponse, puis les int32 du prompt et de la réponse,
 
-    les tokens étant ceux du grand modèle (le token de fin compris quand la réponse s'arrête d'elle-même).  Aucune
-    conversation de l'utilisateur n'entre : seulement les thèmes du fichier et ce que le modèle en tire.  Les deux
-    commandes écrivent plusieurs séquences à la fois sur le GPU (8, la taille des passes de plusieurs tokens).
+    les tokens étant ceux du grand modèle (le token de fin compris quand la réponse s'arrête d'elle-même) ; le format
+    exact, celui que lit l'élève, est décrit dans `lecons.h`.  Aucune conversation de l'utilisateur n'entre :
+    seulement les thèmes du fichier et ce que le modèle en tire.  Ces deux commandes écrivent plusieurs séquences à
+    la fois sur le GPU (8, la taille des passes de plusieurs tokens).
+
+    « distributions » : relit des leçons déjà écrites et y ajoute, à chaque position de la réponse, les k tokens les
+    plus probables du maître et leurs probabilités, pour que l'élève apprenne sur sa distribution et non sur son
+    seul token préféré (X1 de la partie 5 de la feuille de route).  Les tokens des leçons ne changent pas : la
+    réponse est relue d'un bloc, comme une question, au lieu d'être réécrite token par token, ce qui va environ huit
+    fois plus vite (lecture contre écriture).  Une leçon qui portait déjà ses distributions est recopiée telle
+    quelle.
 */
 
 #include <algorithm>
@@ -36,6 +45,7 @@
 #include <vector>
 
 #include "../common/gguf_reader.h"
+#include "lecons.h"
 #include "../engine/chat_format.h"
 #include "../engine/cpu_runtime.h"
 #include "../engine/hf_tokenizer.h"
@@ -104,6 +114,35 @@ namespace
         {
             const float* p = logits.data() + row * cfg.vocab;
             return static_cast<int>(std::max_element(p, p + cfg.vocab) - p);
+        }
+
+        /*
+            Les k tokens les plus probables d'une rangée de logits, du plus probable au moins probable, et leurs
+            probabilités sur tout le vocabulaire (somme des k inférieure à 1 : c'est la masse que l'élève voit).
+            À égalité de logit, le plus petit numéro passe devant, comme argmax, pour que tok[0] soit le token que
+            la réponse a gardé.
+        */
+        void topk(long row, long k, std::vector<int>& tok, std::vector<float>& prob, std::vector<int>& ordre) const
+        {
+            const long V = cfg.vocab;
+            const float* z = logits.data() + row * V;
+            k = std::min(k, V);
+            ordre.resize(static_cast<size_t>(V));
+            for (long i = 0; i < V; ++i) ordre[static_cast<size_t>(i)] = static_cast<int>(i);
+            const auto mieux = [z](int a, int b) { return z[a] > z[b] || (z[a] == z[b] && a < b); };
+            std::nth_element(ordre.begin(), ordre.begin() + k - 1, ordre.end(), mieux);
+            std::sort(ordre.begin(), ordre.begin() + k, mieux);
+            double sum = 0;
+            const float mx = z[ordre[0]];
+            for (long i = 0; i < V; ++i) sum += std::exp(static_cast<double>(z[i] - mx));
+            tok.resize(static_cast<size_t>(k));
+            prob.resize(static_cast<size_t>(k));
+            for (long j = 0; j < k; ++j)
+            {
+                tok[static_cast<size_t>(j)] = ordre[static_cast<size_t>(j)];
+                prob[static_cast<size_t>(j)] =
+                    static_cast<float>(std::exp(static_cast<double>(z[ordre[static_cast<size_t>(j)]] - mx)) / sum);
+            }
         }
     };
 
@@ -182,6 +221,78 @@ namespace
         }
     }
 
+    /*
+        Rejoue une leçon dans le maître et remplit ses distributions : le prompt lu par tranches de 512 tokens sans
+        rien demander, puis la réponse par tranches de 128, en demandant la distribution de chaque position qui
+        prédit un token de la réponse (128 rangées au plus à la fois : une rangée pèse un vocabulaire entier).
+    */
+    double temps_passe = 0, temps_topk = 0;   // chronomètres du chantier X1, affichés à la fin
+
+    void distributions_de(maitre& m, atelier::lecon& l, long k, std::vector<int>& ordre)
+    {
+        const long n = static_cast<long>(l.tokens.size());
+        const long nr = n - l.prompt;
+        l.k = k;
+        l.dist_tok.assign(static_cast<size_t>(k * nr), 0);
+        l.dist_p.assign(static_cast<size_t>(k * nr), 0.0f);
+        const int seq = m.rt->create_sequence();
+        if (!m.rt->reserve_sequence(seq, n + 2))
+        {
+            m.rt->release_sequence(seq);
+            throw std::runtime_error("atelier_maitre: no room for the keys and values");
+        }
+        std::vector<int> tok;
+        std::vector<float> prob;
+        long done = 0;
+        while (done < n)
+        {
+            // La première position qui prédit un token de la réponse est prompt - 1 : la tranche qui la précède
+            // s'arrête juste avant elle, de sorte qu'une tranche ne demande jamais plus de 128 rangées.
+            const long premiere = l.prompt - 1;
+            /*
+                Huit rangées par passe, comme une étape d'écriture : le projecteur du vocabulaire
+                (cpu_runtime::product) tourne sur le processeur même quand les couches passent par le GPU, et il
+                coûte une lecture de sa matrice par appel.  Une passe qui demande 128 ou 512 rangées paie donc tout
+                d'un coup et va trois à six fois plus lentement qu'autant de passes de huit, mesuré sur ce modèle.
+                ATELIER_ROWS rend le réglage pour le remesurer (quand le projecteur passera au GPU, chantier X9).
+            */
+            static const long par_passe = []() {
+                const char* e = std::getenv("ATELIER_ROWS");
+                const long v = e ? std::atol(e) : 8;
+                return v > 0 ? v : 8;
+            }();
+            const long taille = done < premiere ? std::min<long>(512, premiere - done) : par_passe;
+            const long pris = std::min(taille, n - done);
+            forward_batch b;
+            b.tokens.assign(l.tokens.begin() + done, l.tokens.begin() + done + pris);
+            b.segments.push_back({ seq, 0, pris });
+            std::vector<long> globales;
+            for (long i = 0; i < pris; ++i)
+            {
+                const long g = done + i;
+                if (g >= l.prompt - 1 && g + 1 < n)
+                {
+                    b.logit_rows.push_back(i);
+                    globales.push_back(g);
+                }
+            }
+            const auto ta = clock_type::now();
+            m.rt->forward(b, m.logits);
+            const auto tb = clock_type::now();
+            temps_passe += std::chrono::duration<double>(tb - ta).count();
+            for (size_t r = 0; r < globales.size(); ++r)
+            {
+                m.topk(static_cast<long>(r), k, tok, prob, ordre);
+                const long j = globales[r] + 1 - l.prompt;   // le token de la réponse que cette position prédit
+                std::copy(tok.begin(), tok.end(), l.dist_tok.begin() + j * k);
+                std::copy(prob.begin(), prob.end(), l.dist_p.begin() + j * k);
+            }
+            temps_topk += std::chrono::duration<double>(clock_type::now() - tb).count();
+            done += pris;
+        }
+        m.rt->release_sequence(seq);
+    }
+
     std::vector<std::string> lignes(const char* path)
     {
         std::ifstream in(path);
@@ -218,11 +329,13 @@ int main(int argc, char** argv)
     try
     {
         const std::string commande = argc > 1 ? argv[1] : "";
-        if (argc < 5 || (commande != "questions" && commande != "reponses" && commande != "reponses-raisonnees"))
+        if (argc < 5 || (commande != "questions" && commande != "reponses" && commande != "reponses-raisonnees"
+                         && commande != "distributions"))
         {
             std::printf("usage: atelier_maitre questions grand.gguf themes.txt questions.txt [par_theme=10]\n"
                         "       atelier_maitre reponses grand.gguf questions.txt lecons.bin [tokens=400] [debut=0] [nombre=0]\n"
-                        "       atelier_maitre reponses-raisonnees ... (the same, with the reasoning of the model open)\n");
+                        "       atelier_maitre reponses-raisonnees ... (the same, with the reasoning of the model open)\n"
+                        "       atelier_maitre distributions grand.gguf lecons.bin lecons-dist.bin [k=16] [debut=0] [nombre=0]\n");
             return 2;
         }
         std::string why;
@@ -271,6 +384,69 @@ int main(int argc, char** argv)
             return 0;
         }
 
+        if (commande == "distributions")
+        {
+            const long k = argc > 5 ? std::atol(argv[5]) : 16;
+            const long debut = argc > 6 ? std::atol(argv[6]) : 0;
+            const long nombre = argc > 7 ? std::atol(argv[7]) : 0;
+            if (k < 1) throw std::runtime_error("atelier_maitre: k must be at least 1");
+            std::ifstream in(argv[3], std::ios::binary);
+            if (!in) throw std::runtime_error(std::string("cannot read ") + argv[3]);
+            // Les leçons sont lues une première fois pour connaître la plus longue : le maître dimensionne ses
+            // clés et valeurs là-dessus.
+            long plus_longue = 0, combien = 0;
+            {
+                atelier::lecon l;
+                while (atelier::lire_lecon(in, l))
+                {
+                    plus_longue = std::max(plus_longue, static_cast<long>(l.tokens.size()));
+                    ++combien;
+                }
+            }
+            in.clear();
+            in.seekg(0);
+            std::fprintf(stderr, "%ld lessons, the longest holds %ld tokens\n", combien, plus_longue);
+            maitre m(argv[2], pool, *gpu, plus_longue + 64, 1);
+            std::ofstream out(argv[4], std::ios::binary | std::ios::app);
+            if (!out) throw std::runtime_error(std::string("cannot write ") + argv[4]);
+            std::vector<int> ordre;
+            atelier::lecon l;
+            long lues = 0, faites = 0, tokens = 0, deja = 0;
+            double masse = 0;
+            while (atelier::lire_lecon(in, l))
+            {
+                ++lues;
+                if (lues <= debut) continue;
+                if (nombre > 0 && faites >= nombre) break;
+                ++faites;
+                const long nr = static_cast<long>(l.tokens.size()) - l.prompt;
+                if (nr <= 0 || l.prompt <= 0) continue;
+                if (l.k > 0) ++deja;                      // déjà faite : recopiée telle quelle
+                else distributions_de(m, l, k, ordre);
+                atelier::ecrire_lecon(out, l);
+                out.flush();
+                tokens += nr;
+                for (long j = 0; j < nr; ++j)
+                {
+                    double somme = 0;
+                    for (long i = 0; i < l.k; ++i) somme += l.dist_p[static_cast<size_t>(j * l.k + i)];
+                    masse += somme;
+                }
+                if (faites % 50 == 0)
+                {
+                    const double sec = std::chrono::duration<double>(clock_type::now() - t0).count();
+                    std::fprintf(stderr, "%ld lessons, %ld answer tokens, %.0f tokens/s, top-%ld mass %.3f\n",
+                                 faites, tokens, tokens / sec, k, masse / std::max<long>(1, tokens));
+                }
+            }
+            const double sec = std::chrono::duration<double>(clock_type::now() - t0).count();
+            std::printf("passes %.0f s, top-%ld %.0f s\n", temps_passe, k, temps_topk);
+            std::printf("%ld lessons (%ld already done), %ld answer tokens in %.0f s (%.0f tokens/s); "
+                        "the %ld kept tokens hold %.3f of the master's probability on average\n",
+                        faites, deja, tokens, sec, tokens / sec, k, masse / std::max<long>(1, tokens));
+            return 0;
+        }
+
         const long max_new = argc > 5 ? std::atol(argv[5]) : 400;
         const long debut = argc > 6 ? std::atol(argv[6]) : 0;
         const long nombre = argc > 7 ? std::atol(argv[7]) : 0;
@@ -286,14 +462,14 @@ int main(int argc, char** argv)
         long faites = 0, tokens = 0;
         ecrire(m, questions, max_new, sequences,
             [&](size_t, const std::vector<int>& prompt, const std::vector<int>& rep) {
-                const uint32_t np = static_cast<uint32_t>(prompt.size()), nr = static_cast<uint32_t>(rep.size());
-                out.write(reinterpret_cast<const char*>(&np), 4);
-                out.write(reinterpret_cast<const char*>(&nr), 4);
-                out.write(reinterpret_cast<const char*>(prompt.data()), static_cast<std::streamsize>(np * 4));
-                out.write(reinterpret_cast<const char*>(rep.data()), static_cast<std::streamsize>(nr * 4));
+                atelier::lecon l;
+                l.tokens = prompt;
+                l.tokens.insert(l.tokens.end(), rep.begin(), rep.end());
+                l.prompt = static_cast<long>(prompt.size());
+                atelier::ecrire_lecon(out, l);
                 out.flush();
                 ++faites;
-                tokens += nr;
+                tokens += static_cast<long>(rep.size());
                 if (faites % 50 == 0)
                 {
                     const double s = std::chrono::duration<double>(clock_type::now() - t0).count();

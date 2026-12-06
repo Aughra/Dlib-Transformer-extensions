@@ -8,11 +8,14 @@
         atelier_eleve verifier                                    # passe arrière contre différences finies
         atelier_eleve comparer apprenti.gguf lecons.bin           # passe avant contre le moteur de Gulliver
         atelier_eleve mesurer  apprenti.gguf lecons.bin           # perte et accord sur les leçons de validation
-        atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16]
+        atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16] [lambda=0]
 
     Le modèle est calculé en nombres pleins (float), ses poids développés depuis le GGUF ; les produits de matrices
     passent par Accelerate (BLAS).  La perte est l'entropie croisée sur les tokens de la réponse du maître seulement :
-    l'apprenti n'écrit jamais le prompt.  L'accord est la part des positions où le token le plus probable de l'élève
+    l'apprenti n'écrit jamais le prompt.  Avec lambda > 0 (chantier X1), la cible n'est plus le seul token choisi
+    par le maître mais sa distribution, les k tokens qu'il garde et leurs probabilités, écrits dans les leçons par
+    « atelier_maitre distributions » : q = (1 - lambda) · token choisi + lambda · distribution renormalisée.  La
+    perte de validation reste l'entropie croisée contre le token choisi, pour rester comparable d'un élève à l'autre.  L'accord est la part des positions où le token le plus probable de l'élève
     est celui du maître, ce qu'une étape du moteur garde.  Une leçon sur vingt sert à la validation, jamais à
     l'entraînement.  L'optimiseur est AdamW (pas qui monte sur 30 pas puis descend en cosinus jusqu'au dixième,
     norme des gradients bornée à 1).  sortie.gguf est une copie du fichier de l'apprenti où chaque tenseur est réécrit
@@ -47,6 +50,7 @@
 #include "../engine/model_file.h"
 #include "../engine/qkernels.h"
 #include "../engine/thread_pool.h"
+#include "lecons.h"
 
 using namespace gulliver;
 
@@ -141,15 +145,25 @@ namespace
         const R* p(size_t off) const { return all.data() + off; }
     };
 
-    // Une leçon : les tokens du prompt et de la réponse, la réponse commençant à prompt.
-    struct lecon
-    {
-        std::vector<int> tokens;
-        long prompt = 0;
-    };
+    // Une leçon et son format : l'en-tête partagé avec le maître.
+    using atelier::lecon;
 
     // ------------------------------------------------------------------------------------------------------------
     // Le calcul : passe avant (qui garde ce dont la passe arrière a besoin), perte, passe arrière.
+
+    /*
+        Une cible douce : pour chaque ligne r, les k tokens que le maître garde et leurs probabilités, rangés à
+        tok + r·k et prob + r·k (probabilités sur tout le vocabulaire, non renormalisées : l'élève les renormalise
+        sur les k gardés).  lambda est la part de cette distribution dans la cible, le reste allant au seul token
+        que le maître a choisi.
+    */
+    struct cible_douce
+    {
+        const int* tok = nullptr;
+        const float* prob = nullptr;
+        long k = 0;
+        double lambda = 1.0;
+    };
 
     template <typename R>
     struct calcul
@@ -344,28 +358,54 @@ namespace
         }
 
         /*
-            Perte (somme des entropies croisées des rows lignes contre targets) et accord ; remplace z_ par dperte/dz,
-            multiplié par scale.
+            Perte (somme sur les rows lignes) et accord ; remplace z_ par dperte/dz, multiplié par scale.
+
+            Sans cible douce, c'est l'entropie croisée contre targets : le seul token que le maître a choisi.
+            Avec une cible douce (chantier X1), c'est l'entropie croisée contre la distribution du maître, mélangée
+            à la précédente : q = (1 - lambda) · dur + lambda · douce, la douce étant les k tokens gardés par le
+            maître, renormalisés sur eux-mêmes.  Les deux ont le même gradient par rapport aux logits, p - q, ce
+            qui ne change rien à la passe arrière.  L'accord reste le même dans les deux cas : la part des lignes
+            où le token le plus probable de l'élève est celui que le maître a choisi, le seul chiffre qui compte
+            pour un brouillon gardé.
         */
-        double perte(const std::vector<int>& targets, long& accords, R scale)
+        double perte(const std::vector<int>& targets, long& accords, R scale, const cible_douce* douce = nullptr)
         {
             const long V = w.f.V, Rn = static_cast<long>(targets.size());
             std::vector<double> l(static_cast<size_t>(Rn));
             std::vector<char> ok(static_cast<size_t>(Rn));
+            const long kd = douce ? douce->k : 0;
+            const double lam = douce ? douce->lambda : 0.0;
             par(Rn, [&](long r) {
                 R* z = z_.data() + r * V;
                 const long best = static_cast<long>(std::max_element(z, z + V) - z);
                 const R mx = z[best];
                 const int t = targets[static_cast<size_t>(r)];
                 const R zt = z[t];
+                // Les logits bruts des tokens du maître, avant que z ne devienne des exponentielles.
+                std::vector<double> zs(static_cast<size_t>(kd)), qn(static_cast<size_t>(kd));
+                double masse = 0;
+                for (long j = 0; j < kd; ++j)
+                {
+                    const int tj = douce->tok[r * kd + j];
+                    zs[static_cast<size_t>(j)] = static_cast<double>(z[tj]);
+                    qn[static_cast<size_t>(j)] = static_cast<double>(douce->prob[r * kd + j]);
+                    masse += qn[static_cast<size_t>(j)];
+                }
+                if (masse > 0) for (double& q : qn) q /= masse;
                 // Une exponentielle par logit, gardée pour le gradient ; la somme en double.
                 double sum = 0;
                 for (long i = 0; i < V; ++i) { z[i] = std::exp(z[i] - mx); sum += static_cast<double>(z[i]); }
-                l[static_cast<size_t>(r)] = std::log(sum) - static_cast<double>(zt - mx);
+                const double lsum = std::log(sum);
+                double perte_r = (1.0 - lam) * (lsum - static_cast<double>(zt - mx));
+                for (long j = 0; j < kd; ++j)
+                    perte_r += lam * qn[static_cast<size_t>(j)] * (lsum - (zs[static_cast<size_t>(j)] - static_cast<double>(mx)));
+                l[static_cast<size_t>(r)] = perte_r;
                 ok[static_cast<size_t>(r)] = best == t;
                 const R k = static_cast<R>(1.0 / sum) * scale;
                 for (long i = 0; i < V; ++i) z[i] *= k;
-                z[t] -= scale;
+                z[t] -= static_cast<R>((1.0 - lam)) * scale;
+                for (long j = 0; j < kd; ++j)
+                    z[douce->tok[r * kd + j]] -= static_cast<R>(lam * qn[static_cast<size_t>(j)]) * scale;
             });
             double total = 0;
             for (long r = 0; r < Rn; ++r) { total += l[static_cast<size_t>(r)]; accords += ok[static_cast<size_t>(r)]; }
@@ -604,17 +644,22 @@ namespace
         std::ifstream in(path, std::ios::binary);
         if (!in) throw std::runtime_error("atelier_eleve: cannot read " + path);
         std::vector<lecon> out;
-        uint32_t np = 0, nr = 0;
-        while (in.read(reinterpret_cast<char*>(&np), 4) && in.read(reinterpret_cast<char*>(&nr), 4))
+        lecon l;
+        while (atelier::lire_lecon(in, l))
         {
-            lecon l;
-            l.tokens.resize(np + nr);
-            in.read(reinterpret_cast<char*>(l.tokens.data()), static_cast<std::streamsize>(4 * (np + nr)));
-            if (!in) break;
-            l.prompt = np;
-            if (nr == 0 || np == 0) continue;
-            if (static_cast<long>(l.tokens.size()) > max_len) l.tokens.resize(static_cast<size_t>(max_len));
-            if (static_cast<long>(l.tokens.size()) > l.prompt) out.push_back(std::move(l));
+            const long nr = static_cast<long>(l.tokens.size()) - l.prompt;
+            if (nr <= 0 || l.prompt <= 0) continue;
+            // Une leçon trop longue est coupée ; ses distributions le sont avec elle.
+            if (static_cast<long>(l.tokens.size()) > max_len)
+            {
+                l.tokens.resize(static_cast<size_t>(max_len));
+                if (l.k > 0)
+                {
+                    const size_t garde = static_cast<size_t>((max_len - l.prompt) * l.k);
+                    if (garde < l.dist_tok.size()) { l.dist_tok.resize(garde); l.dist_p.resize(garde); }
+                }
+            }
+            if (static_cast<long>(l.tokens.size()) > l.prompt) out.push_back(l);
         }
         return out;
     }
@@ -673,37 +718,137 @@ namespace
         const std::vector<int> tokens = { 3, 17, 5, 9, 30, 1, 22, 8, 14 };
         const std::vector<long> rows = { 3, 4, 5, 6, 7 };
         const std::vector<int> targets = { 9, 30, 1, 22, 8 };
-        auto loss = [&](const poids<double>& p) {
-            calcul<double> c(p);
-            c.avant(tokens, rows);
-            long ok = 0;
-            return c.perte(targets, ok, 1.0);
-        };
+        /*
+            Une cible douce de fantaisie pour le second contrôle (chantier X1) : quatre tokens par ligne, dont
+            celui que le maître a choisi, avec des probabilités qui ne font pas 1 (l'élève les renormalise).
+        */
+        const long kd = 4;
+        std::vector<int> dtok(static_cast<size_t>(rows.size() * kd));
+        std::vector<float> dprob(static_cast<size_t>(rows.size() * kd));
+        for (size_t r = 0; r < rows.size(); ++r)
         {
-            calcul<double> c(w);
-            c.avant(tokens, rows);
-            long ok = 0;
-            c.perte(targets, ok, 1.0);
-            c.arriere(tokens, d);
+            const int t = targets[r];
+            const int autres[3] = { (t + 5) % 37, (t + 11) % 37, (t + 23) % 37 };
+            dtok[r * kd + 0] = t;
+            dprob[r * kd + 0] = 0.55f;
+            for (long j = 0; j < 3; ++j)
+            {
+                dtok[r * kd + 1 + j] = autres[j] == t ? (t + 1) % 37 : autres[j];
+                dprob[r * kd + 1 + j] = 0.11f + 0.03f * static_cast<float>(j);
+            }
         }
-        double worst = 0;
-        long checked = 0;
-        const double h = 1e-5;
-        for (size_t i = 0; i < w.all.size(); ++i)
+        double pire_global = 0;
+        // Deux contrôles : la cible dure (lambda 0), puis la distribution mélangée (lambda 0,5).
+        for (int essai = 0; essai < 2; ++essai)
         {
-            const double keep = w.all[i];
-            w.all[i] = keep + h;
-            const double lp = loss(w);
-            w.all[i] = keep - h;
-            const double lm = loss(w);
-            w.all[i] = keep;
-            const double num = (lp - lm) / (2 * h);
-            const double err = std::fabs(num - d.all[i]) / std::max(1e-6, std::fabs(num) + std::fabs(d.all[i]));
-            worst = std::max(worst, err);
-            ++checked;
+            cible_douce douce;
+            douce.tok = dtok.data();
+            douce.prob = dprob.data();
+            douce.k = kd;
+            douce.lambda = 0.5;
+            const cible_douce* dp = essai == 0 ? nullptr : &douce;
+            auto loss = [&](const poids<double>& p) {
+                calcul<double> c(p);
+                c.avant(tokens, rows);
+                long ok = 0;
+                return c.perte(targets, ok, 1.0, dp);
+            };
+            std::fill(d.all.begin(), d.all.end(), 0.0);
+            {
+                calcul<double> c(w);
+                c.avant(tokens, rows);
+                long ok = 0;
+                c.perte(targets, ok, 1.0, dp);
+                c.arriere(tokens, d);
+            }
+            double worst = 0;
+            long checked = 0;
+            const double h = 1e-5;
+            for (size_t i = 0; i < w.all.size(); ++i)
+            {
+                const double keep = w.all[i];
+                w.all[i] = keep + h;
+                const double lp = loss(w);
+                w.all[i] = keep - h;
+                const double lm = loss(w);
+                w.all[i] = keep;
+                const double num = (lp - lm) / (2 * h);
+                const double err = std::fabs(num - d.all[i]) / std::max(1e-6, std::fabs(num) + std::fabs(d.all[i]));
+                worst = std::max(worst, err);
+                ++checked;
+            }
+            std::printf("gradient check (%s): %ld parameters, worst relative error %.3g\n",
+                        essai == 0 ? "the chosen token" : "the master's distribution, lambda 0.5", checked, worst);
+            pire_global = std::max(pire_global, worst);
         }
-        std::printf("gradient check: %ld parameters, worst relative error %.3g\n", checked, worst);
-        return worst < 1e-5 ? 0 : 1;
+        /*
+            Troisième contrôle, exact celui-là : la cible douce est une combinaison de cibles dures (le token
+            choisi avec le poids 1 - lambda, puis chaque token du maître avec lambda fois sa probabilité
+            renormalisée).  La perte étant linéaire en la cible, son gradient doit être la même combinaison des
+            gradients durs, chacun déjà vérifié ci-dessus.  Ce contrôle ne dépend d'aucune différence finie : il
+            dit si le mélange est juste, là où les différences finies ne disent que l'ordre de grandeur.
+        */
+        {
+            const double lam = 0.5;
+            double masse = 0;
+            for (long j = 0; j < kd; ++j) masse += dprob[static_cast<size_t>(j)];   // même masse à chaque ligne
+            cible_douce douce;
+            douce.tok = dtok.data();
+            douce.prob = dprob.data();
+            douce.k = kd;
+            douce.lambda = lam;
+            poids<double> dd, dc;
+            dd.disposer(f);
+            dc.disposer(f);
+            std::fill(dd.all.begin(), dd.all.end(), 0.0);
+            std::fill(dc.all.begin(), dc.all.end(), 0.0);
+            {
+                calcul<double> c(w);
+                c.avant(tokens, rows);
+                long ok = 0;
+                c.perte(targets, ok, 1.0, &douce);
+                c.arriere(tokens, dd);
+            }
+            double valeur_douce = 0, valeur_melange = 0;
+            {
+                calcul<double> c(w);
+                c.avant(tokens, rows);
+                long ok = 0;
+                valeur_douce = c.perte(targets, ok, 1.0, &douce);
+            }
+            const auto ajouter = [&](const std::vector<int>& cible, double poids_de_la_cible) {
+                poids<double> g;
+                g.disposer(f);
+                std::fill(g.all.begin(), g.all.end(), 0.0);
+                calcul<double> c(w);
+                c.avant(tokens, rows);
+                long ok = 0;
+                valeur_melange += poids_de_la_cible * c.perte(cible, ok, 1.0);
+                c.arriere(tokens, g);
+                for (size_t i = 0; i < dc.all.size(); ++i) dc.all[i] += poids_de_la_cible * g.all[i];
+            };
+            ajouter(targets, 1.0 - lam);
+            for (long j = 0; j < kd; ++j)
+            {
+                std::vector<int> cible(rows.size());
+                for (size_t r = 0; r < rows.size(); ++r) cible[r] = dtok[r * kd + j];
+                ajouter(cible, lam * dprob[static_cast<size_t>(j)] / masse);
+            }
+            double pire = 0;
+            for (size_t i = 0; i < dd.all.size(); ++i)
+                pire = std::max(pire, std::fabs(dd.all[i] - dc.all[i])
+                                      / std::max(1e-12, std::fabs(dd.all[i]) + std::fabs(dc.all[i])));
+            const double ecart_valeur = std::fabs(valeur_douce - valeur_melange)
+                / std::max(1e-12, std::fabs(valeur_douce) + std::fabs(valeur_melange));
+            std::printf("mixture check: the soft loss against the same mixture of hard losses, relative error %.3g; "
+                        "its gradient against the same mixture of hard gradients, worst relative error %.3g\n",
+                        ecart_valeur, pire);
+            if (pire > 1e-10 || ecart_valeur > 1e-12) return 1;
+        }
+        std::fflush(stdout);
+        // Les différences finies de la cible douce portent sur une perte plus petite : le seuil y est plus large,
+        // et c'est le contrôle du mélange ci-dessus qui dit si elle est juste.
+        return pire_global < 5e-5 ? 0 : 1;
     }
 
     // Les logits de l'élève contre ceux du moteur de Gulliver (processeur, poids développés en float).
@@ -754,13 +899,48 @@ namespace
         for (size_t i = 0; i < ls.size(); ++i) (i % 20 == 19 ? valid : train).push_back(ls[i]);
     }
 
+    /*
+        Ce que les leçons contiennent, quand elles portent les distributions du maître (chantier X1) : la part des
+        positions où le premier token de la distribution est bien celui que le maître a écrit — un contrôle du
+        rejeu, qui doit retrouver le choix de la dictée —, et la masse de probabilité que les k tokens gardés
+        représentent.
+    */
+    void decrire_lecons(const std::vector<lecon>& ls)
+    {
+        long positions = 0, premier_juste = 0, avec = 0;
+        double masse = 0;
+        for (const lecon& l : ls)
+        {
+            if (l.k <= 0) continue;
+            ++avec;
+            const long nr = static_cast<long>(l.tokens.size()) - l.prompt;
+            for (long j = 0; j < nr; ++j)
+            {
+                const size_t base = static_cast<size_t>(j * l.k);
+                if (base + static_cast<size_t>(l.k) > l.dist_tok.size()) break;
+                ++positions;
+                premier_juste += l.dist_tok[base] == l.tokens[static_cast<size_t>(l.prompt + j)] ? 1 : 0;
+                double somme = 0;
+                for (long i = 0; i < l.k; ++i) somme += l.dist_p[base + static_cast<size_t>(i)];
+                masse += somme;
+            }
+        }
+        if (avec == 0) { std::printf("these lessons hold no distribution\n"); return; }
+        std::printf("distributions: %ld of %zu lessons, %ld positions; the master's most likely token is the one he "
+                    "wrote in %.3f %% of them; the kept tokens hold %.4f of his probability\n",
+                    avec, ls.size(), positions, 100.0 * static_cast<double>(premier_juste) / std::max<long>(1, positions),
+                    masse / std::max<long>(1, positions));
+    }
+
     int mesurer(const std::string& path, const std::string& lecons)
     {
         auto file = std::make_shared<model_file>(path);
         model_config cfg = read_model_config(*file);
         poids<float> w = charger(*file, cfg);
         std::vector<lecon> train, valid;
-        partager(lire_lecons(lecons, 1024), train, valid);
+        const std::vector<lecon> toutes = lire_lecons(lecons, 1024);
+        decrire_lecons(toutes);
+        partager(toutes, train, valid);
         double p = 0, a = 0;
         const auto t0 = clock_type::now();
         evaluer(w, valid, p, a);
@@ -770,19 +950,27 @@ namespace
     }
 
     int instruire(const std::string& path, const std::string& lecons, const std::string& sortie, long epoques,
-                  double pas_max, long lot)
+                  double pas_max, long lot, double lambda)
     {
         auto file = std::make_shared<model_file>(path);
         model_config cfg = read_model_config(*file);
         poids<float> w = charger(*file, cfg);
         std::vector<lecon> train, valid;
-        partager(lire_lecons(lecons, 1024), train, valid);
+        const std::vector<lecon> toutes = lire_lecons(lecons, 1024);
+        decrire_lecons(toutes);
+        partager(toutes, train, valid);
         // Une validation plus courte pendant l'entraînement (les 120 premières leçons de validation), complète à la fin.
         std::vector<lecon> vpetit(valid.begin(), valid.begin() + std::min<long>(120, static_cast<long>(valid.size())));
         double vp = 0, va = 0;
         evaluer(w, vpetit, vp, va);
-        std::printf("before: %zu training lessons, %zu validation lessons; validation loss %.4f, agreement %.2f %%\n",
-                    train.size(), valid.size(), vp, 100 * va);
+        long avec = 0;
+        for (const lecon& l : train) avec += l.k > 0 ? 1 : 0;
+        if (lambda > 0 && avec == 0)
+            throw std::runtime_error("atelier_eleve: these lessons hold no distribution; run atelier_maitre "
+                                     "distributions first, or train with lambda 0");
+        std::printf("before: %zu training lessons (%ld with the master's distributions, lambda %.2f), "
+                    "%zu validation lessons; validation loss %.4f, agreement %.2f %%\n",
+                    train.size(), avec, lambda, valid.size(), vp, 100 * va);
         std::fflush(stdout);
 
         poids<float> d, m1, m2;
@@ -815,7 +1003,14 @@ namespace
                     cibles(l, rows, targets);
                     calcul<float> c(w);
                     c.avant(l.tokens, rows);
-                    somme += c.perte(targets, ok, 1.0f / static_cast<float>(n_cibles));
+                    cible_douce douce;
+                    douce.tok = l.dist_tok.data();
+                    douce.prob = l.dist_p.data();
+                    douce.k = l.k;
+                    douce.lambda = lambda;
+                    const bool utilisable = l.k > 0 && lambda > 0
+                        && static_cast<long>(l.dist_tok.size()) >= static_cast<long>(targets.size()) * l.k;
+                    somme += c.perte(targets, ok, 1.0f / static_cast<float>(n_cibles), utilisable ? &douce : nullptr);
                     c.arriere(l.tokens, d);
                     tokens_vus += static_cast<long>(l.tokens.size());
                 }
@@ -872,11 +1067,13 @@ int main(int argc, char** argv)
         if (c == "mesurer" && argc >= 4) return mesurer(argv[2], argv[3]);
         if (c == "instruire" && argc >= 5)
             return instruire(argv[2], argv[3], argv[4], argc > 5 ? std::atol(argv[5]) : 2,
-                             argc > 6 ? std::atof(argv[6]) : 5e-5, argc > 7 ? std::atol(argv[7]) : 16);
+                             argc > 6 ? std::atof(argv[6]) : 5e-5, argc > 7 ? std::atol(argv[7]) : 16,
+                             argc > 8 ? std::atof(argv[8]) : 0.0);
         std::printf("usage: atelier_eleve verifier\n"
                     "       atelier_eleve comparer apprenti.gguf lecons.bin\n"
                     "       atelier_eleve mesurer apprenti.gguf lecons.bin\n"
-                    "       atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16]\n");
+                    "       atelier_eleve instruire apprenti.gguf lecons.bin sortie.gguf [epoques=2] [pas=5e-5] [lot=16]"
+                    " [lambda=0]\n");
         return 2;
     }
     catch (const std::exception& e)
