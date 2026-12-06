@@ -115,6 +115,77 @@ Petit changement, sans lequel les deux tiers des appels n'ont pas de chemin GPU.
 Critère : `tests/test_metal` reçoit trois produits de référence, un par transposition, comparés au BLAS du
 processeur sur des matrices à dimensions non rondes (par exemple 37 × 53 × 91), écart relatif ≤ 10⁻⁵.
 
+### Plan d'exécution de l'étape 1 (écrit le 2026-12-06, relu trois fois)
+
+**Ce que touche le changement, fichier par fichier, dans cet ordre.**
+
+1. **`gulliver/engine/metal_device.swift`**, `gulliverMtlGemm` (ligne 371). Deux paramètres de plus, `ta` et `tb`,
+   placés **avant** `half` pour que l'ordre reste lisible, et répercutés à deux endroits :
+   - `MPSMatrixMultiplication(... transposeLeft: ta, transposeRight: tb ...)` au lieu des `false, true` figés ;
+   - les descripteurs, qui décrivent la matrice **telle qu'elle est en mémoire**, avant transposition : la gauche
+     est `inner × rows` quand `ta`, `rows × inner` sinon ; la droite `cols × inner` quand `tb`, `inner × cols`
+     sinon. Le résultat reste `rows × cols`. C'est le seul endroit où une erreur est possible, et elle se verrait
+     immédiatement sur le test.
+2. **`gulliver/engine/metal_device.cpp`** : la déclaration `extern "C"` (ligne 38) prend les deux `bool` ; `gemm`
+   et `gemm_half` les transmettent.
+3. **`gulliver/engine/metal_device.h`** : `gemm` et `gemm_half` reçoivent `bool ta = false, bool tb = true`, après
+   `alpha` et `beta` qui ont déjà des valeurs par défaut. **Aucun appelant existant ne change** : les défauts
+   reproduisent exactement le comportement d'aujourd'hui, `Y = alpha · X · W^T + beta · Y`.
+4. **`gulliver/tests/test_metal.cpp`** : une fonction `test_gemm_transposes(metal_device&)`, bâtie comme
+   `test_matvec_f32`, et son appel dans `main` juste après `test_matvec_f32`. Les **quatre** combinaisons de `ta`
+   et `tb` — pas seulement les trois nouvelles : la quatrième est le chemin que le moteur emploie déjà, et la
+   mesurer ici prouve que la généralisation ne l'a pas abîmé. Dimensions non rondes, `M = 37`, `N = 53`, `K = 91`,
+   référence calculée en `double` sur le processeur, écart relatif rapporté à la somme des valeurs absolues,
+   seuil 10⁻⁵, plus un contrôle que les colonnes au-delà de `N` ne sont pas touchées.
+
+**Les pas des matrices.** MPS veut des `rowBytes` multiples de la taille de l'élément, et travaille mieux sur des
+multiples de 16 octets. Le test prend donc des pas **décalés mais alignés** (colonnes + 4 flottants) : décalés pour
+que le test attrape une confusion entre pas et nombre de colonnes, alignés pour ne pas échouer sur un sujet qui
+n'est pas le sien. Les pas non alignés — ceux des sous-vues par tête d'attention, de pas `Dq` — ne sont **pas**
+couverts ici : un refus de MPS est une assertion fatale, non rattrapable, qui ferait tomber tout le test. Ils seront
+éprouvés à part, à la main, avant l'étape qui en a besoin ; le résultat sera noté ici.
+
+**Ce qui se vérifie, et dans quel ordre.**
+
+| Après | Commande | Ce qu'on attend |
+|---|---|---|
+| 1 à 3 | construction de Gulliver | aucune erreur, **aucun avertissement** |
+| 4 | `build/macos-gulliver/tests/test_metal` | les quatre produits passent, écart ≤ 10⁻⁵ |
+| 4 | le test complet | 0 échec : le moteur emploie `gemm` et `gemm_half` à chaque réponse |
+| 4 | `perplexity_runtime … metal`, paquets de 8 | perplexité inchangée au chiffre près |
+
+**Ce qui pourrait casser ailleurs.**
+
+- Les appelants du moteur (`engine.cpp`) passent par les valeurs par défaut : le risque n'est pas qu'ils changent
+  de résultat, mais qu'une erreur dans les descripteurs ne se voie que sur les transpositions neuves, jamais
+  employées en production tant que l'étape 3 n'est pas faite. D'où la quatrième combinaison dans le test, et la
+  perplexité en contrôle.
+- Le pont C++/Swift est une frontière `@_cdecl` sans vérification de types : un paramètre ajouté au mauvais rang
+  compilerait des deux côtés et donnerait n'importe quoi. Les deux `bool` sont donc ajoutés **au même rang** dans
+  les trois fichiers, et le test le prouve.
+- **Version** : `patch`. Rien de visible pour l'utilisateur, aucune route, aucun réglage — une capacité interne
+  préparatoire. (Choix de l'agent ; l'étape 0 était `minor` parce qu'elle ajoutait la commande `gemm`.)
+
+---
+
+**Première relecture — ce qu'elle a supprimé.** Le plan prévoyait de tester les pas non alignés dans la foulée,
+pour savoir tout de suite si les sous-vues par tête passeraient. Supprimé : un `rowBytes` que MPS refuse déclenche
+une assertion fatale, qui emporterait les quatre-vingts contrôles de `test_metal` au lieu d'en signaler un. La
+question est réelle, mais elle s'éprouve à la main, pas dans le test de non-régression.
+
+**Deuxième relecture — ce qu'elle a ajouté.** La quatrième combinaison, `false, true`, que j'avais écartée comme
+« déjà couverte ailleurs » : c'est précisément le chemin de production, et une généralisation qui le casserait ne
+se verrait sinon qu'à la perplexité, bien plus tard et bien plus difficilement. Ajoutés aussi le contrôle des
+colonnes au-delà de `N` — une erreur de pas écrit hors zone sans fausser le résultat lu — et la ligne « perplexité
+inchangée », parce que `test_metal` seul ne prouve pas que le moteur entier n'a pas bougé.
+
+**Troisième relecture — ce qu'elle a changé.** La place des deux drapeaux dans la signature : je les mettais en
+dernier, après `half`, par facilité d'écriture côté Swift. Ils passent **avant** `half`, parce que `half` décrit le
+type des données et `ta`/`tb` la forme du produit : grouper ce qui va ensemble rend une erreur de rang moins
+probable sur une frontière `@_cdecl` qui ne vérifie rien. Changée aussi la description des descripteurs, que
+j'avais écrite « la gauche est `M × K` quand `ta` » — c'est l'inverse : le descripteur décrit la mémoire **avant**
+transposition, donc `K × M`. L'erreur était dans le plan ; elle aurait été dans le code.
+
 ## Étape 2 — les tampons : un allocateur, pas des copies
 
 C'est le point qui décide du gain. Les poids, leurs gradients, les deux moments d'AdamW et les activations de

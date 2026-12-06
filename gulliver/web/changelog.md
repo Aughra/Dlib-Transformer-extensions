@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.6.1 — 6 décembre 2026
+
+### Moteur
+
+- Le pont vers Metal Performance Shaders accepte les quatre formes du produit de matrices : `X · W`, `X · Wᵀ`, `Xᵀ · W` et `Xᵀ · Wᵀ`. Les appels du moteur sont inchangés, les valeurs par défaut reproduisant la forme employée jusqu'ici. Préparation de l'entraîneur sur le GPU ; aucun effet sur la génération.
+
+---
+
 ## 8.6.0 — 6 décembre 2026
 
 ### Atelier

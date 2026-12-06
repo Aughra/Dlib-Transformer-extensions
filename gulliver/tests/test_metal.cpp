@@ -310,6 +310,54 @@ namespace
             + " columns, " + std::to_string(tokens) + " tokens: largest error " + sci(worst));
     }
 
+    // Les quatre formes du produit de MPS (Gulliver 8.6.1, étape 1 du chantier X9) : op(X) . op(W), op transposant
+    // selon ta et tb.  Dimensions non rondes exprès, pas décalés (mais multiples de 4 flottants, ce que MPS aime),
+    // référence calculée en double sur le processeur.  La quatrième forme, ta=false tb=true, est celle que le
+    // moteur emploie à chaque réponse : la mesurer ici prouve que la généralisation ne l'a pas abîmée.
+    void test_gemm_transposes(metal_device& gpu, bool ta, bool tb)
+    {
+        const unsigned M = 37, N = 53, K = 91;
+        const unsigned a_rows = ta ? K : M, a_cols = ta ? M : K;   // la gauche telle qu'elle est en mémoire
+        const unsigned b_rows = tb ? N : K, b_cols = tb ? K : N;   // la droite telle qu'elle est en mémoire
+        auto aligne = [](unsigned n) { return (n + 4u) & ~3u; };   // décalé, et multiple de 4 flottants
+        const unsigned a_stride = aligne(a_cols), b_stride = aligne(b_cols), y_stride = aligne(N);
+        metal_buffer A = gpu.allocate(sizeof(float) * a_stride * a_rows),
+            B = gpu.allocate(sizeof(float) * b_stride * b_rows), Y = gpu.allocate(sizeof(float) * y_stride * M);
+        float* a = static_cast<float*>(A.contents());
+        float* b = static_cast<float*>(B.contents());
+        float* y = static_cast<float*>(Y.contents());
+        for (size_t i = 0; i < size_t(a_stride) * a_rows; ++i) a[i] = uniform(-1.0f, 1.0f);
+        for (size_t i = 0; i < size_t(b_stride) * b_rows; ++i) b[i] = uniform(-1.0f, 1.0f);
+        for (size_t i = 0; i < size_t(y_stride) * M; ++i) y[i] = 7.0f;
+        const float alpha = 0.5f, beta = 2.0f;
+        auto c = gpu.begin();
+        c->gemm(A, M, K, a_stride, B, N, b_stride, Y, y_stride, alpha, beta, ta, tb);
+        c->finish();
+        double worst = 0;
+        bool untouched = true;
+        for (unsigned i = 0; i < M; ++i)
+        {
+            for (unsigned j = 0; j < N; ++j)
+            {
+                double ref = 0, mag = 0;
+                for (unsigned k = 0; k < K; ++k)
+                {
+                    const double av = ta ? a[size_t(k) * a_stride + i] : a[size_t(i) * a_stride + k];
+                    const double bv = tb ? b[size_t(j) * b_stride + k] : b[size_t(k) * b_stride + j];
+                    ref += av * bv;
+                    mag += std::fabs(av * bv);
+                }
+                ref = alpha * ref + beta * 7.0;
+                mag = alpha * mag + 2.0 * 7.0;
+                worst = std::max(worst, std::fabs(y[size_t(i) * y_stride + j] - ref) / mag);
+            }
+            for (unsigned j = N; j < y_stride; ++j) untouched = untouched && y[size_t(i) * y_stride + j] == 7.0f;
+        }
+        check(worst < 1e-5 && untouched, std::string("gemm ") + (ta ? "X^T" : "X") + " . " + (tb ? "W^T" : "W")
+            + ", " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K) + ": largest error "
+            + sci(worst) + (untouched ? "" : ", COLONNES AU-DELÀ DE N ÉCRASÉES"));
+    }
+
     // Les poids développés en flottants, puis un produit d'un prompt par Metal Performance Shaders.
     void test_dequantize_gemm(metal_device& gpu, gulliver::ggml_type type, const char* name)
     {
@@ -827,6 +875,8 @@ int main()
     test_matmul_id(*gpu, gulliver::ggml_type::Q6_K, "q6_K", true, 1280);
     test_matvec_f32(*gpu, 2048);
     test_matvec_f32(*gpu, 200);
+    for (bool ta : { false, true })
+        for (bool tb : { false, true }) test_gemm_transposes(*gpu, ta, tb);
     test_norm_rope_gate(*gpu);
     test_attention(*gpu, kv_format::q8);
     test_attention(*gpu, kv_format::f16);

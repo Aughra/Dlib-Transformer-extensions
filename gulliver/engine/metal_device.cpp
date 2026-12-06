@@ -37,7 +37,7 @@ extern "C"
     void gulliver_mtl_close(void* commands);
     void gulliver_mtl_gemm(void* commands, void* x, long x_offset, long rows, long inner, long x_stride, void* w,
         long w_offset, long cols, long w_stride, void* y, long y_offset, long y_stride, float alpha, float beta,
-        bool half);
+        bool ta, bool tb, bool half);
     void gulliver_mtl_flush(void* commands);
     char* gulliver_mtl_finish(void* commands, long* size);
     double gulliver_mtl_gpu_milliseconds(void* commands);
@@ -511,21 +511,21 @@ namespace gulliver
     }
 
     void metal_device::commands::gemm(metal_view X, unsigned rows, unsigned inner, unsigned x_stride, metal_view Wf,
-        unsigned cols, unsigned w_stride, metal_view Y, unsigned y_stride, float alpha, float beta)
+        unsigned cols, unsigned w_stride, metal_view Y, unsigned y_stride, float alpha, float beta, bool ta, bool tb)
     {
         if (rows == 0 || cols == 0) return;
         gulliver_mtl_gemm(impl_->cmds, X.buffer->impl_->buffer, static_cast<long>(X.offset), rows, inner, x_stride,
             Wf.buffer->impl_->buffer, static_cast<long>(Wf.offset), cols, w_stride, Y.buffer->impl_->buffer,
-            static_cast<long>(Y.offset), y_stride, alpha, beta, false);
+            static_cast<long>(Y.offset), y_stride, alpha, beta, ta, tb, false);
     }
 
     void metal_device::commands::gemm_half(metal_view X, unsigned rows, unsigned inner, unsigned x_stride, metal_view Wh,
-        unsigned cols, unsigned w_stride, metal_view Y, unsigned y_stride, float alpha, float beta)
+        unsigned cols, unsigned w_stride, metal_view Y, unsigned y_stride, float alpha, float beta, bool ta, bool tb)
     {
         if (rows == 0 || cols == 0) return;
         gulliver_mtl_gemm(impl_->cmds, X.buffer->impl_->buffer, static_cast<long>(X.offset), rows, inner, x_stride,
             Wh.buffer->impl_->buffer, static_cast<long>(Wh.offset), cols, w_stride, Y.buffer->impl_->buffer,
-            static_cast<long>(Y.offset), y_stride, alpha, beta, true);
+            static_cast<long>(Y.offset), y_stride, alpha, beta, ta, tb, true);
     }
 
     void metal_device::commands::to_half(metal_view x, unsigned rows, unsigned cols, unsigned x_stride, metal_view y,

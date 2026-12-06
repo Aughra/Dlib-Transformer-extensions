@@ -365,13 +365,17 @@ public func gulliverMtlClose(_ c: UnsafeMutableRawPointer) {
 }
 
 /*
-    Y (rows x cols, floats) = alpha X . W^T + beta Y par MPSMatrixMultiplication, après la fin de l'encodeur ouvert :
-    X et W en floats, ou en demi-précision avec half.
+    Y (rows x cols, floats) = alpha op(X) . op(W) + beta Y par MPSMatrixMultiplication, après la fin de l'encodeur
+    ouvert : X et W en floats, ou en demi-précision avec half.  op(M) transpose M quand son drapeau est vrai, d'où
+    les quatre formes du produit ; ta = false et tb = true donnent X . W^T, la seule que le moteur emploie.
+    Les descripteurs décrivent la mémoire *avant* transposition : la gauche est inner x rows quand ta, rows x inner
+    sinon ; la droite cols x inner quand tb, inner x cols sinon.
 */
 @_cdecl("gulliver_mtl_gemm")
 public func gulliverMtlGemm(_ c: UnsafeMutableRawPointer, _ x: UnsafeMutableRawPointer, _ xOffset: Int, _ rows: Int,
     _ inner: Int, _ xStride: Int, _ w: UnsafeMutableRawPointer, _ wOffset: Int, _ cols: Int, _ wStride: Int,
-    _ y: UnsafeMutableRawPointer, _ yOffset: Int, _ yStride: Int, _ alpha: Float, _ beta: Float, _ half: Bool)
+    _ y: UnsafeMutableRawPointer, _ yOffset: Int, _ yStride: Int, _ alpha: Float, _ beta: Float, _ ta: Bool,
+    _ tb: Bool, _ half: Bool)
 {
     let cmds = commands(c)
     cmds.close()
@@ -381,12 +385,13 @@ public func gulliverMtlGemm(_ c: UnsafeMutableRawPointer, _ x: UnsafeMutableRawP
         MPSMatrix(buffer: buffer(b), offset: offset,
             descriptor: MPSMatrixDescriptor(rows: r, columns: cl, rowBytes: stride * bytes, dataType: t))
     }
-    let mm = MPSMatrixMultiplication(device: cmds.gpu.device, transposeLeft: false, transposeRight: true,
+    let mm = MPSMatrixMultiplication(device: cmds.gpu.device, transposeLeft: ta, transposeRight: tb,
         resultRows: rows, resultColumns: cols, interiorColumns: inner, alpha: Double(alpha), beta: Double(beta))
     let t: MPSDataType = half ? .float16 : .float32
     let size = half ? 2 : 4
-    mm.encode(commandBuffer: cmds.buffer, leftMatrix: matrix(x, xOffset, rows, inner, xStride, t, size),
-        rightMatrix: matrix(w, wOffset, cols, inner, wStride, t, size),
+    mm.encode(commandBuffer: cmds.buffer,
+        leftMatrix: matrix(x, xOffset, ta ? inner : rows, ta ? rows : inner, xStride, t, size),
+        rightMatrix: matrix(w, wOffset, tb ? cols : inner, tb ? inner : cols, wStride, t, size),
         resultMatrix: matrix(y, yOffset, rows, cols, yStride, .float32, 4))
 }
 
