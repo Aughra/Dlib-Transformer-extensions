@@ -1,3 +1,28 @@
+## 2026-12-07 — Dire la cause par le journal du service, et planifier l'enquête sur la perplexité de Gemma 4
+
+- **Quoi** : deux choses, sans toucher au programme. (1) **Sujet 1.8 clos.** Le contrôle ajouté ce matin dans
+  `relay_guard` attendait une réponse du port réseau d'essai : un **autre** serveur qui tient ce port y aurait
+  répondu, et le test aurait cru le port ouvert avant d'échouer sans raison lisible. Le test lit maintenant le
+  journal du service **avant toute attente** (`server: the network port N is in use or cannot be opened`) et dit
+  « the network port N was refused to the service, taken by another program ? » ; le cas « ouvert mais muet » a son
+  propre message. (2) **Sujet 1.9 planifié** : le plan de l'enquête sur la perplexité aberrante des Gemma 4, écrit
+  et relu trois fois, dans `logs/plan-1-9-perplexite-gemma.md`.
+- **Fichiers** : `gulliver/tools/test_macos.sh`, `logs/plan-1-9-perplexite-gemma.md` (neuf),
+  `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`, `logs/journal-modifications.md`.
+- **Pourquoi** : un test qui échoue sans dire pourquoi coûte une demi-heure à chaque fois. Et sur 1.9, le plan
+  écarte d'emblée, **avec sa preuve**, l'hypothèse qui vient la première à l'esprit : le `<bos>` manquant, auquel
+  Gemma est notoirement sensible — `hf_tokenizer.h` l. 588 le force à vrai pour la famille `gemma4`. Il écarte
+  aussi un noyau de Gulliver : trois chemins indépendants donnent 2 828 (processeur), 2 881 (llama.cpp) et 3 022
+  (GPU). Ce que l'enquête doit expliquer est ailleurs, et un fait la guide : **la perplexité monte avec la note de
+  l'épreuve** (E2B 69,7 et 85/100 ; 26B-A4B 3 022 et 100/100), ce qui est impossible si le chiffre mesure ce qu'il
+  prétend mesurer.
+- **Étapes** : cas provoqué à la main (port d'essai occupé par `nc`, service lancé dans un dossier temporaire : il
+  écrit bien sa ligne, et le motif du test la trouve, en 0 s au lieu de 5 s de `curl` expirés) ; `bash -n` sur le
+  script ; test complet sur copie (`GULLIVER_TEST_PORT=18473`), **0 échec**, anonymisation comprise, l'étape
+  « relay settings » toujours à `web 200, lan 200, test 200, mac 200` ; commit et push.
+
+---
+
 ## 2026-12-07 — Valider le pipeline sur une époque entière : 285 pas identiques chiffre pour chiffre
 
 - **Quoi** : la validation du pipeline des leçons (Gulliver 8.10.0) sur **une époque entière, 285 pas, 4 560

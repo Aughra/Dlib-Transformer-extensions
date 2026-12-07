@@ -592,14 +592,20 @@ relay_guard() {
   # Depuis la 6.0.0, le relais se règle depuis n'importe quel appareil du Wi-Fi (plus de garde « Mac seul ») :
   # un changement du relais réussit (200) qu'il arrive de l'accès réseau (LAN) ou du Mac.
   local body='{"relay":{"enabled":false,"model":"essai"}}' put web lan test mac ouvert=no
+  # Sans ce contrôle, un port d'essai déjà pris par un autre programme donnait « lan 000, test 000 » après deux
+  # curl expirés, sans dire pourquoi : le service l'écrit dans son journal, que le test ne lisait pas (2026-12-07).
+  # Le journal se lit d'abord, avant toute attente : le programme qui tient le port répondrait au curl et
+  # masquerait la cause. Il est écrit au démarrage du service, donc avant ce pas.
+  if grep -q "server: the network port $LAN_PORT is in use or cannot be opened" "$WORK/service.log"; then
+    echo "the network port $LAN_PORT was refused to the service, taken by another program ? see $WORK/service.log"
+    return
+  fi
   for i in $(seq 1 50); do
     curl -s --max-time 1 -o /dev/null http://127.0.0.1:$LAN_PORT/ && { ouvert=oui; break; }
     sleep 0.1
   done
-  # Sans ce contrôle, un port d'essai déjà pris par un autre programme donnait « lan 000, test 000 » après deux
-  # curl expirés, sans dire pourquoi : le service l'écrit dans son journal, que le test ne lit pas (2026-12-07).
   if [ "$ouvert" = no ]; then
-    echo "the network port $LAN_PORT is not open: taken by another program ? see $WORK/service.log"
+    echo "the network port $LAN_PORT does not answer though the service opened it: see $WORK/service.log"
     return
   fi
   put() { curl -s --max-time 5 -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d "$body" "$@"; }

@@ -4,6 +4,19 @@
 
 ## État actuel
 
+- **2026-12-07 : sujet 1.8 clos, et l'enquête sur la perplexité de Gemma 4 (1.9) planifiée.** (1) Le contrôle du
+  port réseau d'essai ajouté ce matin dans `relay_guard` attendait une réponse : un **autre** serveur tenant ce
+  port y aurait répondu et le test l'aurait cru ouvert. Il lit maintenant le **journal du service avant toute
+  attente** (`server: the network port N is in use or cannot be opened`) et nomme la cause en 0 s ; le cas
+  « ouvert mais muet » a son propre message. Vérifié en provoquant le cas (port occupé par `nc`) et par le test
+  complet, **0 échec**. Aucun changement du programme, donc pas d'incrément de version. (2) Plan de 1.9 écrit et
+  relu trois fois : [logs/plan-1-9-perplexite-gemma.md](plan-1-9-perplexite-gemma.md). Il **écarte avec preuve**
+  le `<bos>` manquant (`hf_tokenizer.h` l. 588 le force pour la famille `gemma4`) et un noyau de Gulliver (2 828
+  processeur, 2 881 llama.cpp, 3 022 GPU : trois chemins concordants), et pose le fait à expliquer : **la
+  perplexité monte avec la note de l'épreuve** (E2B 69,7 / 85-100 ; 26B-A4B 3 022 / 100-100), ce qui est
+  impossible si le chiffre mesure ce qu'il prétend. **Prochain pas : le dump `GULLIVER_PPL_DUMP` sur E4B**, pour
+  savoir si la perte est concentrée sur quelques positions (défaut de tokenisation) ou uniforme (le modèle prévoit
+  vraiment mal ce texte, et seule la présentation du conseil est à revoir).
 - **2026-12-07 : Gulliver 8.10.0, étape 11 pas 1 — les seize leçons d'un lot se chevauchent, +39,1 %, et le
   chantier X9 atteint ×2,82.** Les leçons d'un lot sont mathématiquement indépendantes et étaient traitées l'une
   après l'autre ; la préparation de la suivante (cibles et passe avant) tourne maintenant sur un second fil
