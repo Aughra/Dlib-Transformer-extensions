@@ -74,6 +74,14 @@ if [ -x "$BUILD/tests/test_qkernels" ]; then
 else skip "quantized kernels" "no $BUILD/tests/test_qkernels (GULLIVER_TESTS=ON)"
 fi
 
+# Les tampons de l'atelier : la mémoire du GPU vue comme un tableau de flottants, et son repli en mémoire
+# ordinaire (ATELIER_GPU=0).  Deux exécutions : la variable n'est lue qu'une fois par programme.
+if [ -x "$BUILD/tests/test_atelier_tampon" ]; then
+  step "atelier buffers" "all checks passed" "$BUILD/tests/test_atelier_tampon"
+  step "atelier buffers, plain memory" "all checks passed" env ATELIER_GPU=0 "$BUILD/tests/test_atelier_tampon"
+else skip "atelier buffers" "no $BUILD/tests/test_atelier_tampon"
+fi
+
 # L'attention des étapes répartie entre les threads, comparée à une tâche par tête de clés et valeurs,
 # avec les clés et valeurs en demi-précision et sur 8 bits, sur un tout petit modèle écrit dans le
 # dossier de travail.

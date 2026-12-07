@@ -205,6 +205,156 @@ processeur ordinaire. Donc :
 Critère : avec l'allocateur en place mais **aucun** produit porté, un entraînement court donne la même perte et le
 même accord qu'avant, au chiffre près, et la même vitesse à 2 % près.
 
+### Plan d'exécution de l'étape 2 (écrit le 2026-12-07, relu trois fois)
+
+**Le choix de fond : allouer, ou envelopper ?** Metal sait faire les deux. `allocate` rend un tampon neuf dont
+`contents()` est une adresse processeur ordinaire ; `wrap` enveloppe sans copie les pages d'une mémoire qui existe
+déjà — celle d'un `std::vector`, par exemple. Envelopper serait le plus petit changement : `poids::all` resterait un
+`std::vector<float>`, et le critère de vitesse serait vrai d'avance, puisque la mémoire ne changerait pas. Écarté
+pour deux raisons. `makeBuffer(bytesNoCopy:)` exige une adresse alignée sur la page : c'est vrai d'un `malloc` de
+1,4 Go, qui passe par `mmap`, mais pas garanti pour les tableaux plus petits — une hypothèse qu'aucune compilation
+ne vérifie. Et surtout l'étape 3 a besoin de tampons **réutilisés d'une leçon à l'autre** (risque 3) : un allocateur
+sait le faire, une enveloppe posée sur un vecteur qui se réalloue, non. `wrap` reste le plan B si la mesure condamne
+la mémoire du GPU.
+
+**Ce que touche le changement, fichier par fichier, dans cet ordre.**
+
+0. **Relever les références, avant d'écrire une ligne.** `atelier_eleve verifier` (0,5 s) et un entraînement de dix
+   pas sur l'apprenti Granite 4.0 350M et les 4 788 leçons de `lecons-dist-mixtes.bin`, lambda 1, lot 16 — la
+   configuration du relevé de l'étape 0. Le tirage de l'entraînement est déterministe (`std::mt19937 rng(1234)`),
+   donc la perte, l'accord et la norme des gradients de chaque pas doivent se retrouver **chiffre pour chiffre**
+   après le changement ; sans ce relevé, le critère « même perte » n'aurait rien à comparer. Sorties gardées dans
+   `build/x9/ref-verifier.log` et `build/x9/ref-10pas-A.log`.
+1. **`gulliver/atelier/tampon.h`** (fichier neuf). Deux choses, et rien d'autre :
+   - `atelier::gpu_atelier()` : le GPU de l'atelier, ouvert **une seule fois**, à la première demande ; `null` quand
+     la machine n'en a pas ou quand `ATELIER_GPU=0`. Paresseux parce que `metal_device::open` compile les noyaux :
+     `atelier_eleve verifier`, qui calcule en `double`, ne doit pas payer cela.
+   - `template <typename T> class tampon` : un tableau de `T` qui prend sa mémoire au GPU quand `T` est `float` et
+     qu'un GPU répond, et de la mémoire ordinaire sinon. Interface réduite à ce que `poids::all` emploie
+     aujourd'hui : `assign(n, v)`, `size()`, `data()`, `operator[]`, `begin()`, `end()` — plus `sur_gpu()` et
+     `vue(i)`, l'opérande GPU qui commence à l'élément `i`.
+2. **`gulliver/atelier/eleve.cpp`** : `#include "tampon.h"`, et `poids<R>::all` passe de `std::vector<R>` à
+   `atelier::tampon<R>`. C'est tout : les quinze endroits qui lisent `all` (l. 835, 879, 890-899, 926-963,
+   1196-1237) sont écrits avec `data()`, `size()`, `operator[]`, `begin()`, `end()` et une boucle `for` par
+   intervalle — l'interface a été dessinée pour qu'aucun d'eux ne change d'un caractère.
+3. **`gulliver/tests/test_atelier_tampon.cpp`** (fichier neuf), sa cible dans `gulliver/CMakeLists.txt` sur le
+   modèle de `test_metal` (il lie `metal_device.cpp` et le pont Swift), et **deux** étapes dans
+   `gulliver/tools/test_macos.sh` : une par défaut, une avec `ATELIER_GPU=0`, parce que la variable est lue une
+   seule fois par exécution et que les deux chemins doivent être éprouvés.
+4. **Version, notes de version, journal, reprise, et ce plan**, qui reçoit le résultat de la mesure.
+
+**La conception de `tampon<T>`, et les trois pièges qu'elle évite.**
+
+| Décision | Pourquoi |
+|---|---|
+| Le `metal_buffer` est tenu par un `std::shared_ptr` | `metal_view` garde l'**adresse** du `metal_buffer`, pas sa valeur. Un `tampon` déplacé changerait cette adresse et laisserait des vues pendantes ; le pointeur partagé la fixe une fois pour toutes. |
+| Déplaçable, **non copiable** | `charger()` renvoie un `poids<float>` par valeur : le déplacement suffit. Une copie de 1,4 Go par mégarde est un bug, et le compilateur la refuse au lieu de la rendre lente. |
+| `vue(i)` fabriquée à la demande, jamais gardée | Une vue gardée dans l'objet devrait être refaite à chaque déplacement ; fabriquée à l'appel, elle est juste par construction. Elle ne doit pas survivre à son tampon : c'est la règle de `metal_view` partout dans le moteur. |
+| Pas de seuil de taille à l'allocation | `poids::all` est un seul grand tableau ; un seuil ne servirait à rien aujourd'hui et créerait à l'étape 3 la surprise d'un tampon sans vue. Le seuil de l'étape 3 porte sur la taille du **produit** (`M·N·K`), pas sur celle de l'allocation. |
+| `assign(n, 0)` n'écrit rien sur un tampon neuf du GPU | `makeBuffer` rend des pages vierges, donc déjà à zéro, alors que `std::vector::assign` fait un `memset` de 1,4 Go. Écrire ces zéros serait payer deux fois ce que le système a déjà fait. |
+| Repli annoncé, jamais silencieux | GPU absent ou allocation refusée (plus de `max_buffer_bytes()`) : mémoire ordinaire, et un message **une seule fois**. Un repli muet ferait disparaître tout le gain du chantier sans que rien ne le dise. |
+
+**La mesure : le témoin est dans le même binaire.** `ATELIER_GPU=0` donne exactement le chemin d'avant — un
+`std::vector`, son `memset`, sa mémoire. L'alternance A (mémoire ordinaire) / B (mémoire du GPU) / A / B se fait
+donc avec **un seul programme**, dans la même séance, à la même compilation : la seule chose qui diffère est la
+provenance des octets, et c'est précisément ce qu'on veut mesurer. Garder l'ancien binaire pour comparer aurait
+mêlé à la mesure tout ce que la recompilation change par ailleurs.
+
+**Ce qui se vérifie, et dans quel ordre.**
+
+| Après | Commande | Ce qu'on attend |
+|---|---|---|
+| 1 à 2 | construction de Gulliver | aucune erreur, **aucun avertissement** |
+| 3 | `build/macos-gulliver/tests/test_atelier_tampon` | `all checks passed`, et le tampon annoncé sur le GPU |
+| 3 | `ATELIER_GPU=0 … test_atelier_tampon` | `all checks passed`, et le tampon annoncé en mémoire ordinaire |
+| 2 | `atelier_eleve verifier` | les trois écarts de `ref-verifier.log`, à l'identique (le chemin `double` ne bouge pas) |
+| 2 | `ATELIER_PAS=10 atelier_eleve instruire …` | perte, accord et norme des gradients des dix pas **chiffre pour chiffre** comme `ref-10pas-A.log` |
+| 2 | la même commande, alternée `ATELIER_GPU=0` / défaut / 0 / défaut | temps par pas à **2 %** près |
+| 3 | le test complet (`test_macos_copie.sh`) | 0 échec |
+
+Le test unitaire passe **avant** la mesure : si la vue était fausse, la mesure chronométrerait un programme qui
+donne de faux résultats, et la séance serait perdue.
+
+**Ce qui pourrait casser ailleurs.**
+
+- `poids<R>` devient non copiable, puisqu'un de ses membres l'est. Si un endroit du code la copiait, la compilation
+  le dira — et ce sera une bonne nouvelle : une copie de poids est toujours une erreur ici.
+- `atelier_eleve verifier` emploie `poids<double>` : `tampon<double>` ne demande jamais le GPU (Metal n'a pas de
+  `double`), donc ce juge de dernier recours reste au bit près ce qu'il était. C'est la ligne la plus importante du
+  tableau de vérification.
+- `std::fill(d.all.begin(), d.all.end(), 0.0f)` à chaque pas : des `T*` comme itérateurs, donc le même `memset`
+  qu'avec un vecteur. Rien ne change, ni en justesse ni en vitesse.
+- La boucle d'AdamW parcourt quatre tableaux de 1,4 Go par pas. C'est de la bande passante pure, et c'est là qu'une
+  mémoire Metal plus lente que `malloc` se verrait. Le critère des 2 % est écrit pour cela ; s'il tombe, le plan B
+  est `wrap`, et je le dirai au lieu de garder le changement.
+- L'offset d'une vue : `vue(i)` vaut `i · 4` octets, et MPS n'accepte pas n'importe quel offset. Les décalages des
+  poids sont des multiples de `D` flottants (4 Kio sur l'apprenti), donc largement alignés ; le test éprouve
+  néanmoins un offset non nul exprès.
+- **Version** : `minor`. Pas une correction : un réglage nouveau (`ATELIER_GPU`) et un programme de test de plus
+  dans le test complet. (Choix de l'agent.)
+
+---
+
+**Première relecture — ce qu'elle a supprimé.** Trois choses. Un seuil de taille sous lequel l'allocateur aurait
+rendu de la mémoire ordinaire : inutile ici, et source de surprise plus tard. Le portage des **activations**
+(`x_`, `z_`, les `garde` de chaque couche) dans cette étape : elles sont allouées par leçon, et des allocations
+Metal par leçon coûteraient plus que tout ce que l'étape 3 peut gagner — le critère des 2 % tomberait pour une
+raison qui n'a rien à voir avec la mémoire unifiée. Elles passeront à l'étape 3, avec réutilisation. Et `resize()`
+dans l'interface du tampon : personne n'en a besoin, `poids::all` est dimensionné une fois par `disposer`.
+
+**Deuxième relecture — ce qu'elle a ajouté.** L'étape 0, le relevé des références avant de toucher au code : sans
+la perte et l'accord des dix premiers pas d'aujourd'hui, « même perte au chiffre près » ne compare rien. Le témoin
+`ATELIER_GPU=0` comme méthode de mesure, qui met A et B dans le même binaire. Et, dans le test, le contrôle de la
+**vue** : un `gemm` lu depuis la mémoire du tampon, comparé au BLAS. Sans lui, le test prouverait que `tampon` est
+un tableau, pas qu'il est un opérande du GPU — c'est-à-dire la seule chose qui compte.
+
+**Troisième relecture — ce qu'elle a changé.** L'ordre : le test unitaire était en dernier, après la mesure ; il
+passe avant, pour ne pas chronométrer un programme faux. Le critère de justesse, qui disait « la même perte
+qu'avant » : il dit maintenant « perte, accord et norme des gradients, chiffre pour chiffre », ce qui est
+atteignable puisque le tirage est déterministe, et ce qui fait voir une dérive dès le premier pas au lieu du
+dixième. Et `assign` : le plan gardait l'appel tel quel, ce qui aurait fait écrire 1,4 Go de zéros sur une mémoire
+que le système rend déjà vierge — le cas `v == 0` sur un tampon neuf est maintenant explicite dans la conception.
+
+## Ce que l'étape 2 a donné (2026-12-07, Mac mini M5 Pro)
+
+Dix pas d'entraînement sur l'apprenti Granite 4.0 350M et les 4 788 leçons, lot 16, lambda 1 — la configuration du
+relevé de l'étape 0 —, en mesures alternées A (mémoire ordinaire, `ATELIER_GPU=0`) / B (mémoire du GPU) dans la
+même séance et avec le même binaire.
+
+**Justesse : identique, chiffre pour chiffre.** Au dixième pas, les huit exécutions et la référence d'avant le
+changement donnent la même perte (1,7901), le même accord (60,80 %) et la même norme de gradients (7,836). Le
+chemin `double` de `atelier_eleve verifier` est lui aussi inchangé (6,97·10⁻⁷, 1,1·10⁻⁵, 1,26·10⁻¹²). C'était
+attendu — le processeur écrit les mêmes octets, où qu'ils soient — mais c'est le genre d'évidence qui se vérifie.
+
+**Vitesse : aucune différence mesurable.** Quatre tours alternés, huit exécutions, charge relevée de 2,3 à 4,6 :
+
+| Tour | A, mémoire ordinaire | B, mémoire du GPU |
+|---|---|---|
+| 1 | 143 s, 543 tokens/s | 144 s, 540 tokens/s |
+| 2 | 143 s, 547 tokens/s | 145 s, 531 tokens/s |
+| 3 | 144 s, 541 tokens/s | 143 s, 540 tokens/s |
+| 4 | 145 s, 534 tokens/s | 143 s, 541 tokens/s |
+| **Moyenne** | **143,75 s, 541 tokens/s** | **143,75 s, 538 tokens/s** |
+
+Le temps total est le même au dixième de seconde près, et l'écart sur les tokens/s (0,6 %) est plus petit que la
+dispersion de A sur lui-même (534 à 547, soit ±1,2 %). Prendre la mémoire au GPU ne coûte donc **rien** au chemin
+processeur : la mémoire du Mac est bien une seule mémoire, et le `storageModeShared` ne la ralentit pas pour le
+processeur qui la lit.
+
+Les **deux premiers tours**, pris seuls, disaient le contraire : −1,7 % sur les tokens/s, les deux B plus lents que
+les deux A sans chevauchement. J'ai écrit ici qu'il y avait un coût de 1,5 % « réel et assumé » avant de lancer les
+deux tours suivants, qui l'ont démenti (+0,1 %). Quatre mesures alternées, c'est le minimum que demande la règle du
+projet ; sur un écart de l'ordre du pourcent, ce minimum ne suffit pas, et il faut doubler avant de conclure.
+
+**Ce que le test unitaire a prouvé.** `test_atelier_tampon` : un produit de matrices encodé par MPS sur trois
+tampons de l'atelier, avec un décalage de quatre lignes dans celui du résultat, donne le même résultat que le BLAS
+du processeur — écart relatif **exactement 0** (échelle 2,681), comme à l'étape 0 bis. Et `ATELIER_GPU=0` passe les
+mêmes contrôles en mémoire ordinaire, la vue du GPU exceptée.
+
+**Ce qui n'est pas couvert.** Les activations (`x_`, `z_`, les `garde` de chaque couche) restent des
+`std::vector` : elles sont allouées par leçon, et des allocations Metal par leçon coûteraient plus que ce que
+l'étape 3 gagnera. Elles passeront au tampon à l'étape 3, avec réutilisation d'une leçon à l'autre.
+
 ## Étape 3 — le premier bloc porté : le vocabulaire
 
 Trois produits énormes qui se suivent, séparés par le seul calcul de la perte. On les porte ensemble, pas un par un :

@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 8.6.1 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 8.7.0 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -468,6 +468,13 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    target_compile_options(atelier_eleve PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(atelier_eleve ${CMAKE_BINARY_DIR}/bin)
    # Les noyaux Metal comparés au processeur, sur des données aléatoires (portage macOS).
+   # Les tampons de l'atelier : un tableau de flottants dont la mémoire vient du GPU (chantier X9, étape 2).
+   add_executable(test_atelier_tampon tests/test_atelier_tampon.cpp engine/metal_device.cpp
+      $<TARGET_OBJECTS:gulliver-kernels>)
+   target_compile_options(test_atelier_tampon PRIVATE ${GULLIVER_WARNINGS})
+   target_link_libraries(test_atelier_tampon PRIVATE gulliver_common Threads::Threads "-framework Accelerate")
+   gulliver_engine_uses_swift(test_atelier_tampon)
+   gulliver_output_dir(test_atelier_tampon ${CMAKE_BINARY_DIR}/tests)
    add_executable(test_metal tests/test_metal.cpp engine/metal_device.cpp $<TARGET_OBJECTS:gulliver-kernels>
       common/system_info.cpp)
    target_compile_options(test_metal PRIVATE ${GULLIVER_WARNINGS})

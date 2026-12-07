@@ -2,6 +2,16 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.7.0 — 7 décembre 2026
+
+### Atelier
+
+- Les poids de l'apprenti, leurs gradients et les deux moments de l'optimiseur prennent leur mémoire au GPU au lieu de la demander au système. La mémoire du Mac étant unifiée, ce sont les mêmes octets : le processeur les lit et les écrit comme avant, et les noyaux Metal les voient à la même place, sans aucune copie. Préparation du calcul de l'entraînement sur le GPU ; aucun produit n'y est encore porté.
+- Vérifié sur dix pas d'entraînement, en mesures alternées : perte, accord et norme des gradients identiques au chiffre près, et temps par pas identique (143,75 s en moyenne de part et d'autre, quatre tours).
+- Nouveau réglage de diagnostic : `ATELIER_GPU=0` rend à l'atelier la mémoire ordinaire, sans toucher au reste.
+
+---
+
 ## 8.6.1 — 6 décembre 2026
 
 ### Moteur

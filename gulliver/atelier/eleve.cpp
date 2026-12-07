@@ -55,6 +55,7 @@
 #include "../engine/qkernels.h"
 #include "../engine/thread_pool.h"
 #include "lecons.h"
+#include "tampon.h"
 
 using namespace gulliver;
 
@@ -234,12 +235,17 @@ namespace
         long Dkv() const { return KVH * hd; }
     };
 
-    // Les poids d'une couche, et ceux du modèle, rangés à la suite dans un seul tableau (pour l'optimiseur).
+    /*
+        Les poids d'une couche, et ceux du modèle, rangés à la suite dans un seul tableau (pour l'optimiseur).
+        Ce tableau est un tampon de l'atelier (chantier X9, étape 2) : en flottants simples, sa mémoire vient du
+        GPU, que la mémoire unifiée du Mac laisse lire et écrire au processeur sans une copie ; en double, et quand
+        il n'y a pas de GPU, c'est de la mémoire ordinaire.  Un poids<R> se déplace donc, mais ne se copie pas.
+    */
     template <typename R>
     struct poids
     {
         forme f;
-        std::vector<R> all;
+        atelier::tampon<R> all;
         // Décalages dans all.
         size_t E = 0, on = 0;
         struct couche { size_t an, wq, wk, wv, wo, fn, wg, wu, wd; };
