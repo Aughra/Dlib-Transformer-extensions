@@ -1724,6 +1724,159 @@ Les porter sur le GPU demande des noyaux neufs dans un fichier **partagé avec l
 justesse au bit (l'exponentielle du GPU n'a pas à donner le dernier bit de `std::exp`). À faire après, et seulement
 si le reste du chantier ne rapporte plus rien.
 
+## Étape 11 — le pipeline des leçons (plan écrit le 2026-12-07, relu trois fois)
+
+Plan écrit pendant que l'agent hebdomadaire occupe la machine (lundi 7 décembre, 8 h à ~minuit) : ni mesure ni
+compilation ne sont possibles sans fausser son classement de la semaine. Tout ce qui suit vient donc de la lecture
+du code et des relevés déjà pris.
+
+### Ce que le terrain établit, mesuré
+
+| Fait | Chiffre | Où |
+|---|---|---|
+| Le processeur **attend le GPU**, bloqué à ne rien faire | **24,243 s sur 61,219 s, 39,6 % du pas** | relevé 8.9.8 |
+| …dont à l'aller (`att:mlp g,u` 6,319 + `att:voc av` 3,150 + `att:mlp down` 3,137) | **12,606 s** | idem |
+| …dont au retour (`att:mlp ar1` 5,337 + `ar2` 4,025 + `att:voc ar` 2,267) | 11,629 s | idem |
+| L'attention tête par tête, temps mural | 4,938 s à l'aller, 5,447 s au retour, **17,1 %** | idem |
+| Le travail élémentaire resté au processeur | 3,4 s, 5,6 % | idem, après la 8.9.8 |
+| Les 16 leçons d'un lot sont traitées **l'une après l'autre** | `eleve.cpp` l. 1757 à 1777 | lecture |
+| Un seul jeu de tableaux de travail, un seul objet `calcul` | `forward_batch b;` l. 1622 | lecture |
+
+**Le fait qui commande l'étape** : les 16 leçons d'un lot sont *mathématiquement indépendantes*. Chacune lit les
+mêmes poids, que rien ne modifie avant la fin du lot, et n'écrit que dans ses propres tableaux et dans
+l'accumulateur `d.all`. Rien n'oblige à les faire l'une après l'autre — c'est seulement ainsi que le code est
+écrit. Les 24,2 s d'attente sont donc du temps de processeur disponible, et le travail de la leçon suivante est là,
+prêt, sans aucune dépendance.
+
+### La difficulté qui décide de toute la conception : la justesse au bit
+
+`d.all` s'accumule leçon après leçon : `dW += l1`, puis `+= l2`, … Deux leçons en vol **réassocient cette somme**,
+et une somme flottante réassociée ne donne pas le même dernier bit. Le critère qui a protégé les dix étapes
+précédentes tomberait — non par un bug, mais par construction. Trois conceptions, et leur prix :
+
+| | Conception | Justesse au bit | Mémoire | Ce qu'elle recouvre |
+|---|---|---|---|---|
+| (a) | Deux accumulateurs `d`, sommés à la fin du lot | **perdue** (somme de 16 termes réassociée en deux moitiés) | +1,4 Go | tout |
+| (b) | Un accumulateur, accumulations sérialisées dans l'ordre des leçons | gardée | +184 Mo | presque rien : les accumulations *sont* le travail GPU |
+| (c) | **Ne recouvrir que la passe avant** de la leçon suivante | **gardée, intacte** | +184 Mo | les 12,6 s d'attente de l'aller et les 4,9 s d'attention de l'aller |
+
+**(c) est retenue**, et la raison est nette : la passe avant **n'écrit rien dans `d.all`**. Elle ne remplit que la
+garde de sa propre leçon. La passe avant de la leçon *i+1* peut donc tourner pendant la passe arrière de la leçon
+*i* sans toucher à un seul accumulateur partagé, et l'ordre d'accumulation reste exactement celui d'aujourd'hui.
+On garde le critère fort et on vise les deux tiers du gisement : c'est le bon marché.
+
+(a) n'est pas écartée pour toujours : elle devient le pas 3, avec un seuil chiffré écrit d'avance, *si et seulement
+si* (c) a gagné.
+
+### Pas 0 — mesurer l'occupation du GPU, avant d'écrire une ligne
+
+**L'hypothèse de cette étape peut être fausse**, et c'est le premier point à régler. Si le GPU est déjà occupé
+100 % du temps, recouvrir ne gagne rien : la passe avant de *i+1* enverrait ses produits dans une file déjà pleine
+et ne ferait que **retarder** ceux de la passe arrière de *i*, qui sont sur le chemin critique. On aurait déplacé
+l'attente, pas supprimée. L'étape 9 s'est trompée exactement comme cela, en estimant au lieu de mesurer.
+
+Metal donne la réponse directement : un `MTLCommandBuffer` achevé expose `GPUStartTime` et `GPUEndTime`. Leur
+différence est le temps où le GPU a **réellement calculé** cet envoi. Donc :
+
+1. Dans `metal_device.swift`, lire ces deux horodatages dans le gestionnaire de complétion de chaque envoi et les
+   accumuler dans un compteur atomique ; une fonction C (`@_cdecl`) le rend.
+2. Dans `eleve.cpp`, l'afficher à la fin du relevé : « le GPU a calculé X s sur Y s de pas, soit Z % ».
+3. Précaution : ne rien chronométrer dans une région parallèle (règle du chantier) ; le gestionnaire de complétion
+   tourne sur une file de Metal, donc le compteur doit être atomique, et lui seul.
+
+**Ce que la mesure décide** :
+
+| Occupation mesurée | Décision |
+|---|---|
+| ≳ 90 % | le GPU est saturé : l'étape **se referme au pas 0**, comme la 9, et le vrai sujet devient de *rendre* du travail au processeur inoccupé — ce qui est l'inverse de tout le chantier, et un résultat en soi |
+| 50 à 90 % | il y a de la place : le pas 1 vaut la peine, et le gain attendu se borne par le temps libre du GPU |
+| ≲ 50 % | large place ; le pipeline devrait rapporter près des 12,6 s |
+
+Cet instrument reste de toute façon, gagnant ou perdant : il répond aussi au problème ouvert 1.7 (le relevé ne voit
+plus les produits portés sur le GPU), et aucune étape future ne pourra plus deviner l'occupation du GPU.
+
+### Pas 1 — la passe avant de la leçon suivante, pendant la passe arrière de la leçon courante
+
+**Ce que ça touche**, dans l'ordre :
+
+1. `eleve.cpp`, la structure `calcul` : ses tableaux de travail (`x_`, `g_`, `z_`, `sel_`, `a_`, `da_`, `rows_`,
+   `T_`) deviennent **deux jeux**, indexés par la parité de la leçon. Les poids `w` restent **partagés en
+   lecture** : ils ne sont pas dupliqués, et c'est à vérifier ligne à ligne dans le constructeur avant d'écrire
+   quoi que ce soit — si `calcul` possédait une copie des poids, l'étape coûterait 1,4 Go et non 184 Mo.
+2. La boucle du lot (l. 1750 à 1777) : elle garde l'ordre `cibles → avant → perte → arriere` pour la leçon *i*,
+   mais lance la **passe avant de *i+1*** sur un fil à part, au moment où la passe arrière de *i* commence.
+3. Un seul fil supplémentaire, et une seule synchronisation : la passe arrière de *i+1* attend que sa passe avant
+   soit finie. Pas de file de tâches, pas de pool : le pipeline a une profondeur de deux, et rien de plus.
+4. Témoin : `ATELIER_PIPELINE=0` revient au comportement séquentiel **dans le même binaire**, sans quoi aucune
+   mesure ne vaut (règle du chantier : un relevé dit où va le temps, jamais si un changement gagne).
+
+**Ce qui pourrait casser ailleurs** :
+
+1. **Deux fils appellent `produit_gpu`.** Les envois Metal des deux leçons s'entrelaceraient dans la file
+   sérielle. C'est le risque principal, et il est double : correction (deux fils qui encodent dans le *même*
+   command buffer est une faute, et `metal_device.h` l. 98 le dit : « Un seul thread utilise un objet à la fois »)
+   et vitesse (les envois de l'aller de *i+1* retardent ceux du retour de *i*). **Vérifié avant d'écrire ce plan** :
+   `metal_device::begin()` (l. 363) rend un objet `commands` **neuf**, en `unique_ptr`, donc deux leçons peuvent
+   chacune tenir la sienne ; il n'y a pas de pas 1 bis. Mais `cmd_` est aujourd'hui un **membre unique** de la
+   structure de calcul (l. 535, employé l. 579) : il passe au jeu, comme les tableaux. La file `MTLCommandQueue`,
+   elle, reste partagée — c'est permis, et sa sérialité ne fait que borner le gain, sans fausser un résultat.
+2. **La mémoire.** +184 Mo pour la seconde garde, plus les tampons GPU du second jeu. L'entraîneur en prend déjà
+   plusieurs gigaoctets ; à relever avant et après (`footprint`), et à comparer aux 64 Go de la machine, sachant
+   que le service de l'humain tourne à côté avec ses modèles chargés.
+3. **`verifier` et `comparer`** n'emploient qu'une leçon : ils ne verront rien du pipeline, donc ils ne le
+   valident pas. Leur rôle reste de prouver que le calcul d'une leçon n'a pas changé.
+4. **Le gain peut être nul même avec de la place sur le GPU** : la passe avant du processeur et la passe arrière du
+   processeur se disputeraient les mêmes cœurs. Les deux emploient `dispatch_apply` sur tous les cœurs ; deux
+   régions parallèles concurrentes ne vont pas deux fois plus vite. C'est la raison pour laquelle le gain attendu
+   n'est pas 12,6 s mais la part de ces 12,6 s où le processeur est *bloqué*, et elle seule.
+
+### Pas 2 — l'attention tête par tête, s'il reste quelque chose à prendre
+
+Les 10,4 s de l'attention (17,1 %) tournent à quelques centaines de GF/s quand le GPU groupé en fait 2 324. Mais y
+porter l'attention demande un **softmax causal en Metal**, qui n'existe nulle part, et dont l'`exp` ne rendra pas
+le dernier bit de `std::exp` : le critère fort tomberait, comme le pas 2 de l'étape 10 l'avait déjà prévu. À ne
+regarder qu'après le pas 1, et seulement si le pas 0 a montré de la place sur le GPU : sinon c'est doublement
+inutile.
+
+### Critères vérifiables
+
+1. `atelier_eleve verifier` rend les mêmes écarts qu'aujourd'hui : dur 6,97e-07, doux 1,1e-05, mélange 0 et
+   1,26e-12.
+2. Les dix premiers pas donnent la perte, l'accord et la norme des gradients **identiques chiffre pour chiffre**
+   à la version d'avant (`loss 2.5451, agreement 51.75 %, gradient norm 34.261` au pas 1).
+3. Mesure alternée A/B, quatre tours, **machine calme** (`sysctl -n vm.loadavg` relevé, agent hebdomadaire arrêté),
+   témoin `ATELIER_PIPELINE=0`.
+4. Test complet de Gulliver : 0 échec.
+5. Le pas 0 affiche une occupation du GPU, et ce chiffre entre dans le relevé pour de bon.
+
+### Les trois relectures
+
+- **Première relecture — les faits.** Deux corrections. (a) La première version attaquait l'attention tête par
+  tête, parce que c'est le poste le plus visible du relevé (17,1 % à 139 GF/s). C'était viser la mauvaise cible :
+  le relevé dit aussi que le processeur **attend 39,6 % du temps**, et un calculateur qui attend ne gagne rien à
+  ce qu'on lui enlève du travail. Le sujet de l'étape est donc le temps mort, pas le débit. (b) La première
+  version écrivait « deux accumulateurs de gradients » sans voir que cela réassocie la somme des 16 leçons et perd
+  le critère de justesse au bit : la conception (c), qui ne recouvre que la passe avant, le garde **intact** parce
+  que la passe avant n'accumule rien. Ce n'est pas un détail, c'est ce qui choisit la conception.
+- **Deuxième relecture — ce qui manquait.** Trois ajouts. (a) **Le pas 0 n'existait pas** : le plan supposait de la
+  place sur le GPU. Si le GPU est saturé, toute l'étape est vaine et l'entrelacement des envois rendrait même les
+  choses pires. `GPUStartTime`/`GPUEndTime` donnent la réponse en une mesure, et l'instrument sert à tout le
+  chantier. (b) **Deux fils qui appellent `produit_gpu`** : rien dans le plan ne disait comment deux leçons
+  partagent la file Metal, alors que c'est le point où le code peut être faux et pas seulement lent ; d'où la
+  vérification préalable de `metal_device.h` et le pas 1 bis éventuel. (c) **La concurrence des cœurs** : les deux
+  passes emploient tous les cœurs, donc le gain se borne au temps *bloqué*, pas au temps de la passe avant. Sans
+  cette borne écrite, on aurait annoncé 12,6 s et trouvé beaucoup moins, comme l'étape 8 l'a fait d'un facteur
+  trois.
+- **Troisième relecture — l'ordre et la coupe.** Le tableau des trois conceptions est remonté **avant** les pas,
+  parce qu'il contient la décision ; dans les deux premières versions il était enterré au milieu du pas 1, où on
+  l'aurait lu après avoir déjà commencé à coder. La description de l'attention tête par tête, qui occupait une
+  page avec ses GF/s par site, est réduite au pas 2 en quatre lignes et conditionnée deux fois (après le pas 1,
+  et seulement si le GPU a de la place) : la détailler maintenant, c'est refaire l'erreur de l'étape 9, qui a
+  écrit le code de deux variantes avant d'avoir mesuré la première. Enfin la ligne « ce que la mesure décide » est
+  devenue un tableau à trois branches, dont une **referme l'étape** : un plan qui n'a pas de branche d'abandon
+  n'est pas un plan, c'est une intention.
+
+
 ## Ce que l'étape 9 a donné : un résultat négatif, et trois mesures qui l'expliquent (2026-12-07)
 
 **Le partage d'un produit entre les deux calculateurs ne paie pas.** Deux variantes essayées, les deux mesurées en

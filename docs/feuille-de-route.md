@@ -456,6 +456,17 @@ en normalisations, rotations, porte, dérivées et additions, qui demanderaient 
 partagé avec le moteur et menaceraient le critère de justesse au bit — à faire en dernier. Le chantier X9 est donc
 dans ses **rendements décroissants** : 29 % puis 22,9 % aux étapes 4 et 8, 2,8 % ici.
 
+**Étape 11 planifiée (2026-12-07) : le pipeline des leçons** — le plus gros gisement restant, et le relevé le
+désigne sans ambiguïté : le processeur **attend le GPU 24,243 s sur 61,219 s, soit 39,6 % du pas**, alors que les
+16 leçons d'un lot sont mathématiquement indépendantes et pourtant traitées l'une après l'autre. La conception
+retenue sur trois ne recouvre que la **passe avant** de la leçon suivante, parce qu'elle n'écrit rien dans
+l'accumulateur de gradients : la justesse au bit reste intacte, là où deux accumulateurs la perdraient en
+réassociant la somme des 16 leçons. Le plan **commence par une mesure qui peut le refermer** — l'occupation réelle
+du GPU, par `GPUStartTime`/`GPUEndTime` de chaque envoi : si le GPU est déjà saturé, recouvrir ne ferait que
+déplacer l'attente, et l'étape s'arrêterait là comme la 9. L'attention tête par tête (10,4 s, 17,1 % du pas, à
+quelques centaines de GF/s) passe en pas 2, conditionné : elle demande un softmax causal en Metal, qui n'existe
+nulle part et dont l'`exp` ne rendra pas le dernier bit de `std::exp`.
+
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul
 d'ordre de grandeur donne au bloc du vocabulaire environ un quart du travail seulement, soit un gain plafonné à

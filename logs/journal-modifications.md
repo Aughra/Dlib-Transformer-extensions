@@ -1,3 +1,29 @@
+## 2026-12-07 — Planifier l'étape 11 du chantier X9 : le pipeline des leçons
+
+- **Quoi** : le plan de codage de l'étape 11, écrit et relu trois fois, **sans compiler ni mesurer** — l'agent
+  hebdomadaire occupe la machine depuis 8 h (6 modèles sur 56 à 10 h 45) et toute compilation fausserait son
+  classement de la semaine. Ce que la lecture établit : le processeur **attend le GPU 24,243 s sur 61,219 s, soit
+  39,6 % du pas**, et les 16 leçons d'un lot, mathématiquement indépendantes, sont pourtant traitées l'une après
+  l'autre (`eleve.cpp` l. 1757 à 1777). Trois conceptions pesées ; retenue : ne recouvrir que la **passe avant**
+  de la leçon suivante, parce qu'elle n'écrit rien dans `d.all` — la justesse au bit reste **intacte**, là où deux
+  accumulateurs la perdraient en réassociant la somme des 16 leçons. Le plan **commence par une mesure qui peut le
+  refermer** : l'occupation réelle du GPU par `GPUStartTime`/`GPUEndTime` de chaque envoi ; au-delà de 90 %
+  d'occupation, recouvrir ne déplacerait que l'attente et l'étape s'arrêterait là, comme la 9. Deux points vérifiés
+  par lecture avant d'écrire : `metal_device::begin()` rend un objet `commands` **neuf**, donc deux leçons peuvent
+  chacune tenir la sienne (pas de pas 1 bis) ; `cmd_`, membre unique aujourd'hui (l. 535), passe au jeu comme les
+  tableaux. L'attention tête par tête (10,4 s, 17,1 % du pas, quelques centaines de GF/s contre 2 324 pour le GPU
+  groupé) passe en pas 2, doublement conditionné : elle demande un softmax causal en Metal, qui n'existe nulle
+  part et dont l'`exp` ne rendra pas le dernier bit de `std::exp`.
+- **Fichiers** : `logs/plan-x9-entraineur-gpu.md`, `logs/reprise.md`, `logs/sujets-ouverts-2026-12-06.md`,
+  `docs/feuille-de-route.md`, `logs/journal-modifications.md`.
+- **Pourquoi** : la règle du fork veut un plan long, relu trois fois, avant toute ligne de code ; et le seul
+  travail possible pendant que l'hebdomadaire mesure est celui qui ne demande pas de processeur. Les chiffres du
+  relevé 8.9.8 remplacent aussi, dans les sujets ouverts, une estimation devenue fausse (« 15,7 s, 20,1 % ») et
+  une conception qui l'était aussi (« une accumulation concurrente », que la conception retenue évite).
+- **Étapes** : lecture du relevé et du code (`eleve.cpp`, `metal_device.h`) ; rédaction du plan ; trois relectures
+  documentées ; correction d'un risque après vérification de `begin()` ; mise à jour de la reprise, de la feuille
+  de route et des sujets ouverts ; commit et push. **Aucune compilation, aucune mesure** : rien n'est codé.
+
 ## 2026-12-07 — Gulliver 8.9.8 : chiffrer le travail élémentaire, et ne plus refaire un calcul déjà fait
 
 - **Quoi** : deux choses. (1) Six compteurs nouveaux au relevé de l'entraînement (`ATELIER_PROFIL=1`) : `el:rmsnorm`, `el:rope`, `el:silu`, `el:silu'`, `el:ajouts`, `el:embeddings` — **le travail élémentaire pèse 5,123 s sur un pas de 60,8 s, soit 8,4 %**, la seule part du temps qu'aucun instrument ne chiffrait. (2) La passe arrière ne **recalcule** plus `s = silu(g)·u` : il est gardé dans la garde de sa couche, calculé une fois à l'aller.
