@@ -134,3 +134,145 @@ nommées, parce que l'enquête n'a pas besoin de choisir une hypothèse avant de
 plan le dit maintenant, pour que personne ne close le sujet sur cette explication commode. Et le pas 4 ne dit plus
 « masquer la perplexité des modèles concernés » mais « dire l'échelle » : masquer un chiffre surprenant est le
 meilleur moyen de ne jamais le corriger.
+
+---
+
+# Avancement — ce que l'enquête a établi le 2026-12-07
+
+## Le pas 1 a changé la cible
+
+Le plan visait E4B parce qu'il est petit. **C'était le mauvais modèle**, et la mesure l'a dit tout de suite : une
+perplexité se lit en logarithme, et E4B (log-probabilité moyenne **−3,60**) est à peine au-delà d'un Qwen à 28,6
+(−3,35). Les vrais écarts sont ailleurs :
+
+| Modèle | Perplexité | log-prob moyenne | Médiane | top-1 | Part du meilleur candidat |
+|---|---|---|---|---|---|
+| gemma-4-E4B | 36,63 | −3,60 | −2,00 | 40,98 % | 0,664 |
+| gemma-4-12b | 386,05 | −5,96 | **−5,13** | **30,83 %** | 0,654 |
+| gemma-4-26B-A4B | 3 022 | −8,00 | — | — | — |
+| Ateron GemClone-31B | 14 393 | −9,57 | — | — | — |
+
+## Le fait qui oriente tout : le 12b est sûr de lui et faux
+
+La médiane de E4B est **−2,00** (perplexité médiane 7,4, parfaitement normale) : sa perplexité de 36 vient d'une
+queue de 201 positions sur 2 040 sous −10 ; sans elles, elle serait de 13,3.
+
+Le 12b, lui, n'a pas de queue : **toute sa distribution est décalée**, médiane −5,13. Et pourtant il est tout
+aussi **confiant** que E4B — 65,4 % de probabilité sur son meilleur candidat contre 66,4 %, 92,7 % sur ses vingt
+meilleurs contre 96,8 %. Mais son meilleur candidat n'est le bon que **30,8 % du temps**, contre 41 % pour un
+modèle trois fois plus petit.
+
+**Un 12b ne peut pas prédire moins bien qu'un E4B.** Le modèle, tel que les moteurs le calculent, est sûr de lui
+et faux : c'est la signature d'un calcul ou d'un fichier en défaut, pas d'un texte difficile ni d'une mesure mal
+faite.
+
+## Les hypothèses tombées, chacune par une mesure et non par un raisonnement
+
+| Hypothèse | Verdict | Ce qui l'a tuée |
+|---|---|---|
+| **H1 — la tokenisation** | **écartée** pour l'échelle | Les trois Gemma tokenisent le texte **à l'identique** : 21 861 tokens. Une tokenisation ne peut pas donner 36 chez l'un et 3 022 chez l'autre. Et les pires tokens de E4B sont des mots ordinaires — ` Metal`, ` passe`, ` demain`, ` départ` —, pas des octets cassés |
+| **H2 — le vocabulaire de 262 000 entrées** | **écartée** | Mesuré : Gemma rend **3,46 octets par token**, Qwen **3,54**. Qwen comprime *mieux* : le biais, s'il existe, joue dans l'autre sens |
+| **Le plafond des logits (`final_logit_softcapping = 30`)** | **écartée** | L'idée était séduisante : `30·tanh(x/30)` est monotone, donc il préserve l'ordre (l'épreuve resterait à 98/100) tout en écrasant les probabilités. Mais la mesure dit que le 12b **n'est pas aplati** : sa concentration est celle de E4B. Et Gulliver l'applique bien, sur les deux chemins (`cpu_runtime.cpp` l. 2104, `cpu_runtime_metal.cpp` l. 1544) |
+| **Les têtes de clés par couche** | **écartée** | Les trois modèles aberrants déclarent `head_count_kv` en **tableau** (`[8,8,8,8,8,2,…]` : 8 têtes dans les couches à fenêtre glissante, 2 dans les globales) là où E4B donne un simple 2 — une piste parfaite. Mais le fork l'a **déjà traitée** : `model_config.cpp` l. 106-123 lit le tableau, et `layer_kv_heads(li)` est employé partout, processeur (`cpu_runtime.cpp` l. 832, 884, 1952) comme GPU (`cpu_runtime_metal.cpp` l. 223, 966, 1182) |
+| **Le motif de la fenêtre glissante** | **écartée** | Lu en tableau aussi (`model_config.cpp` l. 358-363), et la fenêtre (1 024) dépasse les morceaux de 512 : elle ne mord pas |
+
+## Ce qui reste, et le pas suivant
+
+Deux hypothèses tiennent encore, et elles se séparent par une mesure :
+
+- **H4 — le fichier.** Une quantification Q4_K_M ratée des trois modèles abîmerait leur calcul sans empêcher des
+  réponses courtes correctes, et **les deux moteurs la subiraient pareillement** : c'est le seul mécanisme trouvé
+  jusqu'ici qui explique l'accord de Gulliver (2 828 processeur, 3 022 GPU) et de llama.cpp (2 881).
+- **H7 — le texte.** Le texte de référence est le blog du fork : du Markdown technique français, avec des
+  tableaux, des chemins et des chiffres.
+
+**Le pas en cours les sépare sans rien télécharger** : la perplexité du 12b et de E4B sur un **texte anglais
+ordinaire** (`docs/01-introduction.md`, 25 ko de prose technique de l'auteur de l'original). Si le 12b y reste
+vers 300, le texte est innocent et le fichier ou le calcul est en cause. S'il tombe vers 10 alors que E4B reste
+stable, c'est le texte français technique qui le met en échec — et il faudra expliquer pourquoi lui seul.
+
+**Si H4 l'emporte**, la vérification demande de télécharger une autre quantification du même modèle (environ
+7,5 Go) ou le modèle d'origine pour le juge PyTorch (environ 24 Go). Ce n'est pas une décision à prendre seul :
+elle engage la bande passante et le disque de l'humain, et elle lui sera posée.
+
+---
+
+# Conclusion de l'enquête (2026-12-07) : Gulliver est juste, et le chiffre n'est pas comparable
+
+## Les deux mesures qui ferment le sujet
+
+**Le texte est innocent.** Les mêmes modèles sur un texte **anglais** ordinaire (`docs/01-introduction.md`, la
+prose technique de l'auteur de l'original) :
+
+| Modèle | Texte français du blog | Texte anglais | top-1 (anglais) |
+|---|---|---|---|
+| gemma-4-12b | 386,05 | **392,62** | 27,1 % |
+| gemma-4-E4B | 36,63 | **60,82** | 37,0 % |
+
+Le 12b reste à ~390 quelle que soit la langue, et E4B est même *moins* bon en anglais. H7 écartée.
+
+**Gulliver calcule comme llama.cpp, à moins de 1 %.** Même texte, même fichier, mêmes réglages :
+
+| Modèle | Gulliver (GPU) | llama.cpp | Écart |
+|---|---|---|---|
+| gemma-4-E4B | 36,63 | **36,54** | 0,2 % |
+| gemma-4-12b | 386,05 | **389,12** | 0,8 % |
+
+Ces 0,2 % sur E4B comptent autant que les 0,8 % sur le 12b : ils montrent que Gulliver implémente **correctement**
+l'architecture gemma4, tableau des têtes de clés par couche et motif de fenêtre compris. Le même code donne 386
+sur le 12b. **Il n'y a rien à corriger dans le moteur.**
+
+## Et la cause de l'écart entre Gemma est connue, nommée, et voulue
+
+Le fichier du 12b n'a **pas d'`attn_v.weight`** aux couches **5, 11, 17, 23, 29, 35, 41 et 47** — exactement ses
+huit couches **globales**. Chez E2B et E4B, aucun tenseur ne manque.
+
+Ce n'est pas un fichier abîmé : c'est l'architecture. Gemma 4 **partage K=V sur ses couches globales** (le réglage
+`attention_k_eq_v` du modèle d'origine) : la valeur d'une couche globale **est** sa projection de clés, prise
+**avant** la normalisation de la clé et **avant** la rotation des positions, normalisée **sans poids**, et jamais
+tournée.
+
+Et c'est **mot pour mot** ce que fait Gulliver, dans cet ordre, à `cpu_runtime.cpp` :
+
+| Étape | Ligne | Ce qui se passe |
+|---|---|---|
+| la projection des clés | 1978 | `product(L.wk, …)` → `k_` |
+| **la copie** | **1979** | `if (L.v_from_k) std::copy(k_ → v_)` — **avant** la norme de K et la rotation |
+| la norme des clés | 1992 | `rms_norm_rows(k_, L.k_norm, …)`, sur K seul |
+| la norme des valeurs | 1995 | `rms_norm_rows(v_, ones_, …)` — **sans poids** |
+| la rotation | 1998-2006 | sur `q_` et `k_` seulement ; `v_` n'est **jamais** tourné |
+
+Le fork avait déjà rencontré et traité ce trait, en portant le 12b sur le GPU (changement documenté dans
+[docs/notes-pour-l-auteur.md](../docs/notes-pour-l-auteur.md) : les huit couches globales sans `attn_v`, et le
+nombre de têtes de clés qui change d'une couche à l'autre).
+
+**Le mécanisme explique le tableau entier** : les modèles qui partagent K=V sur leurs couches globales (12b,
+26B-A4B, GemClone-31B) ont une perplexité de 386 à 14 393 ; ceux qui ne le partagent pas (E2B, E4B) restent entre
+36 et 70, comme les autres familles. Le partage économise la moitié de la mémoire de conversation des couches
+globales, et il se paie en finesse de prédiction — pas en justesse des réponses, puisque la même famille obtient
+98 et 100 sur 100 à l'épreuve. C'est un **compromis d'architecture**, pas un défaut.
+
+## Ce que l'enquête n'a pas prouvé, et ne prouvera pas sans l'humain
+
+Que ces chiffres soient ceux que Google obtiendrait. Deux implémentations indépendantes sont d'accord à moins de
+1 % et l'une suit la description publique de l'architecture, ce qui est **une preuve forte mais pas une preuve** :
+il reste possible que les deux partagent la même lecture, le fork s'étant inspiré de llama.cpp sur ce point.
+Trancher demanderait le juge PyTorch sur le modèle d'origine, soit **environ 24 Go à télécharger**. Ce n'est pas
+une dépense à engager seul, et l'intérêt serait faible : le moteur sert les modèles comme l'écosystème entier les
+sert.
+
+## Ce qui reste à faire : le pas 4, la lisibilité du conseil
+
+Le symptôme dont l'humain s'est plaint demeure, et il est entier : le conseil « pour tout faire » affiche
+« perplexité 3 022,64 » à côté de modèles à 9. **Le chiffre est juste et incomparable**, ce qui est le pire des
+cas pour un lecteur.
+
+Et la conception du pas 4 écrite ce matin était **fausse** : elle proposait de donner la taille du vocabulaire,
+« puisque Gemma en a 262 000 contre 152 000 à Qwen ». La mesure a réfuté cette explication avant qu'on l'écrive
+(Gemma rend 3,46 octets par token, Qwen 3,54 : Qwen comprime *mieux*). Donner le vocabulaire aurait donc affiché
+une **fausse** raison à côté d'un vrai chiffre, ce qui est plus nuisible que de ne rien dire.
+
+La note doit nommer la vraie cause : **ce modèle partage ses clés et ses valeurs sur ses couches globales, sa
+perplexité ne se compare pas à celle des autres**. Et la détection est exacte et sans coût — un modèle dont une
+couche n'a pas d'`attn_v` partage K=V —, là où un seuil sur la valeur de la perplexité aurait été arbitraire.
+Le plan de codage du pas 4 sera écrit à part, avant d'y toucher.

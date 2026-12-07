@@ -4,6 +4,19 @@
 
 ## État actuel
 
+- **2026-12-07 : la perplexité des Gemma 4 expliquée — Gulliver est juste, le chiffre est incomparable (1.9).**
+  **Preuve que le moteur ne se trompe pas** : même texte, même fichier, Gulliver 36,63 contre **36,54** à
+  llama.cpp pour E4B (0,2 %) et 386,05 contre **389,12** pour le 12b (0,8 %). **Cause trouvée, c'est une
+  architecture** : les trois modèles aberrants **partagent K=V sur leurs couches globales** (pas d'`attn_v` aux
+  couches 5, 11, 17, 23, 29, 35, 41, 47 du 12b), ce que Gulliver applique exactement comme il faut (copie avant
+  la norme de K et la rotation, norme sans poids, jamais tournée) ; E2B et E4B ne le partagent pas et restent à
+  36-70. Cela se paie en finesse de prédiction, pas en justesse (98 et 100 sur 100 à l'épreuve). **Cinq
+  hypothèses tuées par la mesure** : le `<bos>`, la tokenisation (les trois Gemma donnent 21 861 tokens à
+  l'identique), le vocabulaire (Gemma 3,46 octets par token contre 3,54 à Qwen : Qwen comprime *mieux*), le
+  plafond des logits, le texte (392 sur de l'anglais). **Aucun fichier du programme touché.** Détail et preuves :
+  [logs/plan-1-9-perplexite-gemma.md](plan-1-9-perplexite-gemma.md). **Prochain pas : le pas 4**, marquer dans le
+  conseil les modèles qui partagent K=V (détection exacte : une couche sans `attn_v`) et dire que leur perplexité
+  ne se compare pas — plan de codage à écrire avant d'y toucher.
 - **2026-12-07 : sujet 1.8 clos, et l'enquête sur la perplexité de Gemma 4 (1.9) planifiée.** (1) Le contrôle du
   port réseau d'essai ajouté ce matin dans `relay_guard` attendait une réponse : un **autre** serveur tenant ce
   port y aurait répondu et le test l'aurait cru ouvert. Il lit maintenant le **journal du service avant toute

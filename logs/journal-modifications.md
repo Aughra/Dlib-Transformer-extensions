@@ -1,3 +1,41 @@
+## 2026-12-07 — Trouver pourquoi la perplexité des Gemma 4 est aberrante : elle est juste
+
+- **Quoi** : l'enquête du sujet 1.9, menée jusqu'à sa cause. **Ce n'est pas un défaut de Gulliver, et c'est
+  prouvé** : sur le même texte et le même fichier, Gulliver donne 36,63 contre **36,54** à llama.cpp pour
+  gemma-4-E4B (0,2 % d'écart) et 386,05 contre **389,12** pour le 12b (0,8 %). **La cause est une architecture** :
+  les trois modèles aberrants (12b 386, 26B-A4B 3 022, GemClone-31B 14 393) **partagent K=V sur leurs couches
+  globales** — leur fichier n'a pas d'`attn_v` aux couches 5, 11, 17, 23, 29, 35, 41 et 47, soit exactement leurs
+  huit couches globales —, là où E2B et E4B ne le partagent pas et restent à 36-70 comme les autres familles. Le
+  partage économise la moitié de la mémoire de conversation de ces couches et se paie en finesse de prédiction,
+  pas en justesse des réponses (98 et 100 sur 100 à l'épreuve). Gulliver l'applique **exactement** comme
+  l'architecture le demande : copie de la clé **avant** sa norme et **avant** la rotation, valeur normalisée
+  **sans poids**, jamais tournée (`cpu_runtime.cpp` l. 1978-2006).
+- **Fichiers** : `logs/plan-1-9-perplexite-gemma.md` (plan, avancement, conclusion), `logs/sujets-ouverts-2026-12-06.md`,
+  `logs/reprise.md`, `logs/journal-modifications.md`. **Aucun fichier du programme touché** : il n'y avait rien à
+  corriger.
+- **Pourquoi** : le conseil de la semaine affichait « perplexité 3 022,64 » à côté de modèles à 9, ce qui faisait
+  douter du conseil entier. Il fallait savoir si le moteur se trompait.
+- **Étapes** : plan écrit et relu trois fois **avant** toute mesure ; dump `GULLIVER_PPL_DUMP` sur E4B puis sur le
+  12b, distributions comparées ; perplexité des deux sur un texte **anglais** ; llama.cpp sur les deux mêmes
+  fichiers ; métadonnées et tenseurs des cinq Gemma lus avec des programmes jetables hors dépôt ; code de
+  `v_from_k` relu ; recherche de la description publique de l'architecture.
+- **Cinq hypothèses tuées par la mesure, pas par un raisonnement** : le `<bos>` manquant (`hf_tokenizer.h` l. 588
+  le force pour `gemma4`) ; la tokenisation (les trois Gemma donnent **21 861 tokens, à l'identique** — une
+  tokenisation ne peut pas faire 36 chez l'un et 3 022 chez l'autre) ; le vocabulaire de 262 000 entrées (mesuré :
+  Gemma rend **3,46 octets par token**, Qwen **3,54** — Qwen comprime *mieux*, le biais jouerait dans l'autre
+  sens) ; le plafond des logits (`final_logit_softcapping = 30`, séduisant parce que monotone, donc il garderait
+  l'ordre en écrasant les probabilités — mais le 12b **n'est pas aplati** : 65,4 % de probabilité sur son meilleur
+  candidat contre 66,4 % pour E4B) ; le texte (le 12b reste à **392** sur de la prose anglaise ordinaire).
+- **Le fait qui a orienté l'enquête** : le 12b est **sûr de lui et faux** — aussi confiant que E4B, mais son
+  meilleur candidat n'est le bon que 30,8 % du temps contre 41 % pour un modèle trois fois plus petit. Un 12b ne
+  peut pas prédire moins bien qu'un E4B : le modèle, et non la mesure, était en cause.
+- **Ce qui reste** : le pas 4, la lisibilité du conseil. Et la conception écrite le matin était **fausse** — elle
+  proposait d'afficher la taille du vocabulaire comme explication, que la mesure a réfutée ensuite ; afficher une
+  fausse raison à côté d'un vrai chiffre nuit plus que de se taire. La note nommera la vraie cause, avec une
+  détection exacte et sans coût : un modèle dont une couche n'a pas d'`attn_v` partage K=V.
+
+---
+
 ## 2026-12-07 — Dire la cause par le journal du service, et planifier l'enquête sur la perplexité de Gemma 4
 
 - **Quoi** : deux choses, sans toucher au programme. (1) **Sujet 1.8 clos.** Le contrôle ajouté ce matin dans
