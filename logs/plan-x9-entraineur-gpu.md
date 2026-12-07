@@ -1252,6 +1252,42 @@ nette : **le relevé par phase dit où le temps passe, jamais si un changement g
 n'appartient qu'à la mesure alternée dans le même binaire, et c'est pour cela que chaque optimisation de ce chantier
 garde son témoin.
 
+## Ce que l'étape 7 a donné, pas 4 (2026-12-07, Mac mini M5 Pro)
+
+`da` et `s` existent en deux exemplaires, employés à tour de rôle selon la parité de la couche, et `dW_down` part
+désormais au GPU sans être attendu. La passe avant emploie le jeu 0 : elle attend son produit tout de suite, et elle
+a terminé avant que la passe arrière commence.
+
+**Justesse : identique chiffre pour chiffre aux pas 1, 5 et 10** (2,5451 / 51,75 % / 34,261 ; 2,0020 / 56,61 % /
+11,202 ; 1,7901 / 60,80 % / 7,836), sur les deux chemins, et `verifier` inchangé. Trois pas éloignés plutôt qu'un
+seul, parce que c'est ici qu'une erreur de dédoublement donnerait un gradient faux sans aucune alerte — et une
+erreur sur la parité ne se verrait peut-être pas au premier pas.
+
+**Quatre tours alternés**, charge 6,7 à 2,5 (le témoin `ATELIER_RECOUVRE=0` couvre maintenant les quatre gradients
+de poids, donc cette mesure juge le recouvrement **entier**) :
+
+| Tour | A, on attend tout | B, les quatre en vol |
+|---|---|---|
+| 1 | 738 tokens/s | 801 tokens/s |
+| 2 | 743 | 830 |
+| 3 | 742 | 806 |
+| 4 | 725 | 819 |
+| **Moyenne** | **737** | **814** |
+
+**+10,45 %** pour le recouvrement entier, sans chevauchement (A entre 725 et 743, B entre 801 et 830). Le pas 3
+seul valait +7,65 % dans une séance comparable : le pas 4 ajoute donc environ **2,8 points**, ce qui correspond aux
+3,7 % visés. À dire tel quel : seul le **total** est mesuré en alternance ; la part propre du pas 4 est une
+différence entre deux séances, donc une indication, pas une preuve. Le total, lui, est ce qui compte.
+
+**Un faux signal au passage, pour mémoire.** Les deux premiers essais du pas 4, lancés l'un après l'autre sous une
+charge de 5,6, donnaient 618 tokens/s avec recouvrement contre 719 sans — c'est-à-dire l'inverse. Deux passages
+consécutifs sous charge variable ne mesurent rien ; les huit passages alternés ci-dessus disent le contraire, sans
+ambiguïté. Troisième fois dans la même journée qu'une mesure non alternée ment.
+
+**L'état du chantier X9** : **547 → 814 tokens/s sur l'entraînement de l'apprenti, ×1,49**, dont environ sept points
+obtenus sans déplacer un seul calcul, et dix sans porter un seul produit de plus (la norme des gradients et le
+recouvrement).
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,

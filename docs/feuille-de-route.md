@@ -386,7 +386,8 @@ gradients) : ce sont les mêmes dimensions qui ont rendu le rejeu des leçons co
 regarder — mais **la part exacte du temps n'est pas mesurée** ; elle le sera par instrumentation du chemin processeur,
 sur une machine au repos, avant d'écrire la moindre ligne de Metal.
 
-**Avancement (2026-12-07)** : **étapes 0 à 4 faites** (Gulliver 8.6.0 à 8.9.0). L'étape 0 a mesuré, et corrigé la
+**Avancement (2026-12-07)** : **étapes 0 à 7 faites** (Gulliver 8.6.0 à 8.9.5), l'entraînement de l'apprenti
+passant de **547 à 814 tokens/s, ×1,49**. L'étape 0 a mesuré, et corrigé la
 reconnaissance ci-dessus : le bloc du vocabulaire ne pèse que **17,1 %** du temps, les gros produits des couches
 56,5 %, l'attention tête par tête 8,0 % en temps mural, le reste 18,4 % ; et le GPU ne gagne que sur les matrices
 larges (×1,86 sur le vocabulaire, ×1,85 et ×1,68 sur le MLP, mais **×0,86 sur les carrés de 1 024**, c'est-à-dire
@@ -409,7 +410,15 @@ pèse que **0,5 %** du temps, à 258 Go/s, c'est-à-dire la bande passante de la
 la remise à zéro des gradients 0,1 % ; mais le processeur passe **40,9 % du temps à attendre le GPU**, les deux
 travaillant l'un après l'autre et jamais ensemble. Le recouvrement vaut donc à lui seul ×1,69 si l'on y parvient,
 sans un noyau Metal de plus, et il passe devant tout le reste ; la norme des gradients, boucle séquentielle sur
-350 millions d'éléments avec une chaîne de dépendance en `double`, vaut 3,7 % pour quelques lignes.
+350 millions d'éléments avec une chaîne de dépendance en `double`, vaut 3,7 % pour quelques lignes. **Les deux ont
+été faites** : l'étape 4 ter a sommé la norme par blocs de taille fixe (+2,8 %, phase ×22, résultat indépendant du
+nombre de fils), et l'étape 7 a supprimé les attentes dont le résultat n'est lu qu'à la fin du lot — les quatre
+gradients de poids partent au GPU sans être attendus, le processeur enchaînant sur l'attention de la couche
+(**+10,4 %**, `commands::flush()` et deux tampons dédoublés sur cinq). **Reste** : le **pipeline des leçons**, seul
+moyen de recouvrir les 15,7 s d'attente de la passe avant (20,1 % du pas), l'**attention tête par tête** (~13 % à
+143 GFLOP/s) et l'**entraînement en demi-précision**. Toutes les étapes ont gardé la justesse **identique chiffre
+pour chiffre**, et chacune a son témoin dans le même binaire (`ATELIER_GPU=0`, `ATELIER_NORME_SEQ=1`,
+`ATELIER_RECOUVRE=0`) — sans quoi trois des gains mesurés auraient été mal jugés.
 
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul

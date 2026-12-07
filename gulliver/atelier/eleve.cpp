@@ -461,7 +461,15 @@ namespace
             même taille.  Chacun est écrit en entier avant d'être lu — c'est ce que le relevé des dix premiers pas
             vérifie, puisque devenus membres ils gardent sinon les valeurs de la couche précédente.
         */
-        atelier::tampon<R> a_, s_, da_, ds_, dg_, du_, dxn_;
+        atelier::tampon<R> a_, ds_, dg_, du_, dxn_;
+        /*
+            da et s sont les deux seuls tampons de travail **dédoublés** (chantier X9, étape 7, pas 4) : le gradient
+            de poids dW_down les lit, et il reste en vol pendant que la couche suivante les réécrit — ce qu'elle fait
+            tout au début, avant la moindre attente.  Les couches paires emploient le jeu 0, les impaires le jeu 1,
+            de sorte qu'une écriture ne touche jamais ce qu'un calcul en vol est en train de lire ; l'attente qui
+            suit arrive bien avant qu'on revienne au même jeu.  Coût : 4,9 Mo pour T = 400, contre 1,8 Go pour P.
+        */
+        atelier::tampon<R> da_[2], s_[2];
         std::unique_ptr<gulliver::metal_device::commands> cmd_;   // les produits encodés en attente du GPU
         std::vector<long> rows_;   // positions dont on calcule les logits
         long T_ = 0;
@@ -709,8 +717,10 @@ namespace
                     mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wg), D, R(0), G.g.data(), F);
                     mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wu), D, R(0), G.u.data(), F);
                 }
-                s_.dimensionner(static_cast<size_t>(T * F));
-                atelier::tampon<R>& s = s_;
+                // La passe avant attend son produit tout de suite : le jeu employé n'importe pas, et elle a
+                // terminé avant que la passe arrière commence.
+                s_[0].dimensionner(static_cast<size_t>(T * F));
+                atelier::tampon<R>& s = s_[0];
                 par(T, [&](long t) {
                     for (long i = t * F; i < (t + 1) * F; ++i)
                     {
@@ -719,7 +729,7 @@ namespace
                     }
                 });
                 // La descente du MLP, seule : l'addition qui suit lit a sur le processeur.
-                if (produit_gpu(false, true, T, D, F, R(1), s_, 0, F, w.all, c.wd, F, R(0), a_, 0, D))
+                if (produit_gpu(false, true, T, D, F, R(1), s_[0], 0, F, w.all, c.wd, F, R(0), a_, 0, D))
                     attendre_gpu(PH_ATT_MLP_DOWN);
                 else
                     mm(false, true, T, D, F, R(1), s.data(), F, w.p(c.wd), F, R(0), a.data(), D);
@@ -836,15 +846,16 @@ namespace
                 for (long i = 0; i < D; ++i) dxf[static_cast<size_t>(rows_[static_cast<size_t>(r)] * D + i)] += dsel_[static_cast<size_t>(r * D + i)];
             rmsnorm_back(x_.data(), w.p(w.on), rf_.data(), dxf.data(), dx.data(), d.p(d.on), T);
 
-            da_.dimensionner(static_cast<size_t>(T * D));
+            for (int j = 0; j < 2; ++j)
+            {
+                da_[j].dimensionner(static_cast<size_t>(T * D));
+                s_[j].dimensionner(static_cast<size_t>(T * F));
+            }
             ds_.dimensionner(static_cast<size_t>(T * F));
-            s_.dimensionner(static_cast<size_t>(T * F));
             dg_.dimensionner(static_cast<size_t>(T * F));
             du_.dimensionner(static_cast<size_t>(T * F));
             dxn_.dimensionner(static_cast<size_t>(T * D));
-            atelier::tampon<R>& da = da_;
             atelier::tampon<R>& ds = ds_;
-            atelier::tampon<R>& s = s_;
             atelier::tampon<R>& dg = dg_;
             atelier::tampon<R>& du = du_;
             atelier::tampon<R>& dxn = dxn_;
@@ -855,6 +866,10 @@ namespace
                 const auto& c = w.c[static_cast<size_t>(li)];
                 const auto& cd = d.c[static_cast<size_t>(li)];
                 garde& G = g_[static_cast<size_t>(li)];
+                // Le jeu de da et s de cette couche : l'autre est peut-être encore lu par le dW_down en vol.
+                const int jeu = static_cast<int>(li & 1);
+                atelier::tampon<R>& da = da_[jeu];
+                atelier::tampon<R>& s = s_[jeu];
                 // La montée : x += rs · (silu(g) · u) · Wdᵀ.
                 for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i];
                 par(T, [&](long t) {
@@ -866,14 +881,17 @@ namespace
                 });
                 // Les deux produits de la descente au retour : un envoi, une attente — les dérivées de SiLU qui
                 // suivent lisent ds sur le processeur.
-                const bool mlp_ar1 = gpu_possible(D, F, T, da_, s_, d.all) && gpu_possible(T, F, D, da_, w.all, ds_);
+                const bool mlp_ar1 = gpu_possible(D, F, T, da, s, d.all) && gpu_possible(T, F, D, da, w.all, ds_);
                 if (mlp_ar1)
                 {
                     // ds d'abord : les dérivées de SiLU qui suivent le lisent sur le processeur.  dW_down ensuite :
                     // rien ne le lit avant la fin du lot (étape 7).
-                    produit_gpu(false, false, T, F, D, R(1), da_, 0, D, w.all, c.wd, F, R(0), ds_, 0, F);
-                    produit_gpu(true, false, D, F, T, R(1), da_, 0, D, s_, 0, F, R(1), d.all, cd.wd, F);
+                    produit_gpu(false, false, T, F, D, R(1), da, 0, D, w.all, c.wd, F, R(0), ds_, 0, F);
                     attendre_gpu(PH_ATT_MLP_AR1);
+                    // dW_down part sans qu'on l'attende : il lit da et s du jeu de cette couche, que la couche
+                    // suivante ne touche pas (elle emploie l'autre jeu), et l'attente d'après le rattrape.
+                    produit_gpu(true, false, D, F, T, R(1), da, 0, D, s, 0, F, R(1), d.all, cd.wd, F);
+                    envoyer_gpu();
                 }
                 else
                 {

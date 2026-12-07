@@ -1788,6 +1788,13 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
   gain, isolable dans un pas séparé. L'étape a perdu sa pièce la plus risquée avant la première ligne de code.
 - **Après** : quatre tours alternés sur le même binaire, témoin `ATELIER_RECOUVRE=0` : A 752, 750, 760, 732 tokens/s
   (moyenne 748,5) ; B 810, 812, 789, 812 (moyenne **805,75**). **+7,65 %**, sans chevauchement.
+- **Puis le quatrième gradient de poids** (`dW_down`, Gulliver 8.9.5) : il lit deux tampons que la couche suivante
+  réécrit **avant** toute attente, et qui existent donc maintenant en deux exemplaires employés à tour de rôle selon
+  la parité de la couche (4,9 Mo pour T = 400). Recouvrement entier contre tout attendu, quatre tours alternés :
+  A 738, 743, 742, 725 (moyenne 737) ; B 801, 830, 806, 819 (moyenne **814**). **+10,45 %** pour l'ensemble, sans
+  chevauchement ; la part propre de ce dernier pas, environ 2,8 points, est une différence entre deux séances, donc
+  une indication et non une preuve. Justesse contrôlée aux pas 1, 5 et 10 plutôt qu'au seul pas 10 : une erreur de
+  parité ne se verrait peut-être pas au premier.
 - **Justesse** : perte, accord et norme des gradients des dix premiers pas **identiques chiffre pour chiffre** dans
   les huit passages, `verifier` inchangé, test complet 0 échec.
 - **Un piège de mesure qui a failli faire rejeter ce gain, et qui vaut pour tout le monde** : le relevé par phase,
