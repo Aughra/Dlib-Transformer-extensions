@@ -1,3 +1,11 @@
+## 2026-12-07 — Écrire l'épisode 82 du blog, « le processeur qui attendait »
+
+- **Quoi** : l'épisode du blog qui raconte les étapes 4 bis à 7 du chantier X9 (Gulliver 8.9.1 à 8.9.5) : le relevé par phase, les deux candidats démentis par la mesure, la norme des gradients comptée par piles, le recouvrement processeur / GPU, les deux pièges (réécrire ce que le GPU lit encore ; deux écrivains dans le même tableau de gradients) et la règle que cette étape a dégagée — un relevé dit où le temps passe, jamais si un changement gagne.
+- **Fichiers** : `blog/82-le-processeur-qui-attendait.md` (neuf), `blog/README.md`.
+- **Pourquoi** : règle du blog (un épisode par grande étape), et l'épisode 81 l'annonçait. Il corrige aussi, en l'expliquant, l'annonce fausse de l'épisode 81 sur le pas de l'optimiseur.
+- **Vérifications** : titre et ligne « Repère de vitesse » conformes, au sommaire, aucun chemin privé ni adresse, aucun moment de la journée (on parle d'étapes), chaque chiffre tiré du journal ou d'une sortie réelle.
+- **Version** : aucune (commit de blog).
+
 ## 2026-12-07 — Gulliver 8.9.5 : le dernier gradient de poids en vol, +10,4 % pour le recouvrement entier (X9, étape 7, pas 4)
 
 - **Quoi** : `dW_down` part au GPU sans être attendu, comme les trois autres gradients de poids. Il lit `da` et `s`, que la couche suivante réécrit **tout au début**, avant la moindre attente : ces deux tampons existent donc en deux exemplaires, employés à tour de rôle selon la parité de la couche (4,9 Mo pour T = 400, contre 1,8 Go pour `P`). La passe avant emploie le jeu 0 — elle attend son produit tout de suite et a terminé avant que la passe arrière commence.
