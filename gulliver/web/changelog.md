@@ -2,6 +2,17 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.11.1 — 7 décembre 2026
+
+### Sécurité
+
+- **Plus aucune adresse réseau réelle dans le programme.** La fiche du port réseau de l'onglet « Service »
+  donnait en exemple l'adresse d'une machine de la maison ; elle décrit maintenant la **forme** d'une adresse
+  locale, sans en désigner aucune. Un jeu de données de test portait la même adresse : il emploie une valeur
+  d'exemple. Le dépôt du fork est public, et une adresse de machine privée n'y a pas sa place.
+
+---
+
 ## 8.11.0 — 7 décembre 2026
 
 ### Banc des modèles

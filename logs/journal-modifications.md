@@ -1,3 +1,32 @@
+## 2026-12-07 — Gulliver 8.11.1 : retirer la dernière adresse réseau réelle du programme
+
+- **Quoi** : la fiche du port réseau de l'onglet « Service » donnait en exemple l'adresse réelle du MacBook Air ;
+  elle décrit maintenant la **forme** d'une adresse locale (« de la forme 192.168.x.y »), sans désigner aucune
+  machine. Une **seconde** occurrence, trouvée en cherchant, portait la même adresse dans un jeu de données de
+  `test_host.cpp` : remplacée par une valeur d'exemple.
+- **Fichiers** : `gulliver/web/js/service_reseau.js`, `gulliver/tests/test_host.cpp`, `gulliver/common/version.h`,
+  `gulliver/web/changelog.md`, `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`,
+  `logs/journal-modifications.md`.
+- **Pourquoi** : **décision de l'humain, le 2026-12-07 (« à nettoyer »)**, en réponse à la question que le sujet
+  1.6 gardait ouverte depuis le 6 — il avait exclu le programme du retrait des informations réseau, et cette
+  fiche-là est du texte affiché. Le dépôt du fork est public.
+- **Comment, sans rien inventer** : le plan de retrait (`logs/plan-retrait-infos-reseau.md`) a déjà son critère
+  (« ce qu'un inconnu pourrait en tirer » : l'adresse réelle d'une machine de la maison part, les **plages** RFC
+  1918 restent) et sa convention. La fiche garde donc sa valeur pédagogique en nommant la forme, non une machine.
+  Dans le test, la valeur d'exemple a un dernier octet à **deux chiffres** : la liste de termes attendus serait
+  sinon différente, le découpage écartant les termes d'un seul caractère.
+- **Ce qui reste, et pourquoi c'est juste** : l'adresse figure encore dans `.claude/settings.local.json`, qui
+  n'est **pas suivi par git** — jamais publié —, et qui porte les autorisations d'accès `ssh` de l'humain. Le
+  modifier casserait ses accès sans rien protéger.
+- **Étapes** : recherche de toutes les adresses privées et de toute marque de compte dans le programme (deux
+  occurrences de l'adresse réelle, aucune marque de compte dans les fichiers suivis) ; `test_host`, **all checks
+  passed** ; test de la page — ESLint ok, **68 + 17 + 34 + 11 + 10 contrôles, 0 échec**, mais le script rend 1 ;
+  les deux scénarios relancés **sur l'arbre propre** (travail mis de côté par `git stash`) donnent le même code
+  et les mêmes deux messages : le défaut est **préexistant**, et il devient le sujet ouvert 1.10 ; version en
+  correctif.
+
+---
+
 ## 2026-12-07 — Éprouver les pas non alignés sur 16 octets : MPS les accepte (sujet 1.3)
 
 - **Quoi** : `test_gemm_transposes` de `test_metal` prend un paramètre `aligner` ; à `false`, les pas ne sont plus

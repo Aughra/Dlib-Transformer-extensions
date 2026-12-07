@@ -569,8 +569,8 @@ int main(int argc, char** argv)
         };
         check(terms_are("Le caf\xC3\xA9 est pr\xC3\xAAt. Caf\xC3\xA9! CAF\xC3\x89.", { "cafe", "pret", "cafe", "cafe" }),
             "rag_terms lowercases, strips latin accents and drops stop words like terms()");
-        check(terms_are("config_file=/etc/nginx/nginx.conf ; port 8080, IP 192.168.1.12.",
-            { "config_file", "etc", "nginx", "nginx", "conf", "port", "8080", "ip", "192", "168", "12" }),
+        check(terms_are("config_file=/etc/nginx/nginx.conf ; port 8080, IP 192.168.1.50.",
+            { "config_file", "etc", "nginx", "nginx", "conf", "port", "8080", "ip", "192", "168", "50" }),
             "rag_terms keeps underscores and digits, splits on other punctuation");
         check(terms_are("## Page 1\nBonjour le monde.\n## Page 2\nAu revoir.",
             { "page", "bonjour", "monde", "page", "revoir" }),

@@ -4,6 +4,13 @@
 
 ## État actuel
 
+- **2026-12-07 : Gulliver 8.11.1 — plus aucune adresse réseau réelle dans le programme (1.6 clos).** **Décision
+  de l'humain (« à nettoyer »)** : la fiche du port réseau de l'onglet Service donnait en exemple l'adresse réelle
+  du MacBook Air ; elle décrit désormais la **forme** d'une adresse locale, sans désigner aucune machine. Une
+  **seconde** occurrence trouvée au passage (la même adresse dans un jeu de données de `test_host.cpp`) est
+  remplacée par une valeur d'exemple. Le critère et la convention viennent du plan de retrait déjà écrit, rien
+  n'a été inventé. Il ne reste l'adresse que dans `.claude/settings.local.json`, **non suivi par git** donc jamais
+  publié, et nécessaire aux accès `ssh` : laissé tel quel.
 - **2026-12-07 : les pas non alignés sur 16 octets éprouvés — MPS les accepte (1.3 clos).** `test_metal` couvre
   désormais les quatre formes de transposition avec un pas décalé de 1 flottant (`rowBytes` multiples de 4 et non
   de 16) : **même justesse** qu'alignés, 7 à 9·10⁻⁸. **L'obstacle supposé de l'attention tête par tête est levé**

@@ -46,7 +46,7 @@ export const items = {
     principle: 'Une adresse réseau a des « ports », comme un immeuble a des portes numérotées. Celui-ci sert aux autres appareils.',
     pros: ['Séparé du port du Mac : on peut couper l’un sans toucher à l’autre.'],
     cons: ['Changer le port change l’adresse à taper sur chaque appareil.'],
-    normal: "Le Mac a une adresse sur ton réseau (par exemple 192.168.1.12), et chaque service y a son numéro de porte. " +
+    normal: "Le Mac a une adresse sur ton réseau, de la forme 192.168.x.y, et chaque service y a son numéro de porte. " +
       "Gulliver utilise 8444 par défaut pour les autres appareils. On tape donc « http://adresse-du-mac:8444/ » sur le téléphone.",
     owl: "Entier de 1024 à 65535, différent du port HTTPS du Mac. Le service vérifie qu’il peut lier 0.0.0.0 sur ce port " +
       "avant d’enregistrer (409 port_unavailable sinon). macOS peut demander, au premier lancement, d’autoriser les " +
