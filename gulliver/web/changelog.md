@@ -2,6 +2,18 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.9.6 — 7 décembre 2026
+
+### Atelier
+
+- **L'entraînement de l'apprenti gagne encore 22,9 %** : 799 → 982 tokens par seconde, quatre tours alternés sans
+  chevauchement. Les quatre gradients de poids de l'attention passent au GPU, et le processeur enchaîne aussitôt
+  sur les calculs que la couche suivante attend. Le GPU est pourtant 15 % plus lent que le processeur sur ces
+  matrices-là : ce qui a changé, c'est qu'un calcul dont personne n'attend le résultat ne coûte plus le temps qu'il
+  prend. Le modèle appris reste identique au chiffre près.
+
+---
+
 ## 8.9.5 — 7 décembre 2026
 
 ### Atelier

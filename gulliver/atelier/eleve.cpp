@@ -310,6 +310,18 @@ namespace
         return !(e && *e == '0');
     }();
 
+    /*
+        Les quatre gradients de poids de l'attention au GPU (chantier X9, étape 8) ; ATELIER_ATTN_DW=0 les rend au
+        processeur.  Pourquoi les y mettre alors que le GPU **perd 15 %** sur ces matrices carrées de 1 024 : parce
+        que depuis l'étape 7, un calcul que personne n'attend ne coûte plus le temps qu'il prend.  Un calcul 15 %
+        plus lent qui se fait pendant que le processeur travaille vaut mieux qu'un calcul rapide qui occupe le seul
+        cœur disponible.  Les quatre projections de l'**aller**, elles, restent sur le processeur : on les attend.
+    */
+    const bool attn_dw_gpu = []() {
+        const char* e = std::getenv("ATELIER_ATTN_DW");
+        return !(e && *e == '0');
+    }();
+
     // C[M×N] = alpha · op(A) · op(B) + beta · C, matrices rangées par lignes.
     void mm(bool ta, bool tb, long M, long N, long K, float alpha, const float* A, long lda, const float* B, long ldb,
             float beta, float* C, long ldc, const std::source_location& ou = std::source_location::current())
@@ -435,7 +447,14 @@ namespace
         // Ce que la passe avant garde, par couche.
         struct garde
         {
-            std::vector<R> x, r1, xn, q, k, v, P, O, xm, r2;
+            std::vector<R> x, r1, q, k, v, P, xm, r2;
+            /*
+                xn et O deviennent des tampons à l'étape 8 : ce sont les opérandes des quatre gradients de poids de
+                l'attention (dW_q, dW_k, dW_v lisent xn, dW_o lit O), que cette étape confie au GPU.  Ils
+                appartiennent à la garde de leur couche, donc personne ne les réécrit tant qu'elle vit : ils n'ont
+                pas besoin d'être dédoublés.
+            */
+            atelier::tampon<R> xn, O;
             /*
                 Les trois tableaux du MLP (chantier X9, étape 4a) : la norme d'entrée, et les deux projections que
                 la porte SiLU combine.  Ce sont des tampons parce qu'ils sont opérandes des neuf produits du MLP,
@@ -462,6 +481,13 @@ namespace
             vérifie, puisque devenus membres ils gardent sinon les valeurs de la couche précédente.
         */
         atelier::tampon<R> a_, ds_, dg_, du_, dxn_;
+        /*
+            Les quatre gradients d'activations de l'attention (chantier X9, étape 8) : tampons parce qu'ils sont les
+            opérandes des quatre gradients de poids que cette étape confie au GPU, et membres pour ne pas être
+            repris à chaque leçon.  Pas dédoublés : la couche suivante ne les réécrit qu'après son premier
+            attendre_gpu() (celui de mlp ar1), qui aura attendu ce qui est en vol.
+        */
+        atelier::tampon<R> dO_, dq_, dk_, dv_;
         /*
             da et s sont les deux seuls tampons de travail **dédoublés** (chantier X9, étape 7, pas 4) : le gradient
             de poids dW_down les lit, et il reste en vol pendant que la couche suivante les réécrit — ce qu'elle fait
@@ -659,7 +685,7 @@ namespace
                 garde& G = g_[static_cast<size_t>(li)];
                 G.x = x_;
                 G.r1.resize(static_cast<size_t>(T));
-                G.xn.resize(static_cast<size_t>(T * D));
+                G.xn.dimensionner(static_cast<size_t>(T * D));
                 rmsnorm(x_.data(), w.p(c.an), G.xn.data(), G.r1.data(), T);
                 G.q.resize(static_cast<size_t>(T * Dq));
                 G.k.resize(static_cast<size_t>(T * Dkv));
@@ -859,8 +885,14 @@ namespace
             atelier::tampon<R>& dg = dg_;
             atelier::tampon<R>& du = du_;
             atelier::tampon<R>& dxn = dxn_;
-            std::vector<R> dO(static_cast<size_t>(T * Dq)), dq(static_cast<size_t>(T * Dq));
-            std::vector<R> dk(static_cast<size_t>(T * Dkv)), dv(static_cast<size_t>(T * Dkv));
+            dO_.dimensionner(static_cast<size_t>(T * Dq));
+            dq_.dimensionner(static_cast<size_t>(T * Dq));
+            dk_.dimensionner(static_cast<size_t>(T * Dkv));
+            dv_.dimensionner(static_cast<size_t>(T * Dkv));
+            atelier::tampon<R>& dO = dO_;
+            atelier::tampon<R>& dq = dq_;
+            atelier::tampon<R>& dk = dk_;
+            atelier::tampon<R>& dv = dv_;
             for (long li = f.L - 1; li >= 0; --li)
             {
                 const auto& c = w.c[static_cast<size_t>(li)];
@@ -942,7 +974,15 @@ namespace
                 rmsnorm_back(G.xm.data(), w.p(c.fn), G.r2.data(), dxn.data(), dx.data(), d.p(cd.fn), T);
                 // L'attention : x += rs · O · Woᵀ.
                 for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i];
-                mm(true, false, D, Dq, T, R(1), da.data(), D, G.O.data(), Dq, R(1), d.p(cd.wo), Dq);
+                // dW_o part au GPU sans qu'on l'attende, et le processeur enchaîne aussitôt sur dO, qui est le
+                // chemin critique (les têtes le lisent) et où le GPU serait plus lent.
+                if (attn_dw_gpu && gpu_possible(D, Dq, T, da, G.O, d.all))
+                {
+                    produit_gpu(true, false, D, Dq, T, R(1), da, 0, D, G.O, 0, Dq, R(1), d.all, cd.wo, Dq);
+                    envoyer_gpu();
+                }
+                else
+                    mm(true, false, D, Dq, T, R(1), da.data(), D, G.O.data(), Dq, R(1), d.p(cd.wo), Dq);
                 mm(false, false, T, Dq, D, R(1), da.data(), D, w.p(c.wo), Dq, R(0), dO.data(), Dq);
                 std::fill(dk.begin(), dk.end(), R(0));
                 std::fill(dv.begin(), dv.end(), R(0));
@@ -970,9 +1010,27 @@ namespace
                 }); }
                 rope(dq.data(), T, H, true);
                 rope(dk.data(), T, f.KVH, true);
-                mm(true, false, Dq, D, T, R(1), dq.data(), Dq, G.xn.data(), D, R(1), d.p(cd.wq), D);
-                mm(true, false, Dkv, D, T, R(1), dk.data(), Dkv, G.xn.data(), D, R(1), d.p(cd.wk), D);
-                mm(true, false, Dkv, D, T, R(1), dv.data(), Dkv, G.xn.data(), D, R(1), d.p(cd.wv), D);
+                /*
+                    Les trois gradients de poids des projections d'entrée : au GPU, en vol, puis le processeur
+                    enchaîne sur les trois dxn, qui sont le chemin critique.  « Tous ou aucun » : gpu_possible
+                    répond pour les trois avant qu'on encode, sinon un repli partiel compterait deux fois un
+                    gradient qui s'accumule (le défaut trouvé à l'étape 4b).
+                */
+                const bool attn_dw = attn_dw_gpu && gpu_possible(Dq, D, T, dq, G.xn, d.all)
+                    && gpu_possible(Dkv, D, T, dk, G.xn, d.all) && gpu_possible(Dkv, D, T, dv, G.xn, d.all);
+                if (attn_dw)
+                {
+                    produit_gpu(true, false, Dq, D, T, R(1), dq, 0, Dq, G.xn, 0, D, R(1), d.all, cd.wq, D);
+                    produit_gpu(true, false, Dkv, D, T, R(1), dk, 0, Dkv, G.xn, 0, D, R(1), d.all, cd.wk, D);
+                    produit_gpu(true, false, Dkv, D, T, R(1), dv, 0, Dkv, G.xn, 0, D, R(1), d.all, cd.wv, D);
+                    envoyer_gpu();
+                }
+                else
+                {
+                    mm(true, false, Dq, D, T, R(1), dq.data(), Dq, G.xn.data(), D, R(1), d.p(cd.wq), D);
+                    mm(true, false, Dkv, D, T, R(1), dk.data(), Dkv, G.xn.data(), D, R(1), d.p(cd.wk), D);
+                    mm(true, false, Dkv, D, T, R(1), dv.data(), Dkv, G.xn.data(), D, R(1), d.p(cd.wv), D);
+                }
                 mm(false, false, T, D, Dq, R(1), dq.data(), Dq, w.p(c.wq), D, R(0), dxn.data(), D);
                 mm(false, false, T, D, Dkv, R(1), dk.data(), Dkv, w.p(c.wk), D, R(1), dxn.data(), D);
                 mm(false, false, T, D, Dkv, R(1), dv.data(), Dkv, w.p(c.wv), D, R(1), dxn.data(), D);

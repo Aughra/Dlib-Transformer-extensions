@@ -1811,6 +1811,42 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
   rapatriement de son résultat. L'entraîneur lui-même n'existe pas dans l'original (changement 66) : il n'y a donc
   rien à corriger chez vous.
 
+### Changement 71 : les gradients de poids de l'attention confiés au GPU, où il est plus lent, +22,9 % (Gulliver 8.9.6)
+
+- **Avant** : les huit produits de matrices de l'attention (quatre à l'aller, quatre gradients de poids à l'arrière)
+  restaient sur le processeur, par une décision prise au début du chantier et appuyée sur une mesure : sur les
+  matrices carrées de 1 024, **le GPU du Mac mini perd 15 %** contre Accelerate. Confier un calcul à celui qui le
+  fait moins vite paraissait absurde.
+- **Ce que cette décision supposait sans le dire** : que le temps pris par le GPU est du temps pris au processeur.
+  C'était vrai tant que chaque envoi était suivi d'une attente. Depuis le changement 70, c'est faux pour tout
+  résultat que personne n'attend. **Un calcul 15 % plus lent qui se fait pendant que le processeur travaille vaut
+  mieux qu'un calcul rapide qui occupe le seul cœur disponible.** La question « qui est le plus rapide sur cette
+  forme » ne suffit donc plus à décider où mettre un calcul ; il faut d'abord savoir si quelqu'un l'attend.
+- **Changement** (`atelier/eleve.cpp`) : les quatre gradients de poids de l'attention (`dW_o`, puis `dW_q`, `dW_k`,
+  `dW_v`) partent au GPU et y sont **laissés en vol** ; le processeur enchaîne aussitôt sur `dO` et sur les trois
+  `dxn`, qui sont le chemin critique. Les quatre projections de l'**aller** restent sur le processeur : on les
+  attend, et le GPU y est plus lent. Leurs opérandes (`garde::xn`, `garde::O`, `dq_`, `dk_`, `dv_`, `dO_`) sont
+  promus en mémoire partagée avec le GPU (`atelier::tampon`), sans copie. Les trois gradients `q`, `k`, `v` sont
+  envoyés **tous ou aucun** (un seul test `gpu_possible` pour les trois) : à moitié au GPU, l'attente intermédiaire
+  annulerait le gain. Témoin `ATELIER_ATTN_DW=0`.
+- **Après** : quatre tours alternés sur le même binaire : A 812, 758, 821, 803 tokens/s (moyenne 798,5) ;
+  B 943, 995, 992, 997 (moyenne **981,75**). **+22,9 %**, sans aucun chevauchement.
+- **Une estimation fausse d'un facteur trois, et pourquoi** : le plan annonçait 5 à 7 %. Il raisonnait ainsi — les
+  quatre gradients valent environ 9 % du pas, le GPU les fera en 15 % de plus, et comme on approche l'équilibre
+  entre les deux calculateurs, une partie seulement sera gratuite. Ce qui était sous-estimé est la **part des
+  quatre gradients de poids dans le travail du processeur** : l'estimation les déduisait d'un relevé par phase fait
+  **avant** que le MLP passe au GPU, et divisait ce relevé par douze produits supposés de coût égal. Une estimation
+  assise sur un relevé périmé ne vaut pas mieux qu'une intuition. C'est la première fois de ce chantier que
+  l'erreur va dans le bon sens : les quatre estimations précédentes avaient toutes surestimé le gain.
+- **Justesse** : perte, accord et norme des gradients des dix premiers pas **identiques chiffre pour chiffre** dans
+  les huit passages (1,7901 / 60,80 % / 7,836 au pas 10), `verifier` inchangé (6,97·10⁻⁷, 1,1·10⁻⁵, 1,26·10⁻¹²),
+  test complet 0 échec.
+- **Mac ou Windows** : l'idée vaut partout — dès que deux calculateurs travaillent ensemble, un calcul doit aller à
+  celui qui est libre, pas à celui qui est rapide. Ce qui est propre au Mac est de pouvoir le faire **sans copie** :
+  la mémoire unifiée permet de confier au GPU une matrice que le processeur vient d'écrire, sans transfert à
+  amortir ; sur une machine à mémoires séparées, le transfert aller-retour d'un calcul 15 % plus lent serait
+  probablement perdant. L'entraîneur n'existe pas dans l'original : rien à corriger chez vous.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

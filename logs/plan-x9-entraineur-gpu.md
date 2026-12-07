@@ -1398,6 +1398,45 @@ c'est la part retirée au processeur, pas le gain. Il dit maintenant 5 à 7 %, a
 l'équilibre entre les deux calculateurs, et c'est là que ce procédé s'arrête de rapporter. Autant l'écrire d'avance
 que de le découvrir comme une déception.
 
+## Ce que l'étape 8 a donné (2026-12-07, Mac mini M5 Pro)
+
+Les quatre gradients de poids de l'attention (`dW_o`, puis `dW_q`, `dW_k`, `dW_v`) sont calculés par le GPU et
+laissés en vol ; le processeur enchaîne aussitôt sur `dO` et sur les trois `dxn`, qui sont le chemin critique. Les
+quatre projections de l'**aller** restent sur le processeur : on les attend, et le GPU y est plus lent.
+
+**Quatre tours alternés**, témoin `ATELIER_ATTN_DW=0`, charge 1,7 à 5,0 :
+
+| Tour | A, sur le processeur | B, au GPU en vol |
+|---|---|---|
+| 1 | 812 tokens/s | 943 tokens/s |
+| 2 | 758 | 995 |
+| 3 | 821 | 992 |
+| 4 | 803 | 997 |
+| **Moyenne** | **798,5** | **981,75** |
+
+**+22,9 %**, sans chevauchement (A entre 758 et 821, B entre 943 et 997). Justesse **identique chiffre pour
+chiffre**, et `verifier` inchangé.
+
+**Trois fois plus que le plan n'annonçait, et il faut le dire.** Le plan prévoyait 5 à 7 %, en raisonnant ainsi :
+les quatre gradients valent environ 9 % du pas, le GPU les fera en 15 % de plus, et comme on approche l'équilibre
+entre les deux calculateurs, une partie seulement sera gratuite. Le résultat est de 22,9 %. L'estimation était donc
+fausse d'un facteur trois — et, pour la première fois de ce chantier, **dans le sens optimiste pour la réalité**,
+alors que les quatre estimations précédentes avaient toutes surestimé le gain. Ce qui a été sous-estimé est la part
+des quatre gradients de poids dans le travail du processeur : l'estimation les déduisait d'un relevé fait **avant**
+que le MLP passe au GPU, et divisait ce relevé par douze produits supposés de coût égal. Une estimation qui repose
+sur un relevé périmé n'est pas meilleure qu'une intuition.
+
+**Ce que cette étape apprend, et qui vaut plus que ses 23 %.** L'étape 0 avait établi que le GPU **perd 15 %** sur
+les matrices carrées de 1 024, et en avait conclu — à juste titre alors — de laisser les projections de l'attention
+au processeur. Cette conclusion contenait une hypothèse muette : que le temps pris par le GPU est du temps pris au
+processeur. Depuis l'étape 7, c'est faux pour tout calcul que personne n'attend. **Un calcul 15 % plus lent qui se
+fait pendant que le processeur travaille vaut mieux qu'un calcul rapide qui occupe le seul cœur disponible.** La
+comparaison « qui est le plus rapide sur cette forme » ne suffit donc plus à décider où mettre un calcul ; il faut
+d'abord savoir si quelqu'un l'attend.
+
+**L'état du chantier** : à vérifier par une mesure de bout en bout contre le binaire d'avant, comme après l'étape 7.
+En ordre de grandeur, 540 → 982 tokens/s, soit **×1,8**.
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,
