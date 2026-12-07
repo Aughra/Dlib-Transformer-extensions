@@ -1,3 +1,27 @@
+## 2026-12-07 — Valider le pipeline sur une époque entière : 285 pas identiques chiffre pour chiffre
+
+- **Quoi** : la validation du pipeline des leçons (Gulliver 8.10.0) sur **une époque entière, 285 pas, 4 560
+  leçons**, avec et sans pipeline. **Les 285 lignes de perte, d'accord et de norme des gradients sont identiques
+  chiffre pour chiffre**, et les six validations intermédiaires aussi. Durées : 31 min sans pipeline (973 tokens/s
+  au pas 285), 21 min avec (1 446). Cela couvre ce que les dix premiers pas ne couvraient pas : 285 alternances des
+  deux parités de jeu de tableaux, 4 560 passes avant et arrière, six évaluations sur les leçons de contrôle.
+- **Ce qui n'a pas pu être fait, et pourquoi** : deux entraînements **complets** (570 pas) ont été tentés et
+  **coupés tous deux vers 42 minutes**, aux pas 567 puis 561. Les causes ont été écartées une à une : aucun
+  rapport de diagnostic (donc pas de plantage) ; le surveillant n'est pas en cause (`/build/macos-gulliver/bin/`
+  figure dans `protected_parts()` et son journal ne note aucun arrêt) ; le premier essai employait `nohup &`, mais
+  le second, lancé autrement, a été coupé pareil. Reste une limite de durée de l'environnement d'exécution de la
+  session, **qui n'a pas été contournée**. Le GGUF trouvé après le premier essai n'était pas comparable : le
+  programme écrit un modèle à la fin de **chaque** époque, et celui-là n'en portait qu'une.
+- **Fichiers** : `logs/plan-x9-entraineur-gpu.md`, `logs/reprise.md`, `logs/journal-modifications.md`,
+  `build/x9/valide-A-285.log`, `build/x9/valide-B-285.log`.
+- **Pourquoi** : un changement de concurrence demande mieux que dix pas. 285 pas et 4 560 leçons rendent une
+  coïncidence invraisemblable, là où dix pas (160 leçons) pouvaient encore laisser un doute.
+- **Étapes** : deux exécutions de 285 pas, comparaison automatique des lignes par `diff` ; constat et diagnostic de
+  la limite de durée ; mise à jour du plan et de la reprise, avec la commande laissée à l'humain pour obtenir la
+  preuve des 570 pas dans son Terminal. **Noté au passage** : 973 tokens/s sur une époque entière contre 1 040 sur
+  dix pas pour la **même** version — les leçons n'ont pas toutes la même longueur, et un chiffre de dix pas sert à
+  comparer deux versions dans la même séance, jamais à annoncer une vitesse absolue.
+
 ## 2026-12-07 — Chevaucher les seize leçons d'un lot : +39,1 %, et le chantier X9 à ×2,82 (Gulliver 8.10.0)
 
 - **Quoi** : pas 1 de l'étape 11. Les seize leçons d'un lot sont **mathématiquement indépendantes** — chacune lit

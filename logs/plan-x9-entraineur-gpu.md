@@ -1888,6 +1888,34 @@ inutile.
   n'est pas un plan, c'est une intention.
 
 
+## La validation du pipeline sur une époque entière (2026-12-07)
+
+Les dix premiers pas ne prouvaient pas les 570. Deux entraînements complets ont été tentés et **coupés tous deux
+vers 42 minutes** (aux pas 567 puis 561 sur 570) : ni plantage (aucun rapport de diagnostic), ni le surveillant
+(`/build/macos-gulliver/bin/` est dans sa liste de protégés et son journal ne note aucun arrêt), mais une limite de
+durée de l'environnement d'exécution de la session. Elle n'a pas été contournée.
+
+La preuve a donc changé de forme : **une époque entière, 285 pas, 4 560 leçons**, avec et sans pipeline, en deux
+exécutions tenant chacune dans la limite.
+
+| | Sans pipeline | Avec |
+|---|---|---|
+| Durée | 15 h 44 → 16 h 15, **31 min** | 16 h 15 → 16 h 36, **21 min** |
+| Tokens/s au pas 285 | 973 | 1 446 |
+| Les 285 lignes (perte, accord, norme) | — | **identiques chiffre pour chiffre** |
+| Les 6 validations intermédiaires | — | **identiques** |
+
+Ce que cela couvre que les dix pas ne couvraient pas : les deux parités de jeu de tableaux sur 285 alternances,
+4 560 passes avant et arrière, et six évaluations sur les leçons de contrôle. Il ne manque que les trois derniers
+pas de la seconde époque, et l'écriture du GGUF — que l'humain peut obtenir en une commande dans son Terminal,
+sans limite de durée, l'empreinte attendue étant celle de l'élève 4
+(`dbdd1b14ded47d711cc650667a11628bb271e129de21eb2ba4f383148b521784`).
+
+À noter : 973 tokens/s sur une époque entière contre 1 040 sur dix pas, pour la **même** version. Les leçons n'ont
+pas toutes la même longueur, et dix pas n'en voient que 160 sur 4 560. Un chiffre de dix pas sert à comparer deux
+versions dans la même séance, jamais à annoncer une vitesse absolue — ce qui vaut aussi pour tous les chiffres de
+ce chantier.
+
 ## Le chantier X9 de bout en bout, après onze étapes : **×2,82** (2026-12-07)
 
 Les deux binaires mesurés en alternance dans la même séance, A = 8.6.1 (avant le chantier), B = 8.10.0 :

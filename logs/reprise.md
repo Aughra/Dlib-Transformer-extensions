@@ -16,9 +16,9 @@
   d'environ 1 h 45 à une quarantaine de minutes. **Point ouvert de la 8.9.8 clos** : refait au repos, **+5,5 %**
   (982,5 → 1 036,75, B aux quatre tours) — écarter une mesure polluée avait sous-estimé le gain.
   **Ce qui reste du chantier X9** : l'attention tête par tête et la demi-précision, qui demandent des noyaux Metal
-  dans un fichier partagé avec le moteur et menaceraient pour la première fois l'égalité au bit. **Validation
-  encore à faire** : un entraînement **complet** sous pipeline, comparé à l'élève 4, pour prouver que les 570 pas
-  (et pas seulement les dix premiers) donnent le même modèle.
+  dans un fichier partagé avec le moteur et menaceraient pour la première fois l'égalité au bit. **Validation faite sur une époque entière** (16 h 36) : 285 pas,
+  4 560 leçons, avec et sans pipeline — les 285 lignes de perte, d'accord et de norme **identiques chiffre
+  pour chiffre**, et les six validations intermédiaires aussi ; 31 min sans pipeline contre 21 avec. Deux entraînements **complets** (570 pas) ont été tentés avant et coupés tous deux vers 42 min (pas 567 puis 561) : ni plantage ni surveillant (`/build/macos-gulliver/bin/` est protégé), mais une limite de durée de l'environnement de la session, non contournée. **S'il veut la preuve des 570 pas** : lancer l'entraînement complet dans son Terminal (une quarantaine de minutes) et comparer l'empreinte à celle de l'élève 4, `dbdd1b14ded47d711cc650667a11628bb271e129de21eb2ba4f383148b521784`.
 
 - **2026-12-07 : Gulliver 8.9.9, étape 11 pas 0 — le GPU n'est occupé qu'à 54,6 %, et le chantier change de
   nature.** L'instrument manquait depuis le début du chantier : Metal horodate chaque envoi, et l'atelier en
