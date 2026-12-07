@@ -268,6 +268,17 @@ namespace
         return 1e6 * (e && *e ? std::atof(e) : 100.0);
     }();
 
+    /*
+        Le témoin de l'étape 4 ter : ATELIER_NORME_SEQ=1 rend à la norme des gradients sa boucle séquentielle d'une
+        seule traite.  Il ne sert qu'à mesurer, mais il sert à cela de la seule façon juste — le même programme
+        comparé à lui-même dans la même séance, comme ATELIER_GPU=0 pour le GPU.  Sans lui, il faudrait comparer
+        deux binaires, et la recompilation entre les deux apporterait tout ce qu'elle change par ailleurs.
+    */
+    const bool norme_sequentielle = []() {
+        const char* e = std::getenv("ATELIER_NORME_SEQ");
+        return e && *e == '1';
+    }();
+
     // C[M×N] = alpha · op(A) · op(B) + beta · C, matrices rangées par lignes.
     void mm(bool ta, bool tb, long M, long N, long K, float alpha, const float* A, long lda, const float* B, long ldb,
             float beta, float* C, long ldc, const std::source_location& ou = std::source_location::current())
@@ -1488,8 +1499,34 @@ namespace
                 double nn = 0;
                 float clip = 1.0f;
                 {
+                    /*
+                        La somme des carrés des 350 millions de gradients, par blocs de taille **fixe** (chantier
+                        X9, étape 4 ter).  Une seule boucle séquentielle coûtait 0,287 s par pas — 4 cycles par
+                        élément, la latence d'une chaîne d'additions en double sur un seul cœur —, soit 3,7 % de
+                        l'entraînement.  Les blocs étant de taille fixe et leurs sommes additionnées dans l'ordre
+                        des indices, le résultat ne dépend ni du nombre de fils ni de l'ordre où ils finissent :
+                        une autre machine donne le même nombre.  Et il est plus précis que la somme séquentielle,
+                        l'erreur d'une somme croissant avec le nombre de termes.
+                    */
                     chrono_phase ph(PH_NORME);
-                    for (float g : d.all) nn += static_cast<double>(g) * g;
+                    if (norme_sequentielle)
+                    {
+                        for (float g : d.all) nn += static_cast<double>(g) * g;
+                    }
+                    else
+                    {
+                        constexpr size_t par_bloc = 4u << 20;   // 4 Mi éléments : 84 blocs pour 350 M de paramètres
+                        const size_t blocs = (d.all.size() + par_bloc - 1) / par_bloc;
+                        std::vector<double> sommes(blocs, 0.0);
+                        par(static_cast<long>(blocs), [&](long b2) {
+                            const size_t i0 = static_cast<size_t>(b2) * par_bloc;
+                            const size_t i1 = std::min(d.all.size(), i0 + par_bloc);
+                            double s2 = 0;
+                            for (size_t i = i0; i < i1; ++i) s2 += static_cast<double>(d.all[i]) * d.all[i];
+                            sommes[static_cast<size_t>(b2)] = s2;
+                        });
+                        for (double s2 : sommes) nn += s2;   // dans l'ordre des blocs : déterministe
+                    }
                     clip = static_cast<float>(std::min(1.0, 1.0 / (std::sqrt(nn) + 1e-12)));
                 }
                 ++pas;

@@ -989,6 +989,45 @@ tandis que la phase `norme` se lit directement en secondes, et son chiffre dit *
 que l'étape est un plafond : atteindre 258 Go/s fermera le sujet, et c'est une bonne nouvelle à écrire d'avance pour
 ne pas être tenté d'y revenir.
 
+## Ce que l'étape 4 ter a donné (2026-12-07, Mac mini M5 Pro)
+
+**La phase `norme` tombe de 2,870 à 0,132 s** sur le chemin GPU et de 2,869 à 0,130 s sur le processeur : **×22**,
+soit 13 ms par pas pour 1,4 Go lus, c'est-à-dire 108 Go/s. (AdamW atteint 258 Go/s, mais il écrit autant qu'il lit
+sur trois tableaux contigus ; ici chaque bloc somme en `double` des `float` convertis un à un.) Le plafond annoncé
+— « si on atteint la vitesse de la mémoire, le sujet est clos » — est donc approché sans être atteint ; ce qui reste
+à prendre vaut 0,1 % du temps, et le sujet est clos quand même.
+
+**La justesse tient, comme prédit.** Perte 1,7901, accord 60,80 %, norme 7,836 au dixième pas, **identiques chiffre
+pour chiffre** dans les huit passages de la mesure, et `atelier_eleve verifier` inchangé. L'écart de 10⁻¹⁵ sur la
+somme est bien absorbé par l'arrondi de `clip` en `float` : la prédiction du plan était juste, et c'est la première
+fois de ce chantier qu'une prédiction sur la justesse a été posée avant la mesure plutôt que constatée après.
+
+**Un détour par une mesure trompeuse, qui valait la peine.** Le premier relevé, fait en comparant la séance d'avant
+à celle d'après, montrait la phase `norme` gagner ses 2,74 s **et le temps total ne pas bouger** sur le chemin GPU
+(78,347 → 78,462 s) : l'attente du GPU avait augmenté de 2,4 s d'une séance à l'autre. Deux séances différentes ne
+se comparent pas, c'est la règle du projet, et on venait de l'enfreindre faute de pouvoir basculer d'un chemin à
+l'autre dans le même programme. D'où le témoin **`ATELIER_NORME_SEQ=1`**, qui rend à la norme sa boucle
+séquentielle : le même binaire comparé à lui-même, comme `ATELIER_GPU=0` pour le GPU.
+
+**Quatre tours alternés sur le même binaire**, charge 2,5 à 6,1 :
+
+| Tour | A, boucle séquentielle | B, par blocs |
+|---|---|---|
+| 1 | 759 tokens/s | 783 tokens/s |
+| 2 | 757 | 774 |
+| 3 | 759 | 785 |
+| 4 | 762 | 781 |
+| **Moyenne** | **759,25** | **780,75** |
+
+**+2,83 %**, sans chevauchement (A entre 757 et 762, B entre 774 et 785). Annoncé 3,5 % sur le temps
+d'entraînement ; obtenu 2,8 % sur les tokens/s, qui comprennent les 25 secondes de chargement. Les deux chiffres
+disent la même chose.
+
+**Ce que cette étape apprend sur la méthode.** Un gain de 3 % n'est pas mesurable en comparant deux séances, même
+avec un relevé par phase à la milliseconde : la phase disait vrai, le total disait faux, et c'est le total qui
+compte pour l'utilisateur. Le témoin dans le même binaire n'est pas une commodité, c'est la condition pour mesurer
+quelque chose d'aussi petit. Il reste dans le programme, comme `ATELIER_GPU=0`.
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,

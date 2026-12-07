@@ -1729,6 +1729,45 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
 - **Non ouvert exprès** : grouper davantage (le MLP et les projections de l'attention dans un même envoi, ou plusieurs couches). Le gain atteint étant déjà au plafond de ce que l'arithmétique promettait, les attentes ne coûtent manifestement pas grand-chose : il n'y a plus de raison de s'y attaquer avant d'avoir regardé ailleurs. Le gisement suivant est l'attention tête par tête — 10,7 % du temps à 143 GFLOP/s, le seul endroit où le processeur est franchement mauvais —, mais elle tourne dans un `dispatch_apply` et une liste de commandes Metal ne se partage pas entre fils : ce serait une refonte, pas un remplacement.
 - **Mac ou Windows** : propre au Mac, pour la même raison qu'au changement 67 (mémoire unifiée). Deux idées valent partout : mesurer les deux chemins avant d'en porter un, et regrouper les produits qui se suivent au lieu d'attendre après chacun.
 
+### Changement 69 : la norme des gradients de l'entraînement sommée par blocs, +2,8 % (Gulliver 8.9.2)
+
+- **Avant** : avant chaque pas d'AdamW, l'entraîneur borne la norme des gradients à 1, et pour cela somme les carrés
+  des 350 millions de gradients par une seule boucle : `for (float g : d.all) nn += (double)g * g`. Un cœur, et
+  chaque addition attend la précédente. **2,87 s sur 78,3 s d'entraînement, soit 3,7 %** — 0,287 s par pas, ou
+  4,1 cycles par élément : la latence d'une chaîne d'additions en `double`, pas le coût de la mémoire.
+- **Comment on l'a vu** : un relevé **par phase** (`ATELIER_PROFIL=1`, Gulliver 8.9.1), ajouté parce que le relevé
+  par site d'appel du changement 67 ne chronomètre que `mm` et ne voyait donc plus les produits passés au GPU. Les
+  phases couvrent 100,0 % du temps mesuré. Deux autres candidats que la lecture du code désignait ont été **démentis
+  par ce relevé** : le pas d'AdamW ne pèse que 0,5 % (il est déjà partagé entre les cœurs et tourne à 258 Go/s,
+  c'est-à-dire la bande passante de la machine), et la remise à zéro des 1,4 Go de gradients 0,1 %.
+- **Changement** (`atelier/eleve.cpp`) : une réduction par blocs de **taille fixe** — 4 Mi éléments, 84 blocs ici —,
+  chaque bloc sommé en `double` par un fil, les sommes partielles additionnées **dans l'ordre des indices**. Le
+  résultat ne dépend donc ni du nombre de fils ni de l'ordre où ils finissent : une autre machine donne le même
+  nombre. Et il est plus précis que la somme d'une traite, l'erreur d'une somme croissant avec le nombre de termes.
+  `cblas_dsdot` d'Accelerate ferait le même produit scalaire, mais son ordre de sommation est interne et peut
+  changer d'une version du système à l'autre : pour un nombre qui entre dans le calcul des poids, on préfère le
+  maîtriser.
+- **Après** : la phase passe de 2,870 à **0,132 s** (×22, soit 108 Go/s). Quatre tours alternés sur le même binaire,
+  témoin `ATELIER_NORME_SEQ=1` qui rend la boucle séquentielle : A 759, 757, 759, 762 tokens/s (moyenne 759,25) ;
+  B 783, 774, 785, 781 (moyenne **780,75**). **+2,83 %**, sans chevauchement.
+- **Justesse** : perte, accord et norme des gradients des dix premiers pas **identiques chiffre pour chiffre** dans
+  les huit passages, et `atelier_eleve verifier` inchangé. C'était **prédit** avant la mesure, et le raisonnement
+  vaut d'être noté : l'écart de l'ordre de 10⁻¹⁵ sur la somme traverse `clip = (float)min(1, 1/(sqrt(nn) + 1e-12))`,
+  dont la précision est 6·10⁻⁸ ; l'arrondi en `float` l'absorbe, sauf coïncidence à moins d'une chance sur dix
+  millions. Un changement d'ordre de sommation ne casse pas forcément une égalité au bit près : tout dépend de ce
+  que le résultat traverse ensuite.
+- **Un piège de mesure, dit en entier** : le premier relevé comparait la séance d'avant à celle d'après. La phase
+  gagnait bien ses 2,74 s, et le temps total ne bougeait pas, l'attente du GPU ayant augmenté de 2,4 s entre les
+  deux séances. Sur un gain de 3 %, deux séances ne se comparent pas, même avec un relevé à la milliseconde. D'où le
+  témoin dans le même binaire, qui est la condition de la mesure et non une commodité.
+- **Mac ou Windows** : **ni l'un ni l'autre, à proprement parler** : cet entraîneur n'existe pas chez vous, il est
+  propre au fork (changement 66), et il n'y a donc rien à corriger dans l'original. L'entrée est ici parce que la
+  technique vaut partout et qu'elle est facile à manquer : une réduction séquentielle sur des centaines de millions
+  d'éléments coûte sa chaîne de dépendance, pas sa mémoire, et une somme par blocs de taille fixe la supprime tout
+  en restant reproductible d'une machine à l'autre. Si vous écrivez un jour cette boucle — dans un entraîneur, un
+  calcul de norme, un produit scalaire de grande taille —, elle n'a aucune raison d'être séquentielle. Rien dans ce
+  code n'est propre à Apple : une boucle parallèle et un `std::vector`.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
@@ -1770,7 +1809,7 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
 | Mac mini M5 Pro, Gemma 4 12B Q4_K_M (fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 59 : lecture 783 à 799 tokens/s, écriture 33,0 à 33,2 (processeur : 56,5 et 21,9, mesure de la semaine) ; llama.cpp 919 et 34,7 |
 | Mac mini M5 Pro, Gemma 4 26B-A4B Q4_K_M (mélange d'experts, fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 60 : lecture 1 341 à 1 421 tokens/s, écriture 46,3 à 49,3 (processeur : 134 et 23,9, mesure de la semaine) ; llama.cpp 1 951 et 59,7 |
 | Mac mini M5 Pro, affinage LoRA de Qwen3-0.6B, 2 pas de 4 fenêtres de 256 tokens (atelier) | 779 à 780 s (boucles portables de dlib) | 7 s avec Accelerate (changement 32) |
-| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides |
+| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides ; puis la norme des gradients sommée par blocs, +2,8 % (changement 69) |
 | Mac mini M5 Pro, Gemma 4 26B-A4B, lecture d'une question de 16 384 tokens sur le GPU | non lu par le moteur | 1 505 tokens/s avec le changement 61 (263 avant ; llama.cpp 1 428) |
 | Mac mini M5 Pro, Granite 4.2 8B, écriture des 40 questions de l'épreuve sur le GPU | non mesuré | 55,2 à 55,6 tokens/s seul ; 62,4 à 62,8 avec l'apprenti d'origine (changements 64 et 65) ; **74,3 à 75,4 avec l'apprenti instruit dans l'atelier** (changement 66) ; avec le raisonnement ouvert, 53,5 seul et 67,1 |
 

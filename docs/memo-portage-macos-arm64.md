@@ -119,7 +119,9 @@ l'accord et la norme des gradients de chaque pas se comparent **chiffre pour chi
 millions de termes la taille au-dessous de laquelle un produit reste sur le processeur (100 depuis Gulliver 8.9.0,
 1 000 avant) : ce n'est qu'un garde-fou, le choix des calculs portés venant de l'endroit du code. Au 2026-12-07,
 l'entraînement de l'apprenti Granite 4.0 350M va à **755 tokens/s** sur le GPU contre 586 au témoin `ATELIER_GPU=0`
-(dix pas, lots de 16, Mac mini M5 Pro).
+(dix pas, lots de 16, Mac mini M5 Pro). Deux témoins servent à mesurer un changement sans
+comparer deux séances, ce qui est la seule façon juste : `ATELIER_GPU=0` rend tout le calcul au processeur, et
+`ATELIER_NORME_SEQ=1` rend à la norme des gradients sa boucle séquentielle (Gulliver 8.9.2).
 
 ## État constaté
 
