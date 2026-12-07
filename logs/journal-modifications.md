@@ -1,3 +1,19 @@
+## 2026-12-07 — Écrire l'épisode 85 du blog, « Le chiffre juste qui trompait »
+
+- **Quoi** : l'épisode de l'enquête sur la perplexité des Gemma 4. Il raconte les cinq hypothèses tombées, chacune
+  par une mesure, le fait qui a orienté l'enquête (le modèle « sûr de lui et faux »), les huit matrices manquantes
+  qui étaient voulues, et la preuve par llama.cpp à 0,2 % et 0,8 %. Il dit aussi ce que cette preuve **ne** prouve
+  pas, et que la conception écrite avant les mesures était fausse.
+- **Fichiers** : `blog/85-le-chiffre-juste-qui-trompait.md` (neuf), `blog/README.md`, `logs/journal-modifications.md`.
+- **Pourquoi** : la règle du fork veut un épisode par grande étape, et cette enquête répond à une question restée
+  ouverte dans `docs/mesures/tests-de-vitesse.md` depuis la 7.10.0.
+- **Étapes** : rédaction ; vérification des critères (titre et ligne « Repère de vitesse », ni adresse ni chemin
+  privé, sommaire à jour) ; **trois écarts corrigés** — « lundi matin », « le matin », « deux heures plus tard »
+  situaient le travail dans la journée, ce que la règle du blog interdit ; le carnet prend `blog/*.md` par motif,
+  donc rien à y ajouter. La version ne change pas : ce commit ne touche que le blog et le journal.
+
+---
+
 ## 2026-12-07 — Gulliver 8.11.0 : marquer les perplexités qui ne se comparent pas
 
 - **Quoi** : le pas 4 du sujet 1.9, le seul qui restait. Le conseil de la semaine affichait « perplexité 3 022,64 »
