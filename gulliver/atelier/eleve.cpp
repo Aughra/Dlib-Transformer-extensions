@@ -1189,6 +1189,13 @@ namespace
         std::vector<size_t> ordre(train.size());
         std::iota(ordre.begin(), ordre.end(), size_t(0));
         long pas = 0;
+        /*
+            Un seul calcul pour toutes les leçons (chantier X9, étape 3a) : ses tableaux sont réemployés au lieu
+            d'être réalloués seize fois par pas, ce que des tampons du GPU rendraient coûteux.  C'est ce que
+            « evaluer » fait depuis toujours ; la passe arrière, elle, n'avait jamais été enchaînée, et le relevé
+            des dix premiers pas le vérifie chiffre pour chiffre.
+        */
+        calcul<float> c(w);
         const auto t0 = clock_type::now();
         long tokens_vus = 0;
         std::vector<long> rows;
@@ -1209,7 +1216,6 @@ namespace
                 {
                     const lecon& l = train[ordre[i]];
                     cibles(l, rows, targets);
-                    calcul<float> c(w);
                     c.avant(l.tokens, rows);
                     cible_douce douce;
                     douce.tok = l.dist_tok.data();

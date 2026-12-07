@@ -369,6 +369,122 @@ une synchronisation pour les trois, au lieu d'une par produit.
 Critère : perte et accord d'un entraînement court identiques au chemin processeur à 10⁻⁴ près (l'ordre des additions
 change, pas le calcul) ; temps par pas mesuré **en alternance** processeur / GPU dans la même séance.
 
+### Plan d'exécution de l'étape 3 (écrit le 2026-12-07, relu trois fois)
+
+**Ce que l'étape peut rapporter, dit d'avance.** Le bloc du vocabulaire pèse 17,1 % du temps d'entraînement
+(relevé de l'étape 0) et le GPU y va 1,86 fois plus vite (étape 0 bis) : le gain plafonne donc à
+17,1 × (1 − 1/1,86) ≈ **7,9 %** du temps total, moins le coût des synchronisations. C'est modeste et c'est normal
+— l'étape 0 avait déjà corrigé l'idée que ce bloc était l'essentiel du travail. Annoncer la borne maintenant évite
+de présenter 6 % comme une déception ou comme un succès.
+
+**Les trois produits, tels qu'ils sont écrits.**
+
+| Où | Produit | Opérandes |
+|---|---|---|
+| `avant`, l. 485 | `z_[Rn × V] = ls · sel[Rn × D] · E[V × D]ᵀ` | `sel` local, `E` dans `w.all` (tampon), `z_` membre |
+| `arriere`, l. 555 | `dE[V × D] += ls · z_[Rn × V]ᵀ · sel[Rn × D]` | `z_`, `sel`, `dE` dans `d.all` (tampon) |
+| `arriere`, l. 556 | `dsel[Rn × D] = ls · z_[Rn × V] · E[V × D]` | `z_`, `E`, `dsel` local |
+
+Les poids et les gradients sont déjà des tampons depuis l'étape 2 ; il manque `sel`, `z_` et `dsel`. Entre le
+premier produit et les deux autres, `perte()` lit et réécrit `z_` sur le processeur : une synchronisation y est
+inévitable, et c'est pour cela que les deux produits de la passe arrière sont encodés **ensemble**.
+
+**Le découpage en trois sous-étapes, chacune compilée, testée, commitée.** Un portage en un seul commit serait
+irrattrapable quand il se trompe, et surtout les deux premières sous-étapes ne touchent pas du tout au GPU : si
+un chiffre bouge là, le GPU n'y est pour rien, et c'est une information précieuse.
+
+**3a — réutiliser le `calcul` d'une leçon à l'autre.** Aujourd'hui `instruire` construit un `calcul<float>` neuf
+par leçon (l. 1212), donc tous ses tableaux sont réalloués seize fois par pas. Des allocations Metal par leçon
+coûteraient plus que ce que l'étape gagne ; il faut donc d'abord sortir le `calcul` de la boucle. Ce n'est pas un
+pari : `evaluer` (l. 811) enchaîne déjà toutes ses leçons sur un seul `calcul`, et ses résultats sont justes — mais
+`evaluer` ne fait que des passes avant, et la passe arrière n'a jamais été enchaînée. D'où le critère.
+*Critère* : perte, accord et norme des gradients des dix premiers pas **chiffre pour chiffre** comme
+`build/x9/ref-10pas-A.log`. Un écart signifierait qu'un tableau de `calcul` est lu avant d'être écrit : il faudrait
+le trouver, pas le contourner.
+
+**3b — `sel`, `z_` et `dsel` en tampons réutilisés.** `z_` est déjà un membre ; `sel` et `dsel` deviennent les
+membres `sel_` et `dsel_`. Les trois passent à `atelier::tampon<R>`, qui gagne pour l'occasion une méthode
+`dimensionner(n)` : elle n'alloue que si `n` dépasse la capacité déjà obtenue, et ne touche pas aux valeurs. Sans
+elle, chaque leçon réallouerait les 160 Mo de `z_` (400 × 100 352 flottants). `assign(n, v)` garde son rôle
+distinct — dimensionner **et** remplir.
+*Critère* : les mêmes dix pas, chiffre pour chiffre, **et** le temps par pas comparé au binaire de l'étape 2 mis
+de côté (`build/x9/atelier_eleve-8.7.0`) : à ce point aucun produit n'est porté, donc le témoin `ATELIER_GPU=0` ne
+compare rien, et la seule différence possible vient des allocations évitées.
+
+**3c et 3d — les produits sur le GPU, la passe avant puis la passe arrière.** Un seul endroit décide : une fonction de `calcul` qui tente le GPU et
+renvoie `false` quand elle ne peut pas, auquel cas `mm` fait le travail comme avant. Elle ne tente rien si l'un
+des opérandes n'a pas de vue, si le GPU est absent, ou si `M · N · K` est sous un seuil — l'encodage d'un produit
+coûte des dizaines de microsecondes, qu'un petit produit ne rentabilise pas. Le seuil se règle par
+`ATELIER_GPU_MIN` et sa valeur par défaut sort de la mesure, pas d'une intuition.
+- **3c**, `avant` : le produit du vocabulaire encodé, puis `finish()` — la perte lit `z_` juste après. C'est la
+  forme `(—, ᵀ)`, celle que l'étape 1 et le moteur ont déjà éprouvée, donc la plus sûre des trois ; et **3c seule
+  peut être plus lente** que le processeur, puisqu'elle ajoute une synchronisation sans en retirer aucune.
+- **3d**, `arriere` : les deux produits encodés à la suite, **un seul** `finish()` avant de rendre la main,
+  puisque la boucle d'AdamW lira `d.all` sur le processeur. Formes neuves, dont celle à 100 352 lignes. Le gain de
+  l'étape 3 ne se juge qu'ici.
+- `poids<R>` gagne `vue(off)`, qui donne `all.vue(off)` : les produits ont besoin des vues de `E` et de `dE`, pas
+  de leurs pointeurs.
+*Critère* : perte et accord des dix pas à 10⁻⁴ près du chemin processeur — le GPU n'additionne pas dans le même
+ordre, donc l'égalité exacte n'est pas exigible ici, contrairement à 3a et 3b ; l'écart **réel** est relevé et dit,
+l'étape 0 bis ayant montré les deux identiques au bit près sur ces formes. `atelier_eleve verifier` inchangé (il
+calcule en `double`, jamais sur le GPU) et `atelier_eleve comparer` donnant le même écart qu'avant contre le moteur
+de Gulliver, qui est le juge le plus direct de ce bloc. Et le temps par pas en alternance `ATELIER_GPU=0` / défaut,
+quatre tours au moins.
+
+**Les pas des matrices, vérifiés avant d'écrire le code.** MPS veut des `rowBytes` multiples de 16 octets.
+`z_` a pour pas `V` = 100 352 flottants (401 408 octets, multiple de 16) ; `sel`, `dsel`, `E` et `dE` ont pour pas
+`D` = 1 024 flottants (4 096 octets). Tous alignés, et les décalages des vues (`w.E` vaut 0, `d.E` vaut 0) le sont
+aussi. Les pas non alignés que l'étape 1 a laissés de côté ne concernent donc pas cette étape.
+
+**Ce qui pourrait casser ailleurs.**
+
+- `calcul` sorti de la boucle garde ses tableaux d'une leçon à l'autre. Tout tableau que la passe avant **lit**
+  avant de l'écrire donnerait un résultat faux, et la sous-étape 3a est là pour l'attraper. Les suspects sont les
+  `resize()` (qui ne remettent rien à zéro) dont le code suppose du zéro — `G.P` est un `assign(0)` explicite,
+  `dxf` et `dx` sont locaux à `arriere` et mis à zéro, les autres sont écrits en entier.
+- `evaluer` est appelé **pendant** l'entraînement (validation tous les 50 pas) avec son propre `calcul` : deux
+  `calcul` vivants en même temps, donc deux fois les tampons. Sur l'apprenti 350M, `z_` fait 160 Mo : sans
+  conséquence, mais à savoir si un modèle plus grand arrive.
+- `MPSMatrixMultiplication` avec `resultRows` = 100 352 (le produit de `dE`) : une dimension bien plus grande que
+  tout ce que le moteur lui donne aujourd'hui. Si MPS la refuse, le repli `mm` existe déjà, et c'est le seuil qui
+  devient un plafond. À éprouver d'abord dans `test_atelier_tampon`, pas dans un entraînement de deux minutes.
+- La perte est calculée sur le processeur juste après un produit du GPU : sans `finish()`, elle lirait des octets
+  à moitié écrits. C'est l'erreur la plus facile à commettre ici ; elle se verrait comme une perte qui saute d'une
+  exécution à l'autre, non reproductible.
+- **Version** : `minor` à la fin de 3d (le premier calcul d'entraînement porté sur le GPU, et un réglage nouveau,
+  `ATELIER_GPU_MIN`) ; 3a, 3b et 3c sont des `patch`.
+
+---
+
+**Première relecture — ce qu'elle a supprimé.** Trois choses. Le portage de la copie `sel ← xf_` (un `copy_n` par
+ligne) par un noyau de rassemblement : 400 × 1 024 flottants, 1,6 Mo, rien du tout devant les 160 Mo du produit —
+un noyau écrit pour rien. Un seuil réglable **par forme** de produit : un seul seuil sur `M · N · K` suffit, et
+régler trois seuils sans mesure serait de la décoration. Et surtout la mesure alternée de la sous-étape 3b, qui
+n'avait aucun sens : à ce point aucun produit n'est porté, donc `ATELIER_GPU=0` et le défaut font exactement la
+même chose, et le témoin ne compare rien. Ce qu'il faut comparer, c'est le **binaire de l'étape 2**, mis de côté
+avant de rien changer (`build/x9/atelier_eleve-8.7.0`) ; la mesure se fait une fois, à la fin de 3b, contre lui.
+
+**Deuxième relecture — ce qu'elle a ajouté.** Quatre choses. Un contrôle de la grande dimension dans
+`test_atelier_tampon` avant tout entraînement : le produit de `dE` demande à MPS un résultat de 100 352 lignes,
+bien plus que tout ce que le moteur lui donne, et un refus doit se découvrir en une seconde de test, pas au bout de
+deux minutes d'entraînement. Le test l'éprouve sur une forme de même nature mais petite (résultat 100 352 × 64,
+25 Mo). `atelier_eleve comparer` dans les critères de 3c : il compare les logits de l'élève à ceux du moteur de
+Gulliver, c'est-à-dire **exactement** la sortie du bloc qu'on porte — le meilleur juge disponible, et je l'avais
+oublié. Le relevé de `max_buffer_bytes()` et `working_set_bytes()` avant de commencer, puisque l'étape fait vivre
+deux `calcul` à la fois pendant la validation. Et la copie du binaire de l'étape 2, sans laquelle 3a et 3b
+n'auraient pas de point de comparaison.
+
+**Troisième relecture — ce qu'elle a changé.** Le découpage : 3c portait les trois produits d'un coup ; il se
+coupe en **3c** (le produit de la passe avant, forme `(—, ᵀ)`, celle que l'étape 1 et le moteur ont déjà éprouvée)
+et **3d** (les deux produits de la passe arrière, formes neuves, dont celle à 100 352 lignes). Si un chiffre
+bouge, on saura lequel des trois produits en est la cause — ce qu'un commit unique rendrait impossible. Avec une
+conséquence qu'il faut dire franchement : **3c seule peut être plus lente que le processeur**, parce qu'elle ajoute
+une synchronisation sans en retirer aucune ; ce n'est pas une raison de l'abandonner, c'est une étape de
+vérification, et le gain ne se juge qu'à la fin de 3d. Changée aussi la tolérance de 3c et 3d : elle reste à 10⁻⁴,
+mais l'écart **réel** sera relevé et dit, parce que l'étape 0 bis a montré le GPU et Accelerate identiques au bit
+près sur ces formes — si l'écart est nul, c'est une information, et une tolérance large ne doit pas servir à
+cacher qu'on ne l'a pas regardé.
+
 ## Étape 4 — les couches, passe avant
 
 Seulement si l'étape 0 le désigne. Porter les produits des couches sans porter ce qui les sépare ferait revenir au
