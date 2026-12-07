@@ -316,7 +316,15 @@ namespace
         // Ce que la passe avant garde, par couche.
         struct garde
         {
-            std::vector<R> x, r1, xn, q, k, v, P, O, xm, r2, xn2, g, u;
+            std::vector<R> x, r1, xn, q, k, v, P, O, xm, r2;
+            /*
+                Les trois tableaux du MLP (chantier X9, étape 4a) : la norme d'entrée, et les deux projections que
+                la porte SiLU combine.  Ce sont des tampons parce qu'ils sont opérandes des neuf produits du MLP,
+                que l'étape 4b porte sur le GPU.  Les autres tableaux de la garde ne servent qu'à l'attention, qui
+                reste sur le processeur — et P, qui pèse H · T · T flottants, soit 1,8 Go pour les 28 couches, n'a
+                aucune raison de prendre la mémoire du GPU.
+            */
+            atelier::tampon<R> xn2, g, u;
         };
         std::vector<garde> g_;
         std::vector<R> x_, xf_, rf_, cos_, sin_;
@@ -327,6 +335,14 @@ namespace
             Rn × V flottants, soit 160 Mo sur l'apprenti, qu'on ne redemande pas seize fois par pas.
         */
         atelier::tampon<R> z_, sel_, dsel_;
+        /*
+            Les tableaux de travail du MLP et de l'attention (chantier X9, étape 4a bis) : opérandes des neuf
+            produits du MLP que l'étape 4b porte sur le GPU, et donc des tampons ; membres plutôt que tableaux
+            locaux parce qu'un tableau local serait repris à chaque leçon et à chaque couche, alors qu'il garde la
+            même taille.  Chacun est écrit en entier avant d'être lu — c'est ce que le relevé des dix premiers pas
+            vérifie, puisque devenus membres ils gardent sinon les valeurs de la couche précédente.
+        */
+        atelier::tampon<R> a_, s_, da_, ds_, dg_, du_, dxn_;
         std::unique_ptr<gulliver::metal_device::commands> cmd_;   // les produits encodés en attente du GPU
         std::vector<long> rows_;   // positions dont on calcule les logits
         long T_ = 0;
@@ -513,18 +529,20 @@ namespace
                     }
                     mm(false, false, T, hd, T, R(1), P, T, G.v.data() + kg * hd, Dkv, R(0), G.O.data() + h * hd, Dq);
                 }); }
-                std::vector<R> a(static_cast<size_t>(T * D));
+                a_.dimensionner(static_cast<size_t>(T * D));
+                atelier::tampon<R>& a = a_;
                 mm(false, true, T, D, Dq, R(1), G.O.data(), Dq, w.p(c.wo), Dq, R(0), a.data(), D);
                 for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
                 G.xm = x_;
                 G.r2.resize(static_cast<size_t>(T));
-                G.xn2.resize(static_cast<size_t>(T * D));
+                G.xn2.dimensionner(static_cast<size_t>(T * D));
                 rmsnorm(x_.data(), w.p(c.fn), G.xn2.data(), G.r2.data(), T);
-                G.g.resize(static_cast<size_t>(T * F));
-                G.u.resize(static_cast<size_t>(T * F));
+                G.g.dimensionner(static_cast<size_t>(T * F));
+                G.u.dimensionner(static_cast<size_t>(T * F));
                 mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wg), D, R(0), G.g.data(), F);
                 mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wu), D, R(0), G.u.data(), F);
-                std::vector<R> s(static_cast<size_t>(T * F));
+                s_.dimensionner(static_cast<size_t>(T * F));
+                atelier::tampon<R>& s = s_;
                 par(T, [&](long t) {
                     for (long i = t * F; i < (t + 1) * F; ++i)
                     {
@@ -636,8 +654,18 @@ namespace
                 for (long i = 0; i < D; ++i) dxf[static_cast<size_t>(rows_[static_cast<size_t>(r)] * D + i)] += dsel_[static_cast<size_t>(r * D + i)];
             rmsnorm_back(x_.data(), w.p(w.on), rf_.data(), dxf.data(), dx.data(), d.p(d.on), T);
 
-            std::vector<R> da(static_cast<size_t>(T * D)), ds(static_cast<size_t>(T * F)), s(static_cast<size_t>(T * F));
-            std::vector<R> dg(static_cast<size_t>(T * F)), du(static_cast<size_t>(T * F)), dxn(static_cast<size_t>(T * D));
+            da_.dimensionner(static_cast<size_t>(T * D));
+            ds_.dimensionner(static_cast<size_t>(T * F));
+            s_.dimensionner(static_cast<size_t>(T * F));
+            dg_.dimensionner(static_cast<size_t>(T * F));
+            du_.dimensionner(static_cast<size_t>(T * F));
+            dxn_.dimensionner(static_cast<size_t>(T * D));
+            atelier::tampon<R>& da = da_;
+            atelier::tampon<R>& ds = ds_;
+            atelier::tampon<R>& s = s_;
+            atelier::tampon<R>& dg = dg_;
+            atelier::tampon<R>& du = du_;
+            atelier::tampon<R>& dxn = dxn_;
             std::vector<R> dO(static_cast<size_t>(T * Dq)), dq(static_cast<size_t>(T * Dq));
             std::vector<R> dk(static_cast<size_t>(T * Dkv)), dv(static_cast<size_t>(T * Dkv));
             for (long li = f.L - 1; li >= 0; --li)

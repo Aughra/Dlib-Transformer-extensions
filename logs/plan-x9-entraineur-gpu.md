@@ -521,6 +521,38 @@ un softmax arrière en Metal pour un gain de l'ordre du bruit.
 produits passés au GPU. Pour choisir finement les prochains produits à porter, il faudra l'étendre au chemin GPU,
 ou se contenter de juger en tokens/s avec le témoin `ATELIER_GPU=0`, ce qui a suffi ici.
 
+## Ce que le relevé d'après l'étape 3 établit (2026-12-07)
+
+Dix pas, `ATELIER_PROFIL=1`, le bloc du vocabulaire étant désormais sur le GPU (et donc hors du relevé, qui
+chronomètre `mm`). 96,025 s d'entraînement, 28 couches, T jusqu'à 1 024. Les sites appelés dans une région
+parallèle (71 680 appels = 4 480 × 16 têtes) additionnent leurs fils : seul leur temps **mural** compte, 10,27 s.
+
+| Bloc | Sites | Temps mural | Part | GFLOP/s du processeur |
+|---|---|---|---|---|
+| **Le MLP** | 525, 526, 535 (avant) ; 657, 658, 668, 669, 670, 671 (arrière) | **42,10 s** | **43,8 %** | 1 417 à 1 802 |
+| Les projections de l'attention | 491-493, 517 ; 675, 676, 703-708 | 21,96 s | 22,9 % | 1 015 à 1 456 |
+| L'attention tête par tête | 502, 514 ; 686, 687, 697, 698 | 10,27 s | 10,7 % | 143 à 657 |
+| Le reste (vocabulaire sur le GPU, normes, SiLU, softmax, AdamW, lecture) | — | 21,70 s | 22,6 % | — |
+
+**Trois conclusions, qui changent l'étape 4.**
+
+1. **Le gisement est le MLP, et lui seul** : 43,8 % du temps, et c'est précisément là que le GPU gagne (×1,85 sur
+   la porte et la montée, ×1,68 sur la descente, étape 0 bis). Gain potentiel : 43,8 × (1 − 1/1,75) ≈ **18,8 %** du
+   temps d'entraînement, soit deux fois et demie ce que le vocabulaire pouvait donner.
+2. **Les projections de l'attention restent sur le processeur**, comme l'étape 0 l'avait dit : 22,9 % du temps à
+   1 015-1 456 GFLOP/s, alors que le GPU y fait ×0,86. Les porter ferait perdre du temps.
+3. **L'attention tête par tête (10,7 %) est le seul endroit où le processeur est mauvais** : 143 GFLOP/s au site
+   502, 323 à 657 aux autres. Ce sont de petites matrices (T × T × hd) dans une région parallèle, et le risque 6 du
+   plan reste entier : un `MTLCommandBuffer` ne se partage pas entre fils, donc les porter demande de sortir de la
+   région parallèle et de grouper les têtes. À garder pour plus tard, mais c'est le gisement le plus mal exploité.
+
+**Et une nouvelle qui simplifie beaucoup l'étape 4.** Le plan disait qu'il fallait porter en même temps ce qui
+sépare les produits (normes, SiLU, rotation, softmax), sinon on reviendrait au processeur entre chaque. Les mesures
+de 3c et 3d le démentent : un seul produit porté a gagné 2,7 %, et deux produits groupés 11,4 % alors que leur
+poids n'était que le triple — donc l'attente du GPU coûte peu, et le groupage l'amortit. Dans le MLP, les produits
+se suivent déjà par paires ou par quatre : `{525, 526}`, `{535}` à l'aller, `{657, 658}`, `{668, 669, 670, 671}` au
+retour, soit **quatre attentes par couche** et aucun noyau élémentaire à écrire. On commence donc par cela.
+
 ## Étape 4 — les couches, passe avant
 
 Seulement si l'étape 0 le désigne. Porter les produits des couches sans porter ce qui les sépare ferait revenir au
@@ -529,6 +561,119 @@ softmax de l'attention. **Les noyaux existent déjà** pour le moteur (`rms_norm
 l'étape consiste à les appeler depuis l'atelier, pas à les écrire.
 
 Critère : les activations de la passe avant GPU comparées à celles du processeur, écart relatif ≤ 10⁻⁵ sur une leçon.
+
+### Plan d'exécution de l'étape 4, revu par la mesure (écrit le 2026-12-07, relu trois fois)
+
+**Ce que l'étape porte, et ce qu'elle ne porte pas.** Le MLP, ses neuf produits, à l'aller comme au retour :
+43,8 % du temps à ×1,75, soit **18,8 % au plafond**. Pas les projections de l'attention (22,9 %, mais le GPU y
+perd 15 %), pas l'attention tête par tête (10,7 %, région parallèle à restructurer, risque 6), et **aucun noyau
+élémentaire** : les mesures de 3c et 3d ont montré que l'attente du GPU coûte peu, et les produits du MLP se
+suivent déjà par groupes.
+
+**Les quatre groupes, tels que le code les présente déjà.**
+
+| Groupe | Sites | Produit | Entre ce groupe et le suivant |
+|---|---|---|---|
+| aller 1 | 525, 526 | `g = xn2 · Wgᵀ`, `u = xn2 · Wuᵀ` | SiLU(g) · u, sur le processeur |
+| aller 2 | 535 | `a = s · Wdᵀ` | `x += rs · a`, puis la couche suivante |
+| retour 1 | 657, 658 | `dWd += daᵀ · s`, `ds = da · Wd` | les dérivées de SiLU, sur le processeur |
+| retour 2 | 668, 669, 670, 671 | `dWg`, `dWu`, `dxn` (deux fois, la seconde accumulant) | `rmsnorm_back`, sur le processeur |
+
+Quatre attentes par couche, vingt-huit couches : 112 attentes par leçon. À l'échelle d'une leçon (0,60 s), même à
+0,1 ms l'attente, cela fait 1,9 % — à comparer aux 18,8 % visés. C'est le pari de l'étape, et la mesure le
+tranchera ; si les attentes pèsent plus que prévu, l'étape 4c porte les noyaux élémentaires pour n'en garder
+qu'une par couche.
+
+**Un piège d'ordre dans le retour 2** : 670 écrit `dxn` avec `beta = 0`, 671 l'accumule avec `beta = 1`. Encodés
+dans le même envoi, MPS les exécute dans l'ordre d'encodage et chacun voit ce que le précédent a écrit — c'est la
+règle de `commands`, déjà employée par le moteur. Mais l'ordre doit être respecté à l'encodage, et un repli
+partiel (670 sur le GPU, 671 sur le processeur) donnerait n'importe quoi. D'où la règle : dans un groupe, **tous
+les produits passent ou aucun**, et l'attente vient avant le premier repli.
+
+**Le seuil doit baisser, et perdre son rôle.** Les produits du MLP font 838 millions de termes pour une leçon
+moyenne (`T ≈ 400`) — **sous le seuil actuel de 1 000 millions**, donc ils resteraient sur le processeur sans rien
+dire. Mais il ne faut pas pour autant régler le seuil pour « séparer le MLP de l'attention » : `T` va de quelques
+dizaines à 1 024, et aucune valeur fixe ne sépare deux familles dont les tailles se recouvrent selon la longueur
+des leçons (voir la troisième relecture). La décision de porter vient de **l'endroit du code** — `produit_gpu` n'est
+appelé que là où l'on a choisi de porter — et le seuil n'est plus qu'un garde-fou contre un produit si petit que
+son encodage coûterait plus que son calcul. Son défaut descend à **100 millions**.
+
+**Ce que touche le changement, fichier par fichier, dans cet ordre.**
+
+1. **`gulliver/atelier/eleve.cpp`, sous-étape 4a — les tableaux du MLP en tampons**, sans porter aucun produit.
+   Les opérandes des neuf produits sont aujourd'hui des `std::vector` : trois dans `garde` (`xn2`, `g`, `u`, gardés
+   d'une couche à l'autre pour la passe arrière) et sept locaux à `avant` ou `arriere` (`s`, `a`, `da`, `ds`, `dg`,
+   `du`, `dxn`). Les trois premiers deviennent des `atelier::tampon<R>` ; les sept autres deviennent des **membres**
+   de `calcul`, en tampons, dimensionnés par `dimensionner()` — comme `sel_` et `dsel_` à l'étape 3b, et pour la
+   même raison : un tableau local serait réalloué par leçon.
+   *Critère* : les dix premiers pas **chiffre pour chiffre**, et la vitesse inchangée. Le risque est qu'un de ces
+   sept tableaux soit lu avant d'être écrit : devenus membres, ils gardent les valeurs de la couche précédente au
+   lieu de repartir à zéro. `dxn` est le suspect principal (670 l'écrit avec `beta = 0`, 671 l'accumule), et `da`
+   le second (`da[i] = rs · dx[i]`, réécrit en entier). Les deux sont écrits avant d'être lus, mais c'est au test
+   de le dire, pas à moi.
+2. **`gulliver/atelier/eleve.cpp`, sous-étape 4b — les neuf produits, par groupes.** Chaque groupe suit le modèle
+   de l'étape 3d : on encode tous ses produits, on attend une fois, et on ne retombe sur `mm` que si **aucun** n'a
+   été encodé. Le seuil par défaut passe à 500 millions de termes.
+   *Critère* : dix pas à 10⁻⁴ près du chemin processeur, l'écart réel relevé et dit ; `atelier_eleve verifier`
+   inchangé ; `atelier_eleve comparer` au même écart contre le moteur ; et le temps par pas en alternance
+   `ATELIER_GPU=0` / défaut, **quatre tours**, puisque le gain attendu (18,8 %) est assez grand pour qu'un écart de
+   mesure ne le masque pas, mais que je me suis déjà trompé sur deux tours.
+3. **Sous-étape 4c, seulement si la mesure la justifie** : les noyaux élémentaires (norme RMS, SiLU × porte, leurs
+   passes arrière) appelés depuis l'atelier pour ramener les quatre attentes par couche à une. Les noyaux de
+   l'aller existent pour le moteur ; ceux du retour n'existent pas et relèvent de l'étape 5. On ne l'ouvre pas
+   avant d'avoir mesuré 4b.
+4. **Version, notes de version, journal, reprise, plan**, et le tableau des différences si le gain est réel.
+
+**Ce qui pourrait casser ailleurs.**
+
+- Les sept tableaux devenus membres sont aussi employés par les projections de l'attention (`da`, `dO`, `dxn`,
+  `dq`, `dk`, `dv`) : `dxn` est partagé entre le MLP et l'attention, et `da` est recalculé deux fois par couche
+  (une fois pour le MLP, une fois pour l'attention). Les rendre membres ne change rien tant que chacun est écrit
+  avant d'être lu, mais c'est exactement le genre de partage qui fait qu'une erreur ne se voit qu'à la troisième
+  couche. Le critère « chiffre pour chiffre » de 4a est là pour cela, et 4a ne porte **rien** sur le GPU
+  précisément pour que, s'il échoue, le GPU soit hors de cause.
+- La mémoire : `xn2`, `g` et `u` en tampons font, par couche, `T · (D + 2F)` flottants, soit 20 Mo pour T = 1 024,
+  et 560 Mo pour les 28 couches. S'y ajoutent les 5,6 Go des poids et 160 Mo pour `z_`. Sur 64 Go de mémoire
+  unifiée, c'est sans conséquence ; sur une machine plus petite, l'allocateur se replie tampon par tampon et le dit
+  une fois. À relever quand même : `max_buffer_bytes()` et `working_set_bytes()` du GPU, avant de commencer.
+- `G.P` (l'attention tête par tête) reste un `std::vector` : `H · T · T` flottants, 64 Mo par couche et 1,8 Go pour
+  les 28. Le convertir n'apporterait rien tant que l'attention n'est pas portée, et coûterait 1,8 Go de tampons.
+- **Version** : `patch` pour 4a (préparation interne), `minor` pour 4b (le MLP porté, et le seuil par défaut qui
+  change de valeur — un réglage dont le comportement par défaut change).
+
+---
+
+**Première relecture — ce qu'elle a supprimé.** Trois choses. La conversion de **tous** les tableaux de `garde` en
+tampons : seuls `xn2`, `g` et `u` sont opérandes d'un produit porté ; `q`, `k`, `v`, `O`, `xm`, `r1`, `r2` ne
+servent qu'à l'attention, qu'on ne porte pas, et `P` coûterait 1,8 Go de tampons pour rien. On ne convertit que ce
+qui en a besoin. Le portage de `x += rs · a` : 400 × 1 024 flottants, un noyau écrit pour du bruit. Et l'idée
+tentante de garder un envoi ouvert d'une couche à l'autre, pour n'avoir aucune attente : impossible, puisque le
+code processeur entre deux groupes **lit** ce que le GPU vient d'écrire — SiLU lit `g` et `u`. L'attente n'est pas
+un choix mais une contrainte, et c'est justement pour cela qu'il faut mesurer ce qu'elle coûte.
+
+**Deuxième relecture — ce qu'elle a ajouté.** D'abord une mesure que le plan n'avait pas : **le coût d'une
+attente**, qui est le pari central de l'étape. Elle s'obtient en comparant les neuf produits portés **groupés**
+(quatre attentes par couche) aux mêmes portés **un par un** (neuf attentes par couche) : la différence est le prix
+des cinq attentes supplémentaires, et c'est elle qui dit s'il faut ouvrir 4c. Ensuite le relevé du nombre de
+tampons vivants : 28 couches × 3, plus sept tableaux de travail, plus quatre pour les poids et trois pour le
+vocabulaire, soit une centaine — Metal n'a pas de limite basse, mais chaque tampon est un objet que le pilote suit
+et qu'un envoi doit référencer. Enfin le fait que `T` varie d'une leçon à l'autre : `dimensionner` garde la
+capacité du plus grand `T` rencontré, donc les premières leçons réallouent et les suivantes non. Rien à faire, mais
+à savoir pour ne pas s'étonner d'un premier pas plus lent.
+
+**Troisième relecture — ce qu'elle a changé, et c'est une faute de conception rattrapée.** J'avais écrit que le
+seuil devait passer à 500 millions de termes « parce que cela sépare exactement le MLP (838 M) de l'attention
+(419 M) ». C'est faux : ces deux nombres valent pour `T ≈ 400`, et `T` varie de quelques dizaines à 1 024. Une
+leçon courte met le MLP **sous** 500 millions, une leçon longue met l'attention **au-dessus** : le seuil ne sépare
+pas les familles, il les mélange au hasard de la longueur des leçons, et une partie du MLP serait silencieusement
+laissée au processeur. La décision de porter un produit doit venir de **l'endroit du code**, pas de sa taille :
+`produit_gpu` n'est appelé que là où l'on a choisi de porter, et le seuil n'est plus qu'un garde-fou contre
+l'absurde — un produit minuscule dont l'encodage coûterait plus que le calcul. Sa valeur par défaut descend donc à
+**100 millions**, et elle ne porte plus aucune décision de conception. Changé aussi le découpage de 4a, qui
+convertissait dix tableaux d'un seul coup : il se coupe en **4a** (les trois de `garde`, déjà des membres, donc le
+changement le plus sûr) et **4a bis** (les sept tableaux locaux devenus membres, qui est le vrai risque : un
+tableau lu avant d'être écrit garderait les valeurs de la couche précédente). Deux commits, pour savoir lequel des
+deux changements fait bouger un chiffre — la leçon du découpage de l'étape 3.
 
 ## Étape 5 — les couches, passe arrière
 

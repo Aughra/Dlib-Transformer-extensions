@@ -2,6 +2,14 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.8.1 — 7 décembre 2026
+
+### Atelier
+
+- Les dix tableaux de travail du MLP et de l'attention prennent leur mémoire au GPU et la gardent d'une couche et d'une leçon à l'autre, au lieu d'être repris à chaque fois — deux d'entre eux l'étaient à chaque couche, soit cinquante-six fois par leçon. Préparation du portage du MLP ; perte, accord et norme des gradients identiques au chiffre près.
+
+---
+
 ## 8.8.0 — 7 décembre 2026
 
 ### Atelier
