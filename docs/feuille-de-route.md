@@ -444,6 +444,18 @@ prioritaire — non pour le coût de ces opérations, mais pour les envois qu'el
 formes est à prendre avec des pincettes : à cinq essais il a donné ×1,72 puis ×0,71 pour deux cas de dimensions
 identiques, et c'est lui qui a fondé l'étape 0.
 
+**L'étape 10 a commencé par mesurer, et la mesure a changé son plan.** Six compteurs nouveaux chiffrent le travail
+élémentaire — ni produit de matrices, ni attente — à **5,123 s sur 60,8, soit 8,4 % du pas**. Le poste le plus
+lourd n'était pas celui qu'on visait : la passe arrière **recalculait** `s = silu(g)·u` que l'aller avait déjà
+calculé, et ce recalcul coûte **1,724 s, soit 2,4 fois le même calcul à l'aller**, parce qu'au retour `g` et `u`
+arrivent froids de la garde (184 Mo) au lieu de sortir du GPU. Le pas 1 est donc devenu **garder `s`** plutôt que
+porter la porte SiLU sur le GPU : aucun noyau Metal, justesse identique au bit, 92 Mo de plus, et le dédoublement
+de tampons par parité de l'étape 7 **disparaît**. Gain **+3,3 % indiqué** (trois tours alternés valides sur
+quatre ; la machine n'était pas au repos, **mesure à refaire**). **Reste du travail élémentaire** : 3,4 s (5,6 %)
+en normalisations, rotations, porte, dérivées et additions, qui demanderaient des noyaux Metal dans un fichier
+partagé avec le moteur et menaceraient le critère de justesse au bit — à faire en dernier. Le chantier X9 est donc
+dans ses **rendements décroissants** : 29 % puis 22,9 % aux étapes 4 et 8, 2,8 % ici.
+
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul
 d'ordre de grandeur donne au bloc du vocabulaire environ un quart du travail seulement, soit un gain plafonné à

@@ -1905,6 +1905,47 @@ Apple Silicon, et parce qu'elle corrige des conclusions que le fork avait publi�
   deux calculateurs **ensemble** avant de supposer qu'ils se gênent. L'entraîneur n'existe pas dans l'original :
   rien à corriger chez vous.
 
+### Changement 73 : le travail élémentaire d'un entraînement, chiffré — et un recalcul qui coûte 2,4 fois le calcul (Gulliver 8.9.8)
+
+- **Avant** : le relevé de l'entraîneur chronométrait les produits de matrices et les attentes du GPU, mais pas le
+  reste — les normalisations, les rotations de position, la porte SiLU, ses dérivées, les additions résiduelles. On
+  n'en connaissait que la soustraction : trois à quatre secondes sur soixante, sans savoir où.
+- **Changement** (`atelier/eleve.cpp`) : six compteurs de plus sous `ATELIER_PROFIL=1`, affichés dans un troisième
+  groupe du tableau (après les phases grossières et les attentes) pour que la somme reste 100 % et non 160 %.
+  Aucun n'est posé dans une région parallèle : le seul travail élémentaire qui y vive, le softmax de l'attention,
+  est déjà mesuré en temps mural, et mêler des secondes muraux et des secondes additionnées sur les fils dans le
+  même tableau serait un instrument qui trompe.
+- **Ce que la mesure donne** (M5 Pro, pas de dix leçons, lots de 16 ; le profilage ne coûte rien : 1 017 tokens/s
+  avec) : **travail élémentaire 5,123 s sur 60,788 s, soit 8,4 %**, dont `el:silu recalc` 1,724 s (2,8 %),
+  `el:silu'` 0,728 s, `el:silu` 0,726 s, `el:rmsnorm` 0,724 s, `el:ajouts` 0,623 s, `el:rope` 0,585 s,
+  `el:embeddings` 0,013 s.
+- **Le fait intéressant, et il vaut pour tout entraîneur** : la passe arrière **recalculait** `s = silu(g)·u` que
+  la passe avant avait déjà calculé — un choix classique, qui échange du calcul contre de la mémoire. Or ce
+  recalcul coûte **2,4 fois le calcul identique à l'aller** (1,724 s contre 0,726 s), pour les mêmes opérations
+  sur les mêmes valeurs. La raison n'est pas le calcul mais la **mémoire** : à l'aller, `g` et `u` viennent d'être
+  écrits par le GPU et sont chauds dans le cache ; au retour ils arrivent froids de la garde (184 Mo pour 28
+  couches), et la boucle lit 6,6 Mo par couche et par leçon pour en écrire 3,3. **L'échange calcul contre mémoire
+  est donc mal évalué si l'on ne compte que les opérations** : sur une machine à mémoire unifiée, le même code
+  coûte plus du double selon l'état du cache.
+- **Après** : `s` est gardé dans la garde de sa couche, calculé une fois. Coût 92 Mo par leçon, moins du tiers de
+  ce que la matrice d'attention `P` occupait déjà. Effet de bord heureux : le dédoublement des tampons par parité
+  de couche, que le changement 70 avait dû introduire pour que la couche suivante ne réécrive pas ce qu'un
+  gradient en vol lisait encore, **devient inutile** pour `s` — chaque couche a le sien. Une optimisation qui
+  retire du code.
+- **Justesse** : même formule, mêmes entrées, donc le même bit — perte, accord et norme des gradients des pas 1, 5
+  et 10 identiques **chiffre pour chiffre**, `verifier` inchangé, test complet 0 échec.
+- **Vitesse : indiquée, non établie.** Quatre tours alternés, témoin `ATELIER_S_GARDE=0` : A 982, 968, 969, 958
+  (969,25) ; B 1000, **703**, 1013, 992. Le 703 est une perturbation — la machine n'était pas au repos pendant la
+  séance (une autre application à 262 % du processeur, charge de 4,0 à 6,2). Les trois tours valides donnent
+  ~1 002, soit **+3,3 %**, concordant avec les 2,8 % du relevé ; la mesure est **à refaire au repos** avant d'être
+  affichée comme un résultat. Le code est gardé parce qu'il retire du travail et ne change pas un bit, non parce
+  que la mesure l'aurait établi.
+- **Mac ou Windows** : le fait vaut partout — un recalcul dont les entrées sont froides peut coûter plus du double
+  du même calcul sur des entrées chaudes, et le choix « recalculer plutôt que garder » mérite d'être mesuré, pas
+  supposé. Ce qui est propre au Mac est l'ampleur : la mémoire unifiée rend les 92 Mo gardés indolores, là où une
+  machine à mémoires séparées devrait aussi les transférer. L'entraîneur n'existe pas dans l'original : rien à
+  corriger chez vous.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

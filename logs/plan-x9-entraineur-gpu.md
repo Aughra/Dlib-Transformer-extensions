@@ -1530,6 +1530,200 @@ il prend la même forme longue, sinon la part processeur n'a pas où se mettre.
   partage est remontée juste après l'idée, parce que c'est elle qui rend l'étape évidente — le gain ne dépend pas
   de qui est le plus rapide.
 
+## Étape 10 — grouper au lieu de partager (plan écrit le 2026-12-07, relu trois fois)
+
+### D'où vient cette étape
+
+L'étape 9 a échoué, et son échec a livré un chiffre : dans l'entraînement, le GPU calcule **deux** produits de
+matrices en un seul envoi à **2 324 GF/s** là où le banc ne lui en trouve que 1 662 sur un produit isolé. Grouper
+fait gagner, partager fait perdre. Or la chaîne du MLP est aujourd'hui **coupée en deux** par une opération
+élémentaire restée sur le processeur :
+
+| | à l'aller | au retour |
+|---|---|---|
+| 1 | GPU : `g = xn2·Wgᵀ`, `u = xn2·Wuᵀ` — un envoi, puis **attente** | GPU : `ds = da·Wd` — un envoi, puis **attente** |
+| 2 | **processeur** : `s = silu(g)·u` | **processeur** : `du`, `dg` (dérivées de SiLU) |
+| 3 | GPU : `a = s·Wdᵀ` — un envoi, puis **attente** | GPU : les deux `dxn` — un envoi, puis **attente** |
+
+Porter les deux lignes du milieu sur le GPU ferait de chaque colonne **un seul envoi** au lieu de deux, et rendrait
+au processeur le temps qu'il passe à parcourir 819 200 flottants par couche et par leçon.
+
+### Pas 0 : mesurer avant de porter — et c'est tout ce que cette étape fait d'abord
+
+Le relevé actuel chronomètre les produits de matrices et les phases grossières (`avant`, `arriere`, les six
+attentes), mais **pas** le travail élémentaire. On en connaît donc seulement la soustraction : `avant` 29,13 s
+moins 13,06 s d'attente moins ~12,3 s de produits = **3,8 s** inexpliquées à l'aller, et un calcul semblable en
+donne plus au retour. Trois ou quatre secondes sur 61,85, soit 5 à 6 % : assez pour valoir l'étape, trop peu
+précis pour la fonder. **Aucune ligne de Metal ne s'écrit avant d'avoir ces chiffres.**
+
+Nouvelles phases à poser (`eleve.cpp`, énumération `phase_id` et `noms_phases`) :
+
+| phase | où | combien de fois par pas |
+|---|---|---|
+| `rmsnorm` | les trois appels à `rmsnorm` par couche, plus le final | 28 × 3 × 160 + 160 |
+| `rope` | les deux appels à `rope` par couche | 28 × 2 × 160 |
+| `silu` | la porte `s = silu(g)·u`, à l'aller | 28 × 160 |
+| `silu'` | les dérivées `du`, `dg`, au retour | 28 × 160 |
+| `ajouts` | les `x += rs·a` et `da = rs·dx` | 28 × 3 × 160 |
+| `embeddings` | la boucle finale du gradient des embeddings, sur le processeur | 160 |
+
+Deux précautions :
+
+1. **Ne rien poser dans une région parallèle.** Les six phases ci-dessus sont toutes hors de `pour(H, …)`. La
+   seule opération élémentaire qui y vit est le **softmax**, et elle est déjà couverte autrement : le bloc tête par
+   tête est chronométré en temps mural (`chrono_mural`, 4,907 s à l'aller et 5,430 s au retour). On ne la double
+   pas : un compteur thread-additionné à côté de compteurs muraux dans le même tableau serait un piège, et c'est
+   exactement le genre d'instrument qui a déjà menti trois fois dans ce chantier.
+2. **Les phases doivent continuer de sommer à 100 %.** `avant` et `arriere` les contiennent ; les nouvelles sont
+   donc des **sous-phases** et doivent être affichées comme telles, à la manière des attentes (« comptée en
+   plus »). Sinon le tableau annoncerait 160 % et plus personne ne s'y fierait. Un troisième groupe dans
+   `afficher_phases`, après les attentes, avec sa propre mention.
+
+**Ce qui se vérifie au pas 0** : la compilation sans avertissement ; les totaux `avant` et `arriere` inchangés
+(les sous-phases ne doivent rien ajouter au temps mesuré) ; la vitesse d'un pas inchangée hors profilage
+(`ATELIER_PROFIL` non posé ⇒ les chronos ne font rien, comme pour les phases existantes) ; la justesse
+inchangée, ce qui va de soi puisque rien du calcul ne bouge, mais se vérifie quand même.
+
+### Ce que le pas 0 a mesuré, et comment il change le plan
+
+Relevé au 2026-12-07, Gulliver 8.9.7 instrumenté (le profilage ne coûte rien : 1 017 tokens/s avec) —
+**travail élémentaire : 5,123 s, 8,4 % du pas** :
+
+| phase | secondes | part | ce que c'est |
+|---|---|---|---|
+| `el:silu recalc` | **1,724** | **2,8 %** | la passe arrière **refait** `s = silu(g)·u` que l'aller a déjà calculé |
+| `el:silu'` | 0,728 | 1,2 % | les dérivées `du`, `dg` |
+| `el:silu` | 0,726 | 1,2 % | la porte, à l'aller |
+| `el:rmsnorm` | 0,724 | 1,2 % | les quatre normalisations par couche |
+| `el:ajouts` | 0,623 | 1,0 % | `x += rs·a` et `da = rs·dx` |
+| `el:rope` | 0,585 | 1,0 % | les quatre rotations par couche |
+| `el:embeddings` | 0,013 | 0,0 % | le gradient des embeddings, sur le processeur |
+
+**Le plan change, et voici pourquoi.** Le poste le plus lourd n'est pas celui qu'on visait : c'est un **recalcul**,
+et il coûte **2,4 fois plus cher que le calcul identique à l'aller** (1,724 s contre 0,726 s). L'explication est la
+mémoire : à l'aller, `g` et `u` sortent du GPU et sont chauds dans le cache ; au retour ils arrivent froids de la
+garde (28 couches × 2 × 3,3 Mo = 184 Mo), et la boucle lit 6,6 Mo pour en écrire 3,3 par couche et par leçon.
+
+Donc le pas 1 n'est plus « porter la porte SiLU sur le GPU » mais **garder `s` dans la garde au lieu de le
+refaire** : aucun noyau Metal à écrire, aucun risque sur la justesse (c'est la même formule sur les mêmes entrées,
+donc le même bit), 92 Mo de mémoire en plus — moins du tiers de ce que `P` occupe déjà — et, en prime, l'astuce de
+parité des tampons `s_[0]`/`s_[1]` de l'étape 7 devient inutile, puisque chaque couche a désormais son `s` à elle
+et que plus personne ne réécrit celui qu'un gradient en vol est en train de lire. Le code s'en trouve plus simple,
+ce qui est rare dans une optimisation.
+
+Les noyaux Metal restent possibles pour les 3,4 s qui subsistent (silu, silu', rmsnorm, ajouts, rope, soit 5,6 %),
+mais ils passent **après** : ils demandent du code neuf dans un fichier partagé avec le moteur et ils menacent le
+critère de justesse au bit, là où le pas 1 ne menace rien.
+
+### Pas 1 (ancienne version, remplacée) : la porte SiLU sur le GPU, à l'aller
+
+Le moteur a déjà le noyau : `commands::silu_mul(gate, up, n)` fait `gate[i] = silu(gate[i]) · up[i]`. Il **écrit
+dans la porte**, ce que l'entraînement ne peut pas se permettre : `G.g` est gardé pour la passe arrière, qui en a
+besoin intact. Il faut donc une variante à **trois opérandes**, `out[i] = silu(gate[i]) · up[i]`, sur le modèle de
+`silu_mul_half` qui fait déjà exactement cela mais écrit en demi-précision.
+
+- `engine/metal_kernels.metal` : un noyau `silu_mul_out`, copie de `silu_mul_half` avec une sortie `float`.
+- `engine/metal_device.h` et `.cpp` (ou `.swift` selon le côté) : `void silu_mul_out(metal_view gate, metal_view up, unsigned n, metal_view out);`
+- `atelier/eleve.cpp` : à l'aller, encoder `g`, `u`, puis `silu_mul_out`, puis la descente, **et une seule
+  attente**. `s_[0]` doit être un tampon sur le GPU — il l'est déjà depuis l'étape 7.
+- Le chemin processeur reste, mot pour mot, pour `ATELIER_GPU=0` et pour les modèles trop petits.
+
+**Vérification** : la justesse ne peut **pas** rester identique au bit sans contrôle, parce que `exp` du GPU et
+`std::exp` du processeur ne sont pas tenus de donner le même dernier bit. C'est la première fois de ce chantier
+que le critère fort pourrait tomber légitimement. Donc : d'abord un test ciblé qui compare la sortie du noyau à
+celle de la boucle processeur sur les mêmes données (écart relatif maximal, affiché), **avant** de l'employer dans
+l'entraînement ; puis la perte sur dix pas, comparée de loin et non au chiffre ; puis `verifier`, qui calcule en
+`double` sur le processeur et ne dépend pas du noyau. Si l'écart du noyau est nul au bit, le critère fort revient ;
+sinon il est remplacé, explicitement et par écrit, par un seuil chiffré.
+
+### Pas 2 : les dérivées de SiLU sur le GPU, au retour
+
+Même forme, un noyau de plus : `du[i] = ds[i]·g[i]·σ(g[i])` et `dg[i] = ds[i]·u[i]·σ(g[i])·(1 + g[i]·(1−σ(g[i])))`.
+Deux sorties, trois entrées. Il fusionne les envois `ar1` et `ar2`, soit une attente de moins par couche. À ne
+faire qu'après le pas 1 mesuré : si le pas 1 ne rapporte rien, le pas 2 ne rapportera rien non plus, et le mieux
+sera de refermer l'étape comme la 9.
+
+### Ce qui pourrait casser ailleurs
+
+1. **Le noyau est partagé avec le moteur.** `silu_mul` sert à la génération ; ajouter une variante à côté ne la
+   touche pas, mais le fichier `.metal` est compilé pour tout le monde et une faute de frappe y casse le moteur,
+   pas seulement l'atelier. Donc : noyau **nouveau**, jamais de modification de `silu_mul`, et le test complet
+   (qui exerce le moteur sur GPU) passe avant le commit.
+2. **`s_[0]` et `s_[1]`.** L'aller emploie `s_[0]`, la passe arrière les deux jeux par parité de couche
+   (étape 7). Le noyau de l'aller écrit dans `s_[0]` ; rien ne change à cette répartition, mais c'est précisément
+   le genre de détail qui a produit la seule vraie course du chantier, et il se relit sur place.
+3. **L'ordre dans un envoi.** MPS et les noyaux d'un même envoi s'exécutent dans l'ordre d'encodage, chacun voyant
+   ce que le précédent a écrit — c'est déjà ce dont dépend `att:mlp ar2`. La chaîne `g, u → silu → descente` repose
+   sur la même garantie ; si elle était fausse, le résultat changerait d'une exécution à l'autre, ce qui se verrait
+   au premier contrôle de justesse.
+4. **Le gain pourrait être nul.** Le pas 0 dira si le travail élémentaire pèse 1 % ou 6 %. À 1 %, l'étape s'arrête
+   au pas 0 et le relevé reste comme acquis — c'est un résultat, pas un échec.
+
+### Les trois relectures
+
+- **Première relecture — les faits.** Deux corrections. (a) Le plan voulait d'abord « porter les opérations
+  élémentaires », en citant un gain de 7 % tiré d'un calcul de coin de table (819 200 flottants, 5 ns par
+  exponentielle, douze cœurs). C'est exactement la faute de l'étape 8, qui s'est trompée d'un facteur trois en
+  estimant depuis un chiffre non mesuré : le pas 0 devient donc une **mesure, et la seule chose que l'étape fait
+  d'abord**. (b) Le plan supposait `silu_mul` réutilisable tel quel ; la lecture de `metal_device.h` montre qu'il
+  **écrit dans la porte**, que la passe arrière doit garder intacte — il faut une variante à trois opérandes, et
+  `silu_mul_half` en donne le modèle.
+- **Deuxième relecture — ce qui manquait.** Trois ajouts. (a) **Le critère de justesse peut tomber
+  légitimement** : `exp` du GPU n'a pas à donner le dernier bit de `std::exp`. C'est la première fois du chantier,
+  et sans l'avoir écrit d'avance on prendrait un écart normal pour un bug, ou l'inverse — d'où un test du noyau
+  **avant** son emploi, et un seuil chiffré de remplacement. (b) Le danger que le fichier `.metal` est **partagé
+  avec le moteur** : un noyau nouveau, jamais de retouche à l'existant. (c) La contrainte que les nouvelles phases
+  somment toujours à 100 %, sans quoi le tableau afficherait 160 % et l'instrument perdrait toute valeur.
+- **Troisième relecture — l'ordre et la coupe.** Le pas 0 est passé **devant** tout le reste et porte désormais
+  sa propre section de vérification : dans la première version il était un préalable mentionné en passant, alors
+  qu'il est le seul travail dont cette étape soit sûre. La règle « ne rien chronométrer dans une région
+  parallèle », enfouie dans les risques, est remontée dans le pas 0 comme précaution numérotée, avec le rappel que
+  le softmax est déjà mesuré en temps mural. Et la justification du pas 2 a été raccourcie à une phrase et
+  conditionnée au pas 1 : écrire deux noyaux avant d'avoir mesuré le premier, c'est refaire l'étape 9.
+
+## Ce que l'étape 10 a donné, pas 0 et pas 1 (2026-12-07)
+
+**Pas 0, le relevé** (Gulliver 8.9.8 ; le profilage ne coûte rien : 1 017 tokens/s avec) — **travail élémentaire :
+5,123 s sur un pas de 60,8 s, soit 8,4 %** :
+
+| phase | secondes | part |
+|---|---|---|
+| `el:silu recalc` (le recalcul de `s` au retour) | **1,724** | **2,8 %** |
+| `el:silu'` (dérivées de SiLU) | 0,728 | 1,2 % |
+| `el:silu` (la porte, à l'aller) | 0,726 | 1,2 % |
+| `el:rmsnorm` (quatre par couche) | 0,724 | 1,2 % |
+| `el:ajouts` | 0,623 | 1,0 % |
+| `el:rope` (quatre par couche) | 0,585 | 1,0 % |
+| `el:embeddings` | 0,013 | 0,0 % |
+
+**Pas 1, ce que le relevé a fait changer.** Le poste le plus lourd n'était pas celui qu'on visait : c'est un
+**recalcul**, et il coûte **2,4 fois le calcul identique à l'aller** (1,724 s contre 0,726 s). La cause est la
+mémoire : à l'aller, `g` et `u` sortent du GPU et sont chauds dans le cache ; au retour ils arrivent froids de la
+garde (184 Mo pour les 28 couches), et la boucle lit 6,6 Mo par couche et par leçon pour en écrire 3,3.
+
+Le pas 1 est donc devenu **garder `s` dans la garde** au lieu de le refaire, et non « porter la porte SiLU sur le
+GPU » comme le plan le prévoyait : aucun noyau Metal à écrire, aucun risque sur la justesse (même formule, mêmes
+entrées, donc le même bit), 92 Mo de mémoire en plus — moins du tiers de ce que `P` occupe déjà. Et l'astuce de
+parité des tampons `s_[0]`/`s_[1]` de l'étape 7 **disparaît** : chaque couche ayant son `s`, plus personne ne
+réécrit ce qu'un gradient de poids en vol est en train de lire. Une optimisation qui simplifie le code, ce qui est
+rare.
+
+**Justesse** : perte, accord et norme des gradients des pas 1, 5 et 10 **identiques chiffre pour chiffre**
+(2,5451 / 51,75 % / 34,261 ; 2,0020 / 56,61 % / 11,202 ; 1,7901 / 60,80 % / 7,836), `verifier` inchangé
+(6,97·10⁻⁷, 1,1·10⁻⁵, 1,26·10⁻¹²), test complet 0 échec.
+
+**Vitesse : indiquée, pas établie.** Quatre tours alternés, témoin `ATELIER_S_GARDE=0` : A 982, 968, 969, 958
+(969,25) ; B 1000, **703**, 1013, 992. Le 703 est une perturbation nette — la machine n'était pas calme (Unity à
+262 % du processeur, charge de 4,0 à 6,2 pendant la séance). Sur les trois tours valides, B donne ~1 002, soit
+**+3,3 %**, ce qui concorde avec les 2,8 % du relevé. **À refaire sur machine calme avant d'être affiché comme un
+résultat** : écarter un tour sur quatre parce qu'il déplaît n'est pas une mesure, et ce chantier s'est déjà trompé
+quatre fois en jugeant d'après moins que cela.
+
+**Ce qui reste du travail élémentaire** : 3,4 s (5,6 %) en normalisations, rotations, porte, dérivées et additions.
+Les porter sur le GPU demande des noyaux neufs dans un fichier **partagé avec le moteur** et menace le critère de
+justesse au bit (l'exponentielle du GPU n'a pas à donner le dernier bit de `std::exp`). À faire après, et seulement
+si le reste du chantier ne rapporte plus rien.
+
 ## Ce que l'étape 9 a donné : un résultat négatif, et trois mesures qui l'expliquent (2026-12-07)
 
 **Le partage d'un produit entre les deux calculateurs ne paie pas.** Deux variantes essayées, les deux mesurées en

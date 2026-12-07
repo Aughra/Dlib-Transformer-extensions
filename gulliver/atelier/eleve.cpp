@@ -146,14 +146,21 @@ namespace
         // pourrait rendre, les produits d'un même envoi ayant tous le même coût.
         PH_ATT_MLP_GU, PH_ATT_MLP_DOWN, PH_ATT_VOC_AV, PH_ATT_VOC_AR, PH_ATT_MLP_AR1, PH_ATT_MLP_AR2,
         PH_ATT_FIN,
+        // Le travail élémentaire, celui qui n'est ni un produit de matrices ni une attente (étape 10, pas 0) :
+        // il coupe les chaînes de produits en deux envois, et c'est la seule part du temps qu'aucun relevé ne
+        // chiffrait encore.  Comme les attentes, ces phases sont **dedans** avant et arriere : comptées en plus.
+        // Aucune n'est posée dans une région parallèle ; le softmax, qui y vit, est déjà mesuré en temps mural.
+        PH_EL_RMSNORM, PH_EL_ROPE, PH_EL_SILU, PH_EL_SILU_AR, PH_EL_AJOUTS, PH_EL_EMBEDDINGS,
         PH_N
     };
     const char* const noms_phases[PH_N] = {
         "lot", "avant", "perte", "arriere", "zero", "norme", "adamw",
         "att:mlp g,u", "att:mlp down", "att:voc av", "att:voc ar", "att:mlp ar1", "att:mlp ar2",
-        "att:fin"
+        "att:fin",
+        "el:rmsnorm", "el:rope", "el:silu", "el:silu'", "el:ajouts", "el:embeddings"
     };
     constexpr int PH_ATT_PREMIERE = PH_ATT_MLP_GU;   // à partir d'ici, des attentes : comptées en plus, elles sont dedans
+    constexpr int PH_EL_PREMIERE = PH_EL_RMSNORM;    // à partir d'ici, le travail élémentaire : dedans aussi
     std::atomic<uint64_t> ns_phases[PH_N]{};
 
     struct chrono_phase
@@ -232,11 +239,12 @@ namespace
     */
     void afficher_phases(double mural)
     {
-        uint64_t total = 0, attentes = 0;
+        uint64_t total = 0, attentes = 0, elementaire = 0;
         for (int i = 0; i < PH_N; ++i)
         {
             if (i < PH_ATT_PREMIERE) total += ns_phases[i].load();
-            else attentes += ns_phases[i].load();
+            else if (i < PH_EL_PREMIERE) attentes += ns_phases[i].load();
+            else elementaire += ns_phases[i].load();
         }
         if (total == 0) return;
         int ordre[PH_N];
@@ -252,6 +260,12 @@ namespace
             if (ns == 0) continue;
             const double sec = static_cast<double>(ns) / 1e9;
             const double part = 100.0 * static_cast<double>(ns) / static_cast<double>(total);
+            if (i >= PH_EL_PREMIERE)
+            {
+                std::printf("    %-12s %9.3f  %5.1f%%    (travail élémentaire, compté en plus)\n",
+                            noms_phases[i], sec, part);
+                continue;
+            }
             if (i >= PH_ATT_PREMIERE)
             {
                 std::printf("    %-12s %9.3f  %5.1f%%    (attente du GPU, comptée en plus)\n",
@@ -265,6 +279,10 @@ namespace
             std::printf("    attentes du GPU en tout : %.3f s, soit %.1f %% du pas\n",
                         static_cast<double>(attentes) / 1e9,
                         100.0 * static_cast<double>(attentes) / static_cast<double>(total));
+        if (elementaire > 0)
+            std::printf("    travail élémentaire en tout : %.3f s, soit %.1f %% du pas\n",
+                        static_cast<double>(elementaire) / 1e9,
+                        100.0 * static_cast<double>(elementaire) / static_cast<double>(total));
         std::printf("    total %.3f s de phases", static_cast<double>(total) / 1e9);
         if (mural > 0)
             std::printf(", pour %.3f s d'entraînement (%.1f %% ; le reste est le chargement, la validation et "
@@ -319,6 +337,17 @@ namespace
     */
     const bool attn_dw_gpu = []() {
         const char* e = std::getenv("ATELIER_ATTN_DW");
+        return !(e && *e == '0');
+    }();
+
+    /*
+        s = silu(g)·u gardé d'une passe à l'autre (chantier X9, étape 10) ; ATELIER_S_GARDE=0 le fait **refaire**
+        par la passe arrière, comme avant, et c'est le témoin de mesure.  Le relevé du pas 0 avait chiffré ce
+        recalcul à 1,724 s sur un pas de 61 s (2,8 %), soit 2,4 fois le même calcul à l'aller : au retour, g et u
+        arrivent froids de la garde (184 Mo) au lieu de sortir du GPU.
+    */
+    const bool s_gardee = []() {
+        const char* e = std::getenv("ATELIER_S_GARDE");
         return !(e && *e == '0');
     }();
 
@@ -463,6 +492,13 @@ namespace
                 aucune raison de prendre la mémoire du GPU.
             */
             atelier::tampon<R> xn2, g, u;
+            /*
+                s = silu(g)·u, **gardé** depuis l'étape 10 au lieu d'être refait à la passe arrière : le relevé du
+                pas 0 donnait 1,724 s au recalcul contre 0,726 s au même calcul à l'aller, parce qu'au retour g et
+                u arrivent froids de la garde (184 Mo) au lieu de sortir du GPU.  Le coût est T·F flottants par
+                couche, 92 Mo par leçon, moins du tiers de ce que P occupe déjà.
+            */
+            atelier::tampon<R> s;
         };
         std::vector<garde> g_;
         std::vector<R> x_, xf_, rf_, cos_, sin_;
@@ -495,7 +531,7 @@ namespace
             de sorte qu'une écriture ne touche jamais ce qu'un calcul en vol est en train de lire ; l'attente qui
             suit arrive bien avant qu'on revienne au même jeu.  Coût : 4,9 Mo pour T = 400, contre 1,8 Go pour P.
         */
-        atelier::tampon<R> da_[2], s_[2];
+        atelier::tampon<R> da_[2];
         std::unique_ptr<gulliver::metal_device::commands> cmd_;   // les produits encodés en attente du GPU
         std::vector<long> rows_;   // positions dont on calcule les logits
         long T_ = 0;
@@ -596,6 +632,7 @@ namespace
         // Rotation des positions (paires consécutives) de rows lignes de heads têtes ; inverse : la transposée.
         void rope(R* x, long T, long heads, bool inverse) const
         {
+            chrono_phase ph(PH_EL_ROPE);   // tous les sites d'un coup : quatre appels par couche, aucun dans pour(H, …)
             const forme& f = w.f;
             const long half = f.rope_dims / 2, hd = f.hd;
             par(T, [&](long t) {
@@ -624,6 +661,7 @@ namespace
 
         void rmsnorm(const R* x, const R* gamma, R* y, R* rinv, long T) const
         {
+            chrono_phase ph(PH_EL_RMSNORM);
             const long D = w.f.D;
             const R eps = static_cast<R>(w.f.eps);
             par(T, [&](long t) {
@@ -718,7 +756,8 @@ namespace
                 a_.dimensionner(static_cast<size_t>(T * D));
                 atelier::tampon<R>& a = a_;
                 mm(false, true, T, D, Dq, R(1), G.O.data(), Dq, w.p(c.wo), Dq, R(0), a.data(), D);
-                for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
+                { chrono_phase ph(PH_EL_AJOUTS);
+                for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i]; }
                 G.xm = x_;
                 G.r2.resize(static_cast<size_t>(T));
                 G.xn2.dimensionner(static_cast<size_t>(T * D));
@@ -745,21 +784,26 @@ namespace
                 }
                 // La passe avant attend son produit tout de suite : le jeu employé n'importe pas, et elle a
                 // terminé avant que la passe arrière commence.
-                s_[0].dimensionner(static_cast<size_t>(T * F));
-                atelier::tampon<R>& s = s_[0];
+                // s est gardé pour la passe arrière (étape 10) : chaque couche a le sien, donc l'astuce de
+                // parité des tampons de l'étape 7 n'a plus lieu d'être pour lui — plus personne ne réécrit ce
+                // qu'un gradient de poids en vol est en train de lire.
+                G.s.dimensionner(static_cast<size_t>(T * F));
+                atelier::tampon<R>& s = G.s;
+                { chrono_phase ph(PH_EL_SILU);
                 par(T, [&](long t) {
                     for (long i = t * F; i < (t + 1) * F; ++i)
                     {
                         const R gv = G.g[static_cast<size_t>(i)];
                         s[static_cast<size_t>(i)] = gv / (R(1) + std::exp(-gv)) * G.u[static_cast<size_t>(i)];
                     }
-                });
+                }); }
                 // La descente du MLP, seule : l'addition qui suit lit a sur le processeur.
-                if (produit_gpu(false, true, T, D, F, R(1), s_[0], 0, F, w.all, c.wd, F, R(0), a_, 0, D))
+                if (produit_gpu(false, true, T, D, F, R(1), G.s, 0, F, w.all, c.wd, F, R(0), a_, 0, D))
                     attendre_gpu(PH_ATT_MLP_DOWN);
                 else
                     mm(false, true, T, D, F, R(1), s.data(), F, w.p(c.wd), F, R(0), a.data(), D);
-                for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
+                { chrono_phase ph(PH_EL_AJOUTS);
+                for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i]; }
             }
             xf_.resize(static_cast<size_t>(T * D));
             rf_.resize(static_cast<size_t>(T));
@@ -872,11 +916,9 @@ namespace
                 for (long i = 0; i < D; ++i) dxf[static_cast<size_t>(rows_[static_cast<size_t>(r)] * D + i)] += dsel_[static_cast<size_t>(r * D + i)];
             rmsnorm_back(x_.data(), w.p(w.on), rf_.data(), dxf.data(), dx.data(), d.p(d.on), T);
 
-            for (int j = 0; j < 2; ++j)
-            {
-                da_[j].dimensionner(static_cast<size_t>(T * D));
-                s_[j].dimensionner(static_cast<size_t>(T * F));
-            }
+            // da garde ses deux jeux (le dW_down en vol lit celui de la couche d'avant) ; s n'en a plus besoin,
+            // chaque couche ayant le sien dans sa garde (étape 10).
+            for (int j = 0; j < 2; ++j) da_[j].dimensionner(static_cast<size_t>(T * D));
             ds_.dimensionner(static_cast<size_t>(T * F));
             dg_.dimensionner(static_cast<size_t>(T * F));
             du_.dimensionner(static_cast<size_t>(T * F));
@@ -898,19 +940,25 @@ namespace
                 const auto& c = w.c[static_cast<size_t>(li)];
                 const auto& cd = d.c[static_cast<size_t>(li)];
                 garde& G = g_[static_cast<size_t>(li)];
-                // Le jeu de da et s de cette couche : l'autre est peut-être encore lu par le dW_down en vol.
+                // Le jeu de da de cette couche : l'autre est peut-être encore lu par le dW_down en vol.
                 const int jeu = static_cast<int>(li & 1);
                 atelier::tampon<R>& da = da_[jeu];
-                atelier::tampon<R>& s = s_[jeu];
+                atelier::tampon<R>& s = G.s;   // calculé à l'aller et gardé (étape 10)
+                if (!s_gardee)
+                {
+                    // Le témoin : refaire ce que l'aller a déjà fait, dans le même tampon et aux mêmes valeurs.
+                    chrono_phase ph(PH_EL_SILU);
+                    par(T, [&](long t) {
+                        for (long i = t * F; i < (t + 1) * F; ++i)
+                        {
+                            const R gv = G.g[static_cast<size_t>(i)];
+                            s[static_cast<size_t>(i)] = gv / (R(1) + std::exp(-gv)) * G.u[static_cast<size_t>(i)];
+                        }
+                    });
+                }
                 // La montée : x += rs · (silu(g) · u) · Wdᵀ.
-                for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i];
-                par(T, [&](long t) {
-                    for (long i = t * F; i < (t + 1) * F; ++i)
-                    {
-                        const R gv = G.g[static_cast<size_t>(i)];
-                        s[static_cast<size_t>(i)] = gv / (R(1) + std::exp(-gv)) * G.u[static_cast<size_t>(i)];
-                    }
-                });
+                { chrono_phase ph(PH_EL_AJOUTS);
+                for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i]; }
                 // Les deux produits de la descente au retour : un envoi, une attente — les dérivées de SiLU qui
                 // suivent lisent ds sur le processeur.
                 const bool mlp_ar1 = gpu_possible(D, F, T, da, s, d.all) && gpu_possible(T, F, D, da, w.all, ds_);
@@ -930,6 +978,7 @@ namespace
                     mm(true, false, D, F, T, R(1), da.data(), D, s.data(), F, R(1), d.p(cd.wd), F);
                     mm(false, false, T, F, D, R(1), da.data(), D, w.p(c.wd), F, R(0), ds.data(), F);
                 }
+                { chrono_phase ph(PH_EL_SILU_AR);
                 par(T, [&](long t) {
                     for (long i = t * F; i < (t + 1) * F; ++i)
                     {
@@ -938,7 +987,7 @@ namespace
                         du[k] = ds[k] * gv * sg;
                         dg[k] = ds[k] * G.u[k] * sg * (R(1) + gv * (R(1) - sg));
                     }
-                });
+                }); }
                 /*
                     Les quatre produits de la porte et de la montée au retour : un seul envoi.  L'ordre compte — le
                     troisième écrit dxn avec beta = 0 et le quatrième l'accumule avec beta = 1 —, et MPS exécute les
@@ -973,7 +1022,8 @@ namespace
                 }
                 rmsnorm_back(G.xm.data(), w.p(c.fn), G.r2.data(), dxn.data(), dx.data(), d.p(cd.fn), T);
                 // L'attention : x += rs · O · Woᵀ.
-                for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i];
+                { chrono_phase ph(PH_EL_AJOUTS);
+                for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i]; }
                 // dW_o part au GPU sans qu'on l'attende, et le processeur enchaîne aussitôt sur dO, qui est le
                 // chemin critique (les têtes le lisent) et où le GPU serait plus lent.
                 if (attn_dw_gpu && gpu_possible(D, Dq, T, da, G.O, d.all))
@@ -1046,6 +1096,7 @@ namespace
             attendre_gpu(PH_ATT_FIN);
 
             // L'entrée : x0 = E[token] · es.
+            chrono_phase ph_emb(PH_EL_EMBEDDINGS);
             const R es = static_cast<R>(f.es);
             for (long t = 0; t < T; ++t)
             {

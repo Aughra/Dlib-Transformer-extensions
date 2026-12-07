@@ -2,6 +2,21 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.9.8 — 7 décembre 2026
+
+### Atelier
+
+- **Le relevé de l'entraînement chiffre enfin le travail élémentaire** : six compteurs nouveaux
+  (`ATELIER_PROFIL=1`) séparent les normalisations, les rotations, la porte SiLU, ses dérivées, les additions et
+  le gradient des embeddings — **5,1 s sur un pas de 61 s, soit 8,4 %**, la seule part du temps qu'aucun
+  instrument ne mesurait.
+- **La passe arrière ne refait plus un calcul de la passe avant** : `silu(porte) × montée` est gardé par couche au
+  lieu d'être recalculé. Le relevé donnait ce recalcul à 1,724 s, soit **2,4 fois le même calcul à l'aller**, parce
+  qu'au retour ses données arrivent froides de la mémoire au lieu de sortir du GPU. Coût : 92 Mo par leçon, moins
+  du tiers de ce qu'occupait déjà la matrice d'attention. Le modèle appris reste identique au chiffre près.
+
+---
+
 ## 8.9.7 — 7 décembre 2026
 
 ### Atelier
