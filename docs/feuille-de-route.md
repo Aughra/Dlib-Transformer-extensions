@@ -387,7 +387,9 @@ regarder — mais **la part exacte du temps n'est pas mesurée** ; elle le sera 
 sur une machine au repos, avant d'écrire la moindre ligne de Metal.
 
 **Avancement (2026-12-07)** : **étapes 0 à 7 faites** (Gulliver 8.6.0 à 8.9.5), l'entraînement de l'apprenti
-passant de **547 à 814 tokens/s, ×1,49**. L'étape 0 a mesuré, et corrigé la
+passant de **540,75 à 817 tokens/s, ×1,51** — chiffre vérifié de bout en bout, le binaire d'avant le chantier
+(8.6.1) et celui d'après mesurés en alternance dans la même séance, avec les dix premiers pas **identiques chiffre
+pour chiffre** entre les deux. L'étape 0 a mesuré, et corrigé la
 reconnaissance ci-dessus : le bloc du vocabulaire ne pèse que **17,1 %** du temps, les gros produits des couches
 56,5 %, l'attention tête par tête 8,0 % en temps mural, le reste 18,4 % ; et le GPU ne gagne que sur les matrices
 larges (×1,86 sur le vocabulaire, ×1,85 et ×1,68 sur le MLP, mais **×0,86 sur les carrés de 1 024**, c'est-à-dire

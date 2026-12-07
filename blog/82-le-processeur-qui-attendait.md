@@ -1,6 +1,6 @@
 # Dlib Transformer Extensions sur macOS, épisode 82 : le processeur qui attendait
 
-> **Repère de vitesse** (Mac mini M5 Pro) : inchangé pour les modèles de référence depuis [l'épisode 68](68-la-tete-trop-large.md) : écriture sur le GPU **163 tokens/s** (2B) et **84 tokens/s** (4B), lecture sur le GPU **2 610 tokens/s** sur 512 tokens et **2 397** sur 4 096 (4B). Nouveau à cette étape, et sans rapport avec la génération : l'atelier instruit l'apprenti à **814 tokens/s**, contre 547 avant ce chantier.
+> **Repère de vitesse** (Mac mini M5 Pro) : inchangé pour les modèles de référence depuis [l'épisode 68](68-la-tete-trop-large.md) : écriture sur le GPU **163 tokens/s** (2B) et **84 tokens/s** (4B), lecture sur le GPU **2 610 tokens/s** sur 512 tokens et **2 397** sur 4 096 (4B). Nouveau à cette étape, et sans rapport avec la génération : l'atelier instruit l'apprenti à **817 tokens/s**, contre 541 avant ce chantier — chiffre vérifié en mesurant les deux versions en alternance dans la même séance.
 
 Suite de l'épisode 81 : le réseau intermédiaire est passé sur le GPU, l'entraînement a gagné vingt-neuf pour cent, et l'épisode se terminait sur une annonce. Cette annonce était fausse, et c'est en la vérifiant qu'on a trouvé le vrai gisement.
 
@@ -85,7 +85,7 @@ D'où la règle, qui vaut bien plus que les chiffres de cet épisode : **un rele
 | le pas de l'optimiseur | 0,5 % |
 | la remise à zéro des gradients | 0,1 % |
 
-**Le bilan du chantier** : l'entraînement de l'apprenti est passé de 547 à **814 tokens par seconde**, soit une fois et demie plus vite. Environ sept de ces points ne viennent d'aucun calcul déplacé, et dix de plus d'aucun produit porté sur le GPU : seulement de travail cessé d'être refait, et d'attentes cessé d'être subies.
+**Le bilan du chantier, vérifié.** Chaque gain de ce chantier avait été mesuré par rapport à l'étape précédente, chacun dans sa séance ; mis bout à bout, ils annonçaient une fois et demie. Mais une chaîne de rapports n'est pas une mesure, et le programme d'avant le chantier avait été gardé exprès. Les deux versions mesurées en alternance dans la même séance donnent **540,75 contre 817 tokens par seconde**, soit **+51 %** — sans chevauchement, et avec perte, accord et norme des gradients **identiques chiffre pour chiffre entre les deux**. Sept étapes, quatre blocs de calcul déplacés sur le GPU, une addition réécrite, quatre calculs laissés en vol : pas un chiffre du modèle appris n'a bougé. Environ sept de ces points ne viennent d'aucun calcul déplacé, et dix de plus d'aucun produit porté sur le GPU : seulement de travail cessé d'être refait, et d'attentes cessé d'être subies.
 
 ## La suite
 

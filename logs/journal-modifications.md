@@ -1,3 +1,12 @@
+## 2026-12-07 — Vérifier le chantier X9 de bout en bout : ×1,51, et pas un chiffre changé
+
+- **Quoi** : mesure alternée du binaire d'**avant** le chantier (Gulliver 8.6.1, gardé exprès) contre celui d'après (8.9.5), dans la même séance. A 542, 544, 542, 535 tokens/s (moyenne 540,75) ; B 823, 813, 810, 822 (moyenne **817**) : **+51,1 %**, sans chevauchement. Et perte, accord et norme des gradients au dixième pas **identiques chiffre pour chiffre entre les deux binaires**.
+- **Fichiers** : `logs/plan-x9-entraineur-gpu.md`, `docs/notes-pour-l-auteur.md`, `docs/differences-mac-windows.md`, `docs/feuille-de-route.md`, `blog/82-le-processeur-qui-attendait.md`, `logs/reprise.md`.
+- **Pourquoi** : tous les gains du chantier avaient été mesurés d'une étape à la suivante, chacun dans sa séance ; mis bout à bout, ils annonçaient ×1,49 — une chaîne de rapports, pas une mesure. Le chiffre affiché partout dans la documentation méritait d'être établi, pas déduit.
+- **Résultat** : l'annonce était juste et même un peu prudente (×1,51 mesuré). Les documents portent désormais le chiffre vérifié, et le repère de vitesse de l'épisode 82 aussi.
+- **Ce que la vérification apporte en plus du chiffre** : sept étapes, quatre blocs de calcul portés sur le GPU, une réduction réécrite et quatre calculs laissés en vol n'ont pas bougé un chiffre du modèle appris. Le contrôle qui a servi à chaque étape tient donc aussi de bout en bout, ce qu'aucune chaîne d'étapes ne garantit par construction.
+- **Version** : aucune (documentation et blog).
+
 ## 2026-12-07 — Écrire l'épisode 82 du blog, « le processeur qui attendait »
 
 - **Quoi** : l'épisode du blog qui raconte les étapes 4 bis à 7 du chantier X9 (Gulliver 8.9.1 à 8.9.5) : le relevé par phase, les deux candidats démentis par la mesure, la norme des gradients comptée par piles, le recouvrement processeur / GPU, les deux pièges (réécrire ce que le GPU lit encore ; deux écrivains dans le même tableau de gradients) et la règle que cette étape a dégagée — un relevé dit où le temps passe, jamais si un changement gagne.

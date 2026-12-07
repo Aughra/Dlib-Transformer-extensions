@@ -1288,6 +1288,116 @@ ambiguïté. Troisième fois dans la même journée qu'une mesure non alternée 
 obtenus sans déplacer un seul calcul, et dix sans porter un seul produit de plus (la norme des gradients et le
 recouvrement).
 
+## Le chantier X9 de bout en bout, vérifié (2026-12-07, Mac mini M5 Pro)
+
+Tous les gains de ce chantier ont été mesurés **par rapport à l'étape précédente**, chacun dans sa séance. Mis bout
+à bout, ils annonçaient ×1,49 — mais une chaîne de rapports pris dans des séances différentes n'est pas une mesure.
+Le binaire d'avant le chantier (Gulliver 8.6.1) avait été gardé exprès : quatre tours alternés, les deux binaires
+dans la **même** séance, charge 1,9 à 5,9.
+
+| Tour | A, Gulliver 8.6.1 | B, Gulliver 8.9.5 |
+|---|---|---|
+| 1 | 542 tokens/s | 823 tokens/s |
+| 2 | 544 | 813 |
+| 3 | 542 | 810 |
+| 4 | 535 | 822 |
+| **Moyenne** | **540,75** | **817** |
+
+**+51,1 %, soit ×1,51**, sans chevauchement (A entre 535 et 544, B entre 810 et 823). L'annonce de ×1,49 était donc
+juste, et même un peu prudente.
+
+**Et le plus important** : perte, accord et norme des gradients au dixième pas sont **identiques chiffre pour
+chiffre** entre le binaire d'avant le chantier et celui d'après — 1,7901 / 60,80 % / 7,836 des deux côtés. Sept
+étapes, quatre blocs de calcul déplacés sur le GPU, une réduction réécrite, quatre calculs laissés en vol, et pas un
+chiffre du modèle appris n'a bougé. C'est le contrôle qui a tenu tout le chantier, et il tient encore à la fin.
+
+## Étape 8 — les gradients de poids de l'attention au GPU, en vol (plan écrit le 2026-12-07, relu trois fois)
+
+**L'idée, et pourquoi elle n'était pas visible avant l'étape 7.** Les quatre projections de l'attention restent sur
+le processeur depuis l'étape 0, et pour une bonne raison : sur des matrices carrées de 1 024, le GPU **perd 15 %**.
+Cette comparaison supposait pourtant quelque chose qui n'est plus vrai — que le temps passé par le GPU est du temps
+pris au processeur. Depuis l'étape 7, ce n'est plus le cas pour un calcul que personne n'attend : il se fait pendant
+que le processeur travaille, et **un calcul 15 % plus lent qui ne coûte rien est meilleur qu'un calcul rapide qui
+occupe le seul cœur disponible**.
+
+Or la passe arrière de l'attention contient exactement ce genre de calcul : les quatre gradients de poids
+(`dW_q`, `dW_k`, `dW_v`, `dW_o`), que rien ne lit avant la fin du lot. Ils sont aujourd'hui calculés par Accelerate,
+sur le chemin du processeur.
+
+**Ce que ça peut valoir.** Les projections de l'attention pèsent 22,9 % du temps pour douze produits (quatre à
+l'aller, quatre gradients d'activations et quatre gradients de poids au retour), tous de taille voisine. Les quatre
+gradients de poids valent donc environ **7,6 % du pas**, à retirer du processeur. Le GPU les fera en 15 % de plus,
+soit 8,8 % de son côté — et il travaille aujourd'hui 41 % du temps du pas, contre 59 % au processeur. Après : GPU
+environ 50 %, processeur environ 51 %. On approche donc **l'équilibre**, qui est la limite de ce procédé : au-delà,
+le GPU devient le goulot et tout nouveau travail qu'on lui donne se paie plein tarif. Gain attendu : **5 à 7 %**,
+et c'est le dernier gain facile de ce chantier.
+
+**Ce qui doit changer dans le code.**
+
+1. `dq`, `dk`, `dv` et `dO` sont des `std::vector<R>` **locaux à `arriere`**, donc hors de la mémoire du GPU. Ils
+   deviennent des `atelier::tampon<R>` membres de `calcul`, comme l'étape 4a bis l'a fait pour les tableaux du MLP.
+2. `G.xn`, le second opérande des quatre produits, est un `std::vector<R>` **de la garde**. Il devient un tampon lui
+   aussi — et il n'a pas besoin d'être dédoublé, appartenant à la garde de sa couche, que personne d'autre ne touche.
+3. Les quatre produits passent par `produit_gpu`, puis `envoyer_gpu()` : en vol, comme ceux du MLP.
+4. **Le dédoublement.** `dq`, `dk`, `dv` et `dO` sont réécrits à la couche suivante. La question est : avant ou
+   après la première attente de cette couche ? La passe arrière d'une couche commence par le MLP (`mlp ar1`, qui
+   contient une attente), et l'attention vient **après**. Donc les `dq`… de la couche c sont réécrits après
+   l'attente de `mlp ar1` de la couche c − 1, qui aura attendu les gradients en vol. **Aucun dédoublement
+   nécessaire** — c'est le même raisonnement qui a dispensé `dg_` et `du_` au pas 3 de l'étape 7, et il faut le
+   vérifier dans le code plutôt que le supposer, car il tient à un ordre qui pourrait changer.
+
+**Le seuil.** `ATELIER_GPU_MIN` vaut 100 millions de termes. Un produit de l'attention sur une leçon de 400 tokens
+fait 400 × 1 024 × 1 024 ≈ 419 millions : il passe. Mais une leçon de 100 tokens fait 105 millions, et une de 50 en
+fait 52 — sous le seuil, donc sur le processeur. C'est le comportement voulu : pour une leçon courte, l'envoi ne se
+rentabilise pas. À noter cependant, parce que cela veut dire que le gain mesuré dépend de la **distribution des
+longueurs** du corpus, et qu'il sera plus faible sur un corpus de leçons courtes.
+
+**Ce qui pourrait casser ailleurs.**
+
+- **Le repli « tous ou aucun ».** Les quatre produits accumulent (`beta = 1`). Si l'un passe au GPU et qu'un autre
+  échoue, le repli ne doit pas refaire le premier : c'est exactement le défaut trouvé à l'étape 4b, et la parade
+  existe déjà — `gpu_possible()` pour les quatre d'abord, l'encodage ensuite.
+- **La course dans `d.all`.** Pendant que le GPU accumule `dW_q`, le processeur accumule le gradient de la norme
+  (`rmsnorm_back` écrit dans `d.p(cd.an)`) — tranche différente, aucun octet commun. L'attente garantie de fin de
+  passe arrière protège le reste, et elle existe depuis l'étape 7.
+- **La justesse.** Le passage d'Accelerate à MPS sur ces formes donne le **même résultat au bit près** (étape 0,
+  cinq formes, écart relatif exactement 0). L'égalité chiffre pour chiffre doit donc tenir ; si elle ne tenait pas,
+  ce serait le signe d'une erreur de dimension ou d'un tampon mal dédoublé, pas d'un arrondi.
+- **La mémoire.** `dq`, `dk`, `dv`, `dO` en tampons : 4 × T × D flottants, soit 6,5 Mo pour T = 400. `G.xn` en
+  tampon : T × D par couche, soit 46 Mo pour 28 couches — déjà alloué aujourd'hui, simplement déplacé dans la
+  mémoire du GPU, qui est la même mémoire.
+
+**Ordre d'exécution et contrôles.**
+
+1. `dq`, `dk`, `dv`, `dO` et `G.xn` en tampons, **sans rien porter sur le GPU**. Pas de sûreté : dix pas identiques
+   chiffre pour chiffre, et aucun changement de vitesse attendu (c'est le même calcul sur la même mémoire).
+2. Les quatre gradients de poids par `produit_gpu` + `attendre_gpu` — donc **sans** recouvrement. Mesure attendue :
+   légèrement plus lent (le GPU perd 15 % sur ces formes et l'on l'attend). C'est le contrôle qui prouve que le
+   gain de l'étape vient bien du recouvrement et non du GPU.
+3. `envoyer_gpu()` à la place : la vraie étape. Témoin `ATELIER_RECOUVRE=0`, quatre tours alternés.
+4. Relevé par phase pour voir où le temps est allé, **sans en tirer de verdict** (règle du jour).
+5. Test complet, documents, blog si l'étape le mérite.
+
+### Les trois relectures de ce plan
+
+**Première relecture — ce qu'elle a retiré.** Un pas qui portait aussi les **quatre projections avant** de
+l'attention sur le GPU, puisque « les tampons y seront de toute façon ». Non : elles sont sur le chemin critique,
+le GPU y perd 15 %, et on les attendrait. Ce serait reproduire l'erreur que l'étape 0 avait évitée, avec en plus
+l'excuse de la commodité.
+
+**Deuxième relecture — ce qu'elle a ajouté.** Le pas 2, qui mesure les quatre produits **attendus** avant de les
+mettre en vol. Sans lui, un gain global ne dirait pas d'où il vient, et un gain nul ne dirait pas si c'est le
+recouvrement qui ne marche pas ou le GPU qui est trop lent. Ajouté aussi la remarque sur le seuil et la longueur
+des leçons : le gain de cette étape n'est pas une propriété du programme seul, mais du couple programme-corpus.
+
+**Troisième relecture — ce qu'elle a changé.** Deux choses. (1) Le plan affirmait qu'aucun dédoublement n'était
+nécessaire ; il dit maintenant que c'est à **vérifier dans le code**, parce que l'argument tient à l'ordre
+« MLP puis attention » dans la passe arrière, qui n'est écrit nulle part comme une garantie et qu'un remaniement
+futur pourrait inverser — avec, à la clé, un gradient silencieusement faux. (2) Le gain annoncé était « 7,6 % » ;
+c'est la part retirée au processeur, pas le gain. Il dit maintenant 5 à 7 %, avec la raison : on approche
+l'équilibre entre les deux calculateurs, et c'est là que ce procédé s'arrête de rapporter. Autant l'écrire d'avance
+que de le découvrir comme une déception.
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,
