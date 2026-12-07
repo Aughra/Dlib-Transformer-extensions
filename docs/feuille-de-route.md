@@ -386,7 +386,7 @@ gradients) : ce sont les mêmes dimensions qui ont rendu le rejeu des leçons co
 regarder — mais **la part exacte du temps n'est pas mesurée** ; elle le sera par instrumentation du chemin processeur,
 sur une machine au repos, avant d'écrire la moindre ligne de Metal.
 
-**Avancement (2026-12-07)** : **étapes 0 à 3 faites** (Gulliver 8.6.0 à 8.8.0). L'étape 0 a mesuré, et corrigé la
+**Avancement (2026-12-07)** : **étapes 0 à 4 faites** (Gulliver 8.6.0 à 8.9.0). L'étape 0 a mesuré, et corrigé la
 reconnaissance ci-dessus : le bloc du vocabulaire ne pèse que **17,1 %** du temps, les gros produits des couches
 56,5 %, l'attention tête par tête 8,0 % en temps mural, le reste 18,4 % ; et le GPU ne gagne que sur les matrices
 larges (×1,86 sur le vocabulaire, ×1,85 et ×1,68 sur le MLP, mais **×0,86 sur les carrés de 1 024**, c'est-à-dire
@@ -395,9 +395,16 @@ quatre transpositions, l'étape 2 a mis les poids, leurs gradients et les moment
 (sans coût : la mémoire du Mac est unifiée), et l'étape 3 a porté le bloc du vocabulaire : **l'entraînement de
 l'apprenti passe de 547 à 640 tokens/s, +17 %**, dont 5,3 % obtenus sans une ligne de Metal (l'entraînement
 construisait un jeu de tableaux de travail par leçon). Justesse : les dix premiers pas identiques chiffre pour
-chiffre entre les deux chemins, à chaque sous-étape. **Reste** : l'étape 4 (les produits des couches, qui demandent
-de porter aussi normes, SiLU, rotation et softmax, dont les noyaux existent déjà pour le moteur), l'étape 5 (leurs
-passes arrière, à écrire : elles n'existent nulle part en Metal) et l'étape 6 (AdamW).
+chiffre entre les deux chemins, à chaque sous-étape. L'étape 4 a porté le **réseau intermédiaire seul** : un
+deuxième relevé a montré que « les produits des couches » sont deux familles très différentes — le MLP pèse 43,8 %
+du temps et le GPU y gagne, les projections de l'attention 22,9 % et il y perd 15 % —, et que les noyaux
+élémentaires n'étaient **pas** un préalable, les neuf produits du MLP se suivant par groupes de 2, 1, 2 et 4 : quatre
+attentes par couche, aucune ligne de Metal écrite. **+28,9 %** (586 → 755 tokens/s, quatre tours alternés sans
+chevauchement), soit **547 → 755 tokens/s, +38 %** depuis le début du chantier, dont ~7 points sans déplacer un
+calcul. **Reste** : l'attention tête par tête (10,7 % du temps à 143 GFLOP/s, le seul endroit où le processeur est
+franchement mauvais, mais elle tourne dans une région parallèle qu'il faudrait restructurer), l'étape 5 (les noyaux
+élémentaires et leurs passes arrière, qui n'existent nulle part en Metal) et l'étape 6 (AdamW) — ces deux dernières
+moins urgentes qu'annoncé, l'étape 4 ayant montré qu'elles ne conditionnaient rien.
 
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul

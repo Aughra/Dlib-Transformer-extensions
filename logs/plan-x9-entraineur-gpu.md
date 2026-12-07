@@ -675,6 +675,52 @@ changement le plus sûr) et **4a bis** (les sept tableaux locaux devenus membres
 tableau lu avant d'être écrit garderait les valeurs de la couche précédente). Deux commits, pour savoir lequel des
 deux changements fait bouger un chiffre — la leçon du découpage de l'étape 3.
 
+## Ce que l'étape 4 a donné (2026-12-07, Mac mini M5 Pro)
+
+Le MLP est porté, ses neuf produits, à l'aller comme au retour. Mesures alternées sur le même binaire
+(`ATELIER_GPU=0` contre le défaut), dix pas, **quatre tours**, charge de 2,1 à 4,1 :
+
+| Tour | A, processeur | B, GPU |
+|---|---|---|
+| 1 | 133 s, 587 tokens/s | 108 s, 745 tokens/s |
+| 2 | 133 s, 586 | 106 s, 761 |
+| 3 | 133 s, 587 | 107 s, 750 |
+| 4 | 135 s, 584 | 105 s, 766 |
+| **Moyenne** | **133,5 s, 586 tokens/s** | **106,5 s, 755 tokens/s** |
+
+**+28,9 %**, et aucun chevauchement : A tient entre 584 et 587, B entre 745 et 766. Le plafond annoncé était une
+réduction de 18,8 % du temps (43,8 % du temps à ×1,75) ; la réduction obtenue est de **20,2 %** sur le temps total,
+qui comprend pourtant 25 secondes de chargement et de validation que rien n'accélère. Le groupage y est pour
+quelque chose : quatre envois par couche au lieu de neuf.
+
+**Justesse** : perte, accord et norme des gradients des dix premiers pas **identiques chiffre pour chiffre** entre
+les deux chemins, et `atelier_eleve verifier` inchangé. Pour la troisième étape de suite, la tolérance de 10⁻⁴ que
+le plan autorisait n'a pas servi : sur ces formes, MPS et Accelerate donnent le même résultat.
+
+**Le gain de 4a et 4a bis, enfin mesurable.** Le témoin `ATELIER_GPU=0` donne ici **586** tokens/s, là où le même
+témoin donnait **574** à l'étape 3d : les cinquante-six reprises de tableaux évitées par leçon valent donc environ
+**2 %** sur le chemin processeur lui-même. Ce sont deux séances différentes, donc une indication et non une
+preuve — mais elle va dans le sens attendu.
+
+**Le chantier, de bout en bout** : **547 → 755 tokens/s, +38 %** sur l'entraînement de l'apprenti, dont environ
+sept points obtenus sans déplacer un seul calcul (le jeu de tableaux de travail).
+
+**Un défaut trouvé en relisant le code, avant toute mesure.** Chaque groupe était écrit
+`produit_gpu(…) && produit_gpu(…)` : si le premier produit passait au GPU et le second non, le repli refaisait
+**tout** le groupe sur le processeur, donc le premier une seconde fois. Sans effet pour un produit qui écrit
+(`beta = 0`), mais **faux** pour un produit qui accumule (`beta = 1`), comme les gradients des poids : ajoutés deux
+fois. Le cas ne se produit pas ici — les produits d'un même groupe ont les mêmes dimensions et les mêmes tampons,
+donc ils passent ou échouent ensemble —, et c'est précisément pourquoi aucun test ne l'aurait attrapé. La décision
+est maintenant séparée de l'encodage : `gpu_possible()` répond pour chaque produit du groupe, et l'on n'encode
+qu'une fois le groupe entier accepté.
+
+**Ce que l'étape 4c aurait apporté, et pourquoi elle n'est pas ouverte.** Elle devait porter les noyaux
+élémentaires entre les produits pour ramener les quatre attentes par couche à une. Avec un gain déjà au plafond de
+ce que l'arithmétique promettait, les attentes ne coûtent manifestement pas grand-chose : il n'y a plus de raison
+de l'ouvrir avant d'avoir regardé ailleurs. Le prochain gisement est l'attention tête par tête — 10,7 % du temps à
+143 GFLOP/s, le seul endroit où le processeur est franchement mauvais —, mais elle vit dans une région parallèle
+qu'il faut restructurer (risque 6).
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,

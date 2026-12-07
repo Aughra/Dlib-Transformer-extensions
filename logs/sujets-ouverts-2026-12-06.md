@@ -4,7 +4,7 @@ Demande de l'humain, le 2026-12-06 : « le reste fait toi une road map ». Ce fi
 ouvert**, dans le fork comme à côté (carnets, site, Cloudflare, sauvegardes), pour que rien ne vive seulement dans
 la mémoire d'une session. Il se relit et se corrige ; ce qui est fini en sort et va au journal.
 
-L'état de chaque ligne a été **constaté**, pas supposé ; la partie 1 a été revue le 2026-12-07.
+L'état de chaque ligne a été **constaté**, pas supposé ; la partie 1 a été revue le 2026-12-07, après la 8.9.0.
 
 ---
 
@@ -12,10 +12,11 @@ L'état de chaque ligne a été **constaté**, pas supposé ; la partie 1 a ét�
 
 | # | Sujet | Où on en est | Prochain pas |
 |---|---|---|---|
-| 1.1 | **Chantier X9, étape 4** : les produits des couches sur le GPU | étapes 1 à 3 **finies** (8.6.1 à 8.8.0) : bloc du vocabulaire porté, **547 → 640 tokens/s (+17 %)** sur l'entraînement | les couches pèsent 56,5 % du temps, mais ne se portent pas seules : il faut emmener aussi normes RMS, SiLU, rotation et softmax, dont les noyaux existent déjà pour le moteur |
-| 1.2 | X9, étapes 5 et 6 : passes arrière des couches, AdamW | planifiées | l'étape 5 est le vrai travail : les passes arrière n'existent nulle part en Metal ; on lit le code de l'archive de dlib, on ne le copie pas. Laisser les projections d'attention au processeur (le GPU y perd 15 à 20 %) |
-| 1.3 | Les pas (`rowBytes`) non alignés sur 16 octets | non couverts par `test_metal` ; sans objet pour l'étape 3, dont tous les pas sont alignés | à éprouver **à la main**, hors test, avant l'étape qui en a besoin (les sous-vues par tête d'attention) : un refus de MPS est une assertion fatale |
-| 1.7 | Le relevé `ATELIER_PROFIL` ne voit plus les produits portés sur le GPU | constaté en écrivant 3c | sans conséquence tant qu'on mesure en tokens/s et avec `ATELIER_GPU=0` ; à reprendre si le choix d'un produit à porter devient fin |
+| 1.1 | **Chantier X9, l'attention tête par tête sur le GPU** | étapes 1 à 4 **finies** (8.6.1 à 8.9.0) : vocabulaire et MLP portés, **547 → 755 tokens/s (+38 %)** sur l'entraînement. Les quatre projections de l'attention restent sur le processeur par choix mesuré (le GPU y perd 15 %) | le gisement suivant est l'attention tête par tête : 10,7 % du temps à 143 GFLOP/s, le seul endroit où le processeur est franchement mauvais — mais elle tourne dans un `dispatch_apply` et une liste de commandes Metal ne se partage pas entre fils : c'est une refonte (risque 6 du plan), pas un remplacement. Demande aussi 1.3 |
+| 1.2 | X9, étapes 5 et 6 : noyaux élémentaires et AdamW | planifiées, et **moins urgentes qu'annoncé** : l'étape 4 a montré que les noyaux élémentaires n'étaient pas un préalable (les produits se suivent par groupes, quatre attentes par couche suffisent) | l'étape 5 est le vrai travail : les passes arrière n'existent nulle part en Metal ; on lit le code de l'archive de dlib, on ne le copie pas. Laisser les projections d'attention au processeur (le GPU y perd 15 à 20 %) |
+| 1.3 | Les pas (`rowBytes`) non alignés sur 16 octets | non couverts par `test_metal` ; sans objet pour les étapes 3 et 4, dont tous les pas sont alignés | à éprouver **à la main**, hors test, avant l'étape qui en a besoin (les sous-vues par tête d'attention) : un refus de MPS est une assertion fatale |
+| 1.7 | Le relevé `ATELIER_PROFIL` ne voit plus les produits portés sur le GPU | constaté en écrivant 3c ; devenu plus gênant depuis l'étape 4 (le MLP a disparu du relevé) | sans conséquence tant qu'on mesure en tokens/s et avec `ATELIER_GPU=0` ; à reprendre si le choix d'un produit à porter devient fin |
+| 1.8 | L'étape « relay settings » du test complet ne distingue pas « refusé » de « personne au bout » | constaté le 2026-12-07 : un port réseau d'essai (`PORT + 1`) déjà pris donne `lan 000, test 000` et un échec de 66 s, sans dire pourquoi ; le service l'écrit dans son journal (`the network port … is in use`), que le test ne lit pas | faire dire à `relay_guard` que le port n'a pas été ouvert, au lieu de laisser deux `curl` expirer |
 | 1.4 | Mesurer l'élève 4 dans le moteur | l'élève est retenu et relu sans faute | **après 21 h**, machine calme, mesures alternées — mais il doit d'abord être installé (3.2) |
 | 1.5 | Le retour à « **Pseudalis** » | décidé par l'humain, plan écrit et relu trois fois (`logs/plan-retour-pseudalis.md`), **non commencé** | les étapes 1 à 4 et 6 à 7 ne touchent que le dépôt ; l'étape 5 (dossier de données) attend 2.3 |
 | 1.6 | `gulliver/web/js/service_reseau.js` montre l'adresse réelle du M2 en exemple | signalé, **non corrigé** : l'humain a exclu le programme du retrait | lui demander si cette fiche-là compte comme « doc » |

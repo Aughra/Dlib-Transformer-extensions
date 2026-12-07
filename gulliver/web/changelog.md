@@ -2,6 +2,17 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.9.0 — 7 décembre 2026
+
+### Atelier
+
+- Les neuf produits de matrices du réseau intermédiaire (le MLP) sont calculés par le GPU, à l'aller comme au retour, par envois groupés : quatre envois par couche au lieu de neuf. C'est la part la plus lourde de l'entraînement — 43,8 % du temps — et celle où le GPU est le plus à son avantage.
+- **L'entraînement de l'apprenti gagne 28,9 % de plus** : 586 → 755 tokens par seconde, quatre tours alternés sans chevauchement entre les deux séries. Depuis le début de ce chantier, l'entraînement est passé de 547 à 755 tokens par seconde, soit **+38 %**.
+- Le modèle appris est le même : perte, accord et norme des gradients identiques au chiffre près, et vérification des gradients par différences finies inchangée.
+- Les projections de l'attention restent calculées par le processeur : le GPU y est 15 % plus lent, les matrices étant carrées. La valeur par défaut d'`ATELIER_GPU_MIN` passe de 1 000 à 100 millions de termes ; ce réglage n'est plus qu'un garde-fou contre les produits minuscules, le choix des calculs portés venant du code et non de leur taille.
+
+---
+
 ## 8.8.1 — 7 décembre 2026
 
 ### Atelier

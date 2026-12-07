@@ -179,16 +179,19 @@ namespace
     }
 
     /*
-        Le seuil sous lequel un produit de matrices reste sur le processeur (chantier X9, étape 3c) : encoder un
-        produit et attendre le GPU coûte des dizaines de microsecondes, qu'un petit produit ne rentabilise pas, et
-        l'étape 0 bis a montré que le GPU **perd** 15 à 20 % sur les matrices carrées de 1 024.  Le seuil porte sur
-        le nombre de termes, M · N · K, et se règle par ATELIER_GPU_MIN, en millions de termes.  Le défaut de mille
-        millions laisse au processeur les leçons trop courtes : le bloc du vocabulaire d'une leçon moyenne en compte
-        quarante mille millions, les produits des couches moins de mille.
+        Le garde-fou sous lequel un produit de matrices reste sur le processeur (chantier X9, étapes 3c et 4b) :
+        encoder un produit et attendre le GPU coûte des dizaines de microsecondes, qu'un produit minuscule ne
+        rentabiliserait pas.  Il porte sur le nombre de termes, M · N · K, et se règle par ATELIER_GPU_MIN, en
+        millions de termes.
+
+        Ce n'est **qu'un** garde-fou : la décision de porter vient de l'endroit du code — produit_gpu n'est appelé
+        que là où la mesure a montré que le GPU gagne (le bloc du vocabulaire, le MLP), jamais sur les projections
+        de l'attention, où il perd 15 à 20 %.  Un seuil ne saurait pas faire ce tri : la longueur des leçons va de
+        quelques dizaines de tokens à 1 024, de sorte que les tailles des deux familles se recouvrent.
     */
     const double gpu_min_termes = []() {
         const char* e = std::getenv("ATELIER_GPU_MIN");
-        return 1e6 * (e && *e ? std::atof(e) : 1000.0);
+        return 1e6 * (e && *e ? std::atof(e) : 100.0);
     }();
 
     // C[M×N] = alpha · op(A) · op(B) + beta · C, matrices rangées par lignes.
@@ -358,6 +361,25 @@ namespace
             lit un résultat du GPU doit appeler attendre_gpu() avant — c'est l'erreur la plus facile à commettre
             ici, et elle se verrait comme un résultat qui change d'une exécution à l'autre.
         */
+        /*
+            Le produit peut-il aller au GPU ?  La question se pose **avant** d'encoder quoi que ce soit, parce
+            qu'un groupe de produits doit y aller en entier ou pas du tout : encoder le premier puis se replier sur
+            le processeur pour le suivant referait le premier deux fois, ce qui est sans effet pour un produit qui
+            écrit (beta = 0) mais **faux** pour un produit qui accumule (beta = 1), comme les gradients des poids.
+        */
+        bool gpu_possible(long M, long N, long K, const atelier::tampon<R>& A, const atelier::tampon<R>& B,
+                          const atelier::tampon<R>& C) const
+        {
+            if constexpr (!std::is_same_v<R, float>) return false;
+            else
+            {
+                if (!A.sur_gpu() || !B.sur_gpu() || !C.sur_gpu()) return false;
+                if (static_cast<double>(M) * static_cast<double>(N) * static_cast<double>(K) < gpu_min_termes)
+                    return false;
+                return atelier::gpu_atelier() != nullptr;
+            }
+        }
+
         bool produit_gpu(bool ta, bool tb, long M, long N, long K, R alpha,
                          const atelier::tampon<R>& A, size_t offA, long lda,
                          const atelier::tampon<R>& B, size_t offB, long ldb, R beta,
@@ -366,11 +388,8 @@ namespace
             if constexpr (!std::is_same_v<R, float>) return false;
             else
             {
-                if (!A.sur_gpu() || !B.sur_gpu() || !C.sur_gpu()) return false;
-                if (static_cast<double>(M) * static_cast<double>(N) * static_cast<double>(K) < gpu_min_termes)
-                    return false;
+                if (!gpu_possible(M, N, K, A, B, C)) return false;
                 gulliver::metal_device* gpu = atelier::gpu_atelier();
-                if (!gpu) return false;
                 if (!cmd_) cmd_ = gpu->begin();
                 cmd_->gemm(A.vue(offA), static_cast<unsigned>(M), static_cast<unsigned>(K),
                            static_cast<unsigned>(lda), B.vue(offB), static_cast<unsigned>(N),
@@ -539,8 +558,24 @@ namespace
                 rmsnorm(x_.data(), w.p(c.fn), G.xn2.data(), G.r2.data(), T);
                 G.g.dimensionner(static_cast<size_t>(T * F));
                 G.u.dimensionner(static_cast<size_t>(T * F));
-                mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wg), D, R(0), G.g.data(), F);
-                mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wu), D, R(0), G.u.data(), F);
+                /*
+                    Le MLP sur le GPU (chantier X9, étape 4b) : 43,8 % du temps d'entraînement, et le seul endroit
+                    où le GPU gagne nettement (×1,85 sur ces deux projections).  Les deux se suivent sans rien
+                    entre elles : un seul envoi, une seule attente, que la porte SiLU impose juste après puisqu'elle
+                    lit g et u sur le processeur.  Dans un groupe, tous les produits passent ou aucun.
+                */
+                const bool mlp_av = gpu_possible(T, F, D, G.xn2, w.all, G.g) && gpu_possible(T, F, D, G.xn2, w.all, G.u);
+                if (mlp_av)
+                {
+                    produit_gpu(false, true, T, F, D, R(1), G.xn2, 0, D, w.all, c.wg, D, R(0), G.g, 0, F);
+                    produit_gpu(false, true, T, F, D, R(1), G.xn2, 0, D, w.all, c.wu, D, R(0), G.u, 0, F);
+                    attendre_gpu();
+                }
+                else
+                {
+                    mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wg), D, R(0), G.g.data(), F);
+                    mm(false, true, T, F, D, R(1), G.xn2.data(), D, w.p(c.wu), D, R(0), G.u.data(), F);
+                }
                 s_.dimensionner(static_cast<size_t>(T * F));
                 atelier::tampon<R>& s = s_;
                 par(T, [&](long t) {
@@ -550,7 +585,11 @@ namespace
                         s[static_cast<size_t>(i)] = gv / (R(1) + std::exp(-gv)) * G.u[static_cast<size_t>(i)];
                     }
                 });
-                mm(false, true, T, D, F, R(1), s.data(), F, w.p(c.wd), F, R(0), a.data(), D);
+                // La descente du MLP, seule : l'addition qui suit lit a sur le processeur.
+                if (produit_gpu(false, true, T, D, F, R(1), s_, 0, F, w.all, c.wd, F, R(0), a_, 0, D))
+                    attendre_gpu();
+                else
+                    mm(false, true, T, D, F, R(1), s.data(), F, w.p(c.wd), F, R(0), a.data(), D);
                 for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
             }
             xf_.resize(static_cast<size_t>(T * D));
@@ -682,8 +721,20 @@ namespace
                         s[static_cast<size_t>(i)] = gv / (R(1) + std::exp(-gv)) * G.u[static_cast<size_t>(i)];
                     }
                 });
-                mm(true, false, D, F, T, R(1), da.data(), D, s.data(), F, R(1), d.p(cd.wd), F);
-                mm(false, false, T, F, D, R(1), da.data(), D, w.p(c.wd), F, R(0), ds.data(), F);
+                // Les deux produits de la descente au retour : un envoi, une attente — les dérivées de SiLU qui
+                // suivent lisent ds sur le processeur.
+                const bool mlp_ar1 = gpu_possible(D, F, T, da_, s_, d.all) && gpu_possible(T, F, D, da_, w.all, ds_);
+                if (mlp_ar1)
+                {
+                    produit_gpu(true, false, D, F, T, R(1), da_, 0, D, s_, 0, F, R(1), d.all, cd.wd, F);
+                    produit_gpu(false, false, T, F, D, R(1), da_, 0, D, w.all, c.wd, F, R(0), ds_, 0, F);
+                    attendre_gpu();
+                }
+                else
+                {
+                    mm(true, false, D, F, T, R(1), da.data(), D, s.data(), F, R(1), d.p(cd.wd), F);
+                    mm(false, false, T, F, D, R(1), da.data(), D, w.p(c.wd), F, R(0), ds.data(), F);
+                }
                 par(T, [&](long t) {
                     for (long i = t * F; i < (t + 1) * F; ++i)
                     {
@@ -693,10 +744,29 @@ namespace
                         dg[k] = ds[k] * G.u[k] * sg * (R(1) + gv * (R(1) - sg));
                     }
                 });
-                mm(true, false, F, D, T, R(1), dg.data(), F, G.xn2.data(), D, R(1), d.p(cd.wg), D);
-                mm(true, false, F, D, T, R(1), du.data(), F, G.xn2.data(), D, R(1), d.p(cd.wu), D);
-                mm(false, false, T, D, F, R(1), dg.data(), F, w.p(c.wg), D, R(0), dxn.data(), D);
-                mm(false, false, T, D, F, R(1), du.data(), F, w.p(c.wu), D, R(1), dxn.data(), D);
+                /*
+                    Les quatre produits de la porte et de la montée au retour : un seul envoi.  L'ordre compte — le
+                    troisième écrit dxn avec beta = 0 et le quatrième l'accumule avec beta = 1 —, et MPS exécute les
+                    produits d'un même envoi dans l'ordre où ils y sont entrés, chacun voyant ce que le précédent a
+                    écrit.  Un repli partiel donnerait n'importe quoi : d'où « tous ou aucun ».
+                */
+                const bool mlp_ar2 = gpu_possible(F, D, T, dg_, G.xn2, d.all) && gpu_possible(F, D, T, du_, G.xn2, d.all)
+                    && gpu_possible(T, D, F, dg_, w.all, dxn_) && gpu_possible(T, D, F, du_, w.all, dxn_);
+                if (mlp_ar2)
+                {
+                    produit_gpu(true, false, F, D, T, R(1), dg_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wg, D);
+                    produit_gpu(true, false, F, D, T, R(1), du_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wu, D);
+                    produit_gpu(false, false, T, D, F, R(1), dg_, 0, F, w.all, c.wg, D, R(0), dxn_, 0, D);
+                    produit_gpu(false, false, T, D, F, R(1), du_, 0, F, w.all, c.wu, D, R(1), dxn_, 0, D);
+                    attendre_gpu();
+                }
+                else
+                {
+                    mm(true, false, F, D, T, R(1), dg.data(), F, G.xn2.data(), D, R(1), d.p(cd.wg), D);
+                    mm(true, false, F, D, T, R(1), du.data(), F, G.xn2.data(), D, R(1), d.p(cd.wu), D);
+                    mm(false, false, T, D, F, R(1), dg.data(), F, w.p(c.wg), D, R(0), dxn.data(), D);
+                    mm(false, false, T, D, F, R(1), du.data(), F, w.p(c.wu), D, R(1), dxn.data(), D);
+                }
                 rmsnorm_back(G.xm.data(), w.p(c.fn), G.r2.data(), dxn.data(), dx.data(), d.p(cd.fn), T);
                 // L'attention : x += rs · O · Woᵀ.
                 for (size_t i = 0; i < da.size(); ++i) da[i] = rs * dx[i];

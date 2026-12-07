@@ -86,5 +86,6 @@ Chaque sujet est proposé par l'humain. Le premier jet vient de l'humain, et rel
 78. [L’apprenti](78-l-apprenti.md)
 79. [L’élève](79-l-eleve.md)
 80. [Le GPU entre à l’atelier](80-le-gpu-entre-a-l-atelier.md)
+81. [Le gisement était ailleurs](81-le-gisement-etait-ailleurs.md)
 
 Pseudalis a eu son propre carnet, clos à son épisode 8, quand il est devenu l’anonymisation de Gulliver : [le blog de Pseudalis](pseudalis/README.md).

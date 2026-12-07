@@ -115,7 +115,11 @@ jamais dépendre du GPU ; au 2026-12-07 il donne 6,97·10⁻⁷, 1,1·10⁻⁵ e
 `test_atelier_tampon` (dans le test complet depuis Gulliver 8.7.0) éprouvent les deux chemins de mémoire :
 `ATELIER_GPU` n'est lue qu'une fois par programme. Pour comparer deux versions de l'entraînement, `ATELIER_PAS=N`
 l'arrête après N pas sans écrire de modèle, et le tirage étant déterministe (`std::mt19937 rng(1234)`), la perte,
-l'accord et la norme des gradients de chaque pas se comparent **chiffre pour chiffre**.
+l'accord et la norme des gradients de chaque pas se comparent **chiffre pour chiffre**. `ATELIER_GPU_MIN` donne en
+millions de termes la taille au-dessous de laquelle un produit reste sur le processeur (100 depuis Gulliver 8.9.0,
+1 000 avant) : ce n'est qu'un garde-fou, le choix des calculs portés venant de l'endroit du code. Au 2026-12-07,
+l'entraînement de l'apprenti Granite 4.0 350M va à **755 tokens/s** sur le GPU contre 586 au témoin `ATELIER_GPU=0`
+(dix pas, lots de 16, Mac mini M5 Pro).
 
 ## État constaté
 
