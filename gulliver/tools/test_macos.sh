@@ -591,8 +591,17 @@ web_guard() {
 relay_guard() {
   # Depuis la 6.0.0, le relais se règle depuis n'importe quel appareil du Wi-Fi (plus de garde « Mac seul ») :
   # un changement du relais réussit (200) qu'il arrive de l'accès réseau (LAN) ou du Mac.
-  local body='{"relay":{"enabled":false,"model":"essai"}}' put web lan test mac
-  for i in $(seq 1 50); do curl -s --max-time 1 -o /dev/null http://127.0.0.1:$LAN_PORT/ && break; sleep 0.1; done
+  local body='{"relay":{"enabled":false,"model":"essai"}}' put web lan test mac ouvert=no
+  for i in $(seq 1 50); do
+    curl -s --max-time 1 -o /dev/null http://127.0.0.1:$LAN_PORT/ && { ouvert=oui; break; }
+    sleep 0.1
+  done
+  # Sans ce contrôle, un port d'essai déjà pris par un autre programme donnait « lan 000, test 000 » après deux
+  # curl expirés, sans dire pourquoi : le service l'écrit dans son journal, que le test ne lit pas (2026-12-07).
+  if [ "$ouvert" = no ]; then
+    echo "the network port $LAN_PORT is not open: taken by another program ? see $WORK/service.log"
+    return
+  fi
   put() { curl -s --max-time 5 -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d "$body" "$@"; }
   web=$(put -k -H 'Origin: https://evil.example' https://localhost:$PORT/gulliver/v1/settings)
   lan=$(put http://127.0.0.1:$LAN_PORT/gulliver/v1/settings)

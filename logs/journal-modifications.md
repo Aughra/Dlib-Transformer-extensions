@@ -1,3 +1,11 @@
+## 2026-12-07 — Dire pourquoi le port réseau d'essai n'est pas ouvert, dans le test complet
+
+- **Quoi** : `relay_guard`, dans le test complet, dit maintenant `the network port <n> is not open: taken by another program ?` et s'arrête là, au lieu de laisser deux `curl` expirer et de rendre `lan 000, test 000` sans explication. Cinq secondes au lieu de soixante-six, et un diagnostic au lieu d'un code nul.
+- **Fichiers** : `gulliver/tools/test_macos.sh`.
+- **Pourquoi** : constaté en vérifiant la 8.9.0. Un premier lancement du test, interrompu par une coupure de session, avait laissé le port 18474 occupé ; le test suivant a échoué sur cette étape, et il a fallu lire le journal du service d'essai (`the network port 18474 is in use or cannot be opened`) pour comprendre que l'échec ne venait pas du code mesuré. Un test qui échoue doit dire si c'est le programme ou son environnement.
+- **Version** : **aucun incrément**, et c'est un choix (celui de l'agent) : ce changement ne touche ni le programme, ni la page, ni le service, ni le moteur — rien de ce que l'utilisateur reçoit. Il est de la même nature que la doc, le journal et le blog, que la règle de CLAUDE.md dispense d'incrément, et une ligne de notes de version à son sujet n'aurait aucun sens pour un lecteur.
+- **Étapes** : correction, `bash -n` (syntaxe), éprouvée en isolation sur un port fermé (message en 5 s), test complet `test_macos_copie.sh` **0 échec** avec l'étape passée en 0,0 s.
+
 ## 2026-12-07 — Gulliver 8.9.0 : les neuf produits du MLP sur le GPU, +29 % sur l'entraînement (X9, étape 4b)
 
 - **Quoi** : les neuf produits de matrices du réseau intermédiaire (MLP) de l'entraîneur sont calculés par le GPU, envoyés en **quatre groupes** par couche (2 à l'aller pour `w_gate` et `w_up`, 1 pour `w_down`, puis 2 et 4 au retour), une seule attente par groupe. Les quatre projections de l'attention **restent sur le processeur** : le GPU y perd 15 %. Nouvelle fonction `calcul::gpu_possible()`, qui répond sans rien encoder, pour qu'un groupe soit accepté en entier avant qu'on envoie quoi que ce soit. Seuil `ATELIER_GPU_MIN` abaissé de 1 000 à 100 millions de termes : il n'est plus qu'un garde-fou, la décision de porter venant de l'endroit du code.
