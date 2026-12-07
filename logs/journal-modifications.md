@@ -1,3 +1,14 @@
+## 2026-12-07 — Gulliver 8.7.2 : les tableaux du vocabulaire en tampons réemployés (X9, étape 3b)
+
+- **Quoi** : les logits (`z_`), les lignes retenues de la dernière norme (`sel_`) et leur gradient (`dsel_`) passent de `std::vector` à `atelier::tampon<R>`, et `sel`/`dsel`, qui étaient des tableaux locaux refaits à chaque leçon, deviennent des membres de `calcul`. `tampon` gagne `dimensionner(n)`, qui ne reprend de la mémoire que si la capacité ne suffit pas et ne touche pas aux valeurs — sans quoi chaque leçon redemanderait au GPU les 160 Mo de `z_`.
+- **Fichiers** : `gulliver/atelier/tampon.h`, `gulliver/atelier/eleve.cpp`, `gulliver/tests/test_atelier_tampon.cpp`, `gulliver/common/version.h`, les deux `web/openapi.json`, `gulliver/web/changelog.md`, `logs/plan-x9-entraineur-gpu.md`, `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`.
+- **Pourquoi** : sous-étape 3b du chantier X9. Les trois produits du bloc du vocabulaire ne peuvent passer sur le GPU que si leurs trois opérandes y sont ; les poids et les gradients le sont depuis l'étape 2, il manquait ces trois tableaux.
+- **Justesse** : les dix premiers pas identiques chiffre pour chiffre à ceux de 8.7.1, et donc à la référence d'avant tout le chantier.
+- **Vitesse** : inchangée. Deux tours alternés A (`ATELIER_GPU=0`, mémoire ordinaire) / B (mémoire du GPU) : A 137 et 138 s (575 et 565 tokens/s), B 136 et 136 s (578 et 578). B est devant de 1,4 %, ce qui est au mieux la limite du bruit ; ce qu'il faut en retenir est qu'un tampon Metal de 160 Mo relu par le processeur ne coûte rien, et que le gain de 3a (576 tokens/s) est conservé.
+- **Deux contrôles ajoutés à `test_atelier_tampon`** : que `dimensionner` ne bouge pas la mémoire quand la taille redescend — si elle bougeait, les vues du GPU fabriquées avant pendraient —, et que **MPS accepte un résultat de 100 352 lignes** (la largeur du vocabulaire) avec l'opérande gauche transposé, écart 6,01·10⁻⁸. Ce second contrôle écarte d'avance le risque principal de la sous-étape 3d : il valait mieux le découvrir en une seconde de test qu'au bout de deux minutes d'entraînement.
+- **Une limite, notée** : le relevé `ATELIER_PROFIL` ne verra pas les produits qui passeront au GPU (il chronomètre `mm`). Sans conséquence tant qu'on juge en tokens/s et avec le témoin `ATELIER_GPU=0`, à reprendre si le choix des produits à porter devient fin.
+- **Version** : `patch`. Préparation interne, aucune fonction, aucun réglage (choix de l'agent).
+
 ## 2026-12-07 — Gulliver 8.7.1 : l'entraînement réemploie ses tableaux d'une leçon à l'autre (X9, étape 3a)
 
 - **Quoi** : `instruire` construisait un `calcul<float>` neuf **par leçon**, donc réallouait tous ses tableaux de travail seize fois par pas — dont `z_`, qui fait 160 Mo sur l'apprenti. Il en construit maintenant un seul, avant la boucle des époques. Trois lignes.

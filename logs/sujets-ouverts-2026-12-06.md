@@ -1,10 +1,10 @@
-# Feuille de route des sujets ouverts — au 2026-12-06
+# Feuille de route des sujets ouverts — au 2026-12-07
 
 Demande de l'humain, le 2026-12-06 : « le reste fait toi une road map ». Ce fichier rassemble **tout ce qui est
 ouvert**, dans le fork comme à côté (carnets, site, Cloudflare, sauvegardes), pour que rien ne vive seulement dans
 la mémoire d'une session. Il se relit et se corrige ; ce qui est fini en sort et va au journal.
 
-L'état de chaque ligne a été **constaté le 2026-12-06**, pas supposé.
+L'état de chaque ligne a été **constaté**, pas supposé ; la partie 1 a été revue le 2026-12-07.
 
 ---
 
@@ -12,9 +12,10 @@ L'état de chaque ligne a été **constaté le 2026-12-06**, pas supposé.
 
 | # | Sujet | Où on en est | Prochain pas |
 |---|---|---|---|
-| 1.1 | **Chantier X9, étape 2** : l'allocateur `tampon<float>` qui prend sa mémoire au GPU | étape 1 faite (8.6.1) | **l'étape qui décide du gain** : sans elle, chaque produit recopierait tout. Critère : même perte, même accord, même vitesse à 2 % près, aucun produit encore porté |
-| 1.2 | X9, étapes 3 à 6 : vocabulaire, MLP, passes arrière, AdamW | planifiées | ordre revu par l'étape 0 : **porter d'abord ce qui gagne**, laisser les projections d'attention au processeur |
-| 1.3 | Les pas (`rowBytes`) non alignés sur 16 octets | non couverts par `test_metal` | à éprouver **à la main**, hors test : un refus de MPS est une assertion fatale |
+| 1.1 | **Chantier X9, étape 3** : le bloc du vocabulaire sur le GPU | étapes 1 et 2 faites (8.6.1, 8.7.0) ; 3a faite (8.7.1, **+5,3 %** sans aucun Metal) ; 3b écrite | 3b mesurée, puis **3c** (produit de la passe avant) et **3d** (les deux de la passe arrière). Plafond du bloc : 7,9 % du temps |
+| 1.2 | X9, étapes 4 à 6 : MLP, passes arrière des couches, AdamW | planifiées | ordre revu par l'étape 0 : **porter d'abord ce qui gagne**, laisser les projections d'attention au processeur. La leçon de 3a : regarder d'abord ce que le chemin processeur fait d'inutile |
+| 1.3 | Les pas (`rowBytes`) non alignés sur 16 octets | non couverts par `test_metal` ; sans objet pour l'étape 3, dont tous les pas sont alignés | à éprouver **à la main**, hors test, avant l'étape qui en a besoin (les sous-vues par tête d'attention) : un refus de MPS est une assertion fatale |
+| 1.7 | Le relevé `ATELIER_PROFIL` ne voit plus les produits portés sur le GPU | constaté en écrivant 3c | sans conséquence tant qu'on mesure en tokens/s et avec `ATELIER_GPU=0` ; à reprendre si le choix d'un produit à porter devient fin |
 | 1.4 | Mesurer l'élève 4 dans le moteur | l'élève est retenu et relu sans faute | **après 21 h**, machine calme, mesures alternées — mais il doit d'abord être installé (3.2) |
 | 1.5 | Le retour à « **Pseudalis** » | décidé par l'humain, plan écrit et relu trois fois (`logs/plan-retour-pseudalis.md`), **non commencé** | les étapes 1 à 4 et 6 à 7 ne touchent que le dépôt ; l'étape 5 (dossier de données) attend 2.3 |
 | 1.6 | `gulliver/web/js/service_reseau.js` montre l'adresse réelle du M2 en exemple | signalé, **non corrigé** : l'humain a exclu le programme du retrait | lui demander si cette fiche-là compte comme « doc » |

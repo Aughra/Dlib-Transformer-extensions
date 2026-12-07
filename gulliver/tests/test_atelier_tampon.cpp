@@ -98,6 +98,80 @@ namespace
     }
 
     /*
+        dimensionner() réemploie la mémoire tant qu'elle suffit, et c'est ce qui permet à l'atelier de garder ses
+        tableaux d'une leçon à l'autre sans demander une allocation par leçon.  Le contrôle qui compte est que la
+        mémoire ne bouge pas quand la taille redescend : si elle bougeait, les vues du GPU fabriquées avant
+        pendraient.
+    */
+    void test_dimensionner()
+    {
+        atelier::tampon<float> t;
+        t.dimensionner(1000);
+        verifier(t.size() == 1000 && t.capacite() >= 1000, "dimensionner sets the size");
+        for (size_t i = 0; i < 1000; ++i) t[i] = 1.0f;
+        const float* adresse = t.data();
+        const size_t cap = t.capacite();
+
+        t.dimensionner(400);
+        verifier(t.size() == 400, "a smaller size is taken");
+        verifier(t.data() == adresse && t.capacite() == cap, "shrinking keeps the memory and the capacity");
+        t.dimensionner(1000);
+        verifier(t.data() == adresse, "growing back within the capacity keeps the memory");
+        verifier(t[999] == 1.0f, "within the capacity, the values are left alone");
+
+        t.dimensionner(4000);
+        verifier(t.size() == 4000 && t.capacite() >= 4000, "growing past the capacity takes more memory");
+        // assign remplit, même sur une mémoire déjà obtenue.
+        t.assign(4000, 2.0f);
+        bool pleins = true;
+        for (float v : t) pleins = pleins && v == 2.0f;
+        verifier(pleins, "assign fills memory it did not just take");
+    }
+
+    /*
+        La forme du gradient des embeddings : un résultat à beaucoup de lignes (le vocabulaire), obtenu avec
+        l'opérande de gauche transposé.  MPS reçoit ici une dimension bien plus grande que tout ce que le moteur
+        lui donne, et un refus doit se découvrir en une seconde de test plutôt qu'au bout d'un entraînement.  On
+        l'éprouve sur la vraie largeur de vocabulaire (100 352) mais sur peu de colonnes, pour que le test reste
+        léger : 25 Mo au lieu de 411.
+    */
+    void test_grande_dimension()
+    {
+        metal_device* gpu = atelier::gpu_atelier();
+        if (!gpu) return;
+        const unsigned V = 100352, D = 64, K = 8;
+        atelier::tampon<float> Z, S, G;
+        Z.assign(static_cast<size_t>(K) * V, 0.0f);   // K x V, transposé par le produit
+        S.assign(static_cast<size_t>(K) * D, 0.0f);
+        G.assign(static_cast<size_t>(V) * D, 0.0f);
+        if (!Z.sur_gpu() || !G.sur_gpu()) { std::printf("  (the gpu refused a %u x %u buffer)\n", V, D); return; }
+        std::mt19937 rng(23);
+        std::uniform_real_distribution<float> u(-0.5f, 0.5f);
+        for (size_t i = 0; i < Z.size(); ++i) Z[i] = u(rng);
+        for (size_t i = 0; i < S.size(); ++i) S[i] = u(rng);
+
+        auto cmd = gpu->begin();
+        // G (V x D) = Z (K x V) transposé . S (K x D), les deux opérandes dans leur disposition mémoire.
+        cmd->gemm(Z.vue(), V, K, V, S.vue(), D, D, G.vue(), D, 1.0f, 0.0f, true, false);
+        cmd->finish();
+
+        // Trois lignes tirées au hasard suffisent : une erreur de pas ou de transposition les fausserait toutes.
+        double pire = 0, echelle = 0;
+        for (unsigned n : { 0u, V / 2, V - 1 })
+            for (unsigned j = 0; j < D; ++j)
+            {
+                double s = 0;
+                for (unsigned k = 0; k < K; ++k) s += static_cast<double>(Z[k * V + n]) * S[k * D + j];
+                pire = std::max(pire, std::fabs(static_cast<double>(G[n * D + j]) - s));
+                echelle = std::max(echelle, std::fabs(s));
+            }
+        const double ecart = echelle > 0 ? pire / echelle : 1.0;
+        std::printf("  gpu gemm with a %u-row result: relative error %.2e (scale %.3f)\n", V, ecart, echelle);
+        verifier(echelle > 0.01, "the embedding-gradient reference is not zero");
+        verifier(ecart <= 1e-5, "the gpu accepts a result with as many rows as the vocabulary");
+    }
+
+    /*
         Le produit de matrices du GPU, lu et écrit dans la mémoire de trois tampons, comparé au BLAS du processeur.
         Dimensions non rondes, pas décalés mais alignés sur 16 octets (comme test_metal), et un décalage d'un bloc
         de lignes dans le tampon du résultat : vue(i) doit donner le bon endroit, et MPS n'accepte pas n'importe
@@ -160,7 +234,9 @@ int main()
     test_vide();
     test_valeurs();
     test_deplacement();
+    test_dimensionner();
     test_vue_gemm();
+    test_grande_dimension();
     {
         atelier::tampon<float> t;
         t.assign(16, 0.0f);

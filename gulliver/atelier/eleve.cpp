@@ -304,7 +304,14 @@ namespace
             std::vector<R> x, r1, xn, q, k, v, P, O, xm, r2, xn2, g, u;
         };
         std::vector<garde> g_;
-        std::vector<R> x_, xf_, rf_, cos_, sin_, z_;
+        std::vector<R> x_, xf_, rf_, cos_, sin_;
+        /*
+            Les trois tableaux du bloc du vocabulaire (chantier X9, étape 3b) : les logits, les lignes retenues de
+            la dernière norme, et leur gradient.  Ce sont des tampons parce que les trois produits de ce bloc
+            passeront sur le GPU, et des membres parce qu'ils se réemploient d'une leçon à l'autre : z_ fait
+            Rn × V flottants, soit 160 Mo sur l'apprenti, qu'on ne redemande pas seize fois par pas.
+        */
+        atelier::tampon<R> z_, sel_, dsel_;
         std::vector<long> rows_;   // positions dont on calcule les logits
         long T_ = 0;
 
@@ -478,11 +485,11 @@ namespace
             rf_.resize(static_cast<size_t>(T));
             rmsnorm(x_.data(), w.p(w.on), xf_.data(), rf_.data(), T);
             const long Rn = static_cast<long>(rows.size());
-            std::vector<R> sel(static_cast<size_t>(Rn * D));
+            sel_.dimensionner(static_cast<size_t>(Rn * D));
             for (long r = 0; r < Rn; ++r)
-                std::copy_n(xf_.data() + rows[static_cast<size_t>(r)] * D, D, sel.data() + r * D);
-            z_.resize(static_cast<size_t>(Rn * f.V));
-            mm(false, true, Rn, f.V, D, static_cast<R>(1.0 / f.ls), sel.data(), D, w.p(w.E), D, R(0), z_.data(), f.V);
+                std::copy_n(xf_.data() + rows[static_cast<size_t>(r)] * D, D, sel_.data() + r * D);
+            z_.dimensionner(static_cast<size_t>(Rn * f.V));
+            mm(false, true, Rn, f.V, D, static_cast<R>(1.0 / f.ls), sel_.data(), D, w.p(w.E), D, R(0), z_.data(), f.V);
         }
 
         /*
@@ -549,14 +556,15 @@ namespace
             const R ls = static_cast<R>(1.0 / f.ls), rs = static_cast<R>(f.rs);
             const R as = static_cast<R>(f.as != 0.0 ? f.as : 1.0 / std::sqrt(static_cast<double>(hd)));
             // Les logits : z = sel · Eᵀ · ls.
-            std::vector<R> sel(static_cast<size_t>(Rn * D)), dsel(static_cast<size_t>(Rn * D));
+            sel_.dimensionner(static_cast<size_t>(Rn * D));
+            dsel_.dimensionner(static_cast<size_t>(Rn * D));
             for (long r = 0; r < Rn; ++r)
-                std::copy_n(xf_.data() + rows_[static_cast<size_t>(r)] * D, D, sel.data() + r * D);
-            mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel.data(), D, R(1), d.p(d.E), D);
-            mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel.data(), D);
+                std::copy_n(xf_.data() + rows_[static_cast<size_t>(r)] * D, D, sel_.data() + r * D);
+            mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel_.data(), D, R(1), d.p(d.E), D);
+            mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel_.data(), D);
             std::vector<R> dxf(static_cast<size_t>(T * D), R(0)), dx(static_cast<size_t>(T * D), R(0));
             for (long r = 0; r < Rn; ++r)
-                for (long i = 0; i < D; ++i) dxf[static_cast<size_t>(rows_[static_cast<size_t>(r)] * D + i)] += dsel[static_cast<size_t>(r * D + i)];
+                for (long i = 0; i < D; ++i) dxf[static_cast<size_t>(rows_[static_cast<size_t>(r)] * D + i)] += dsel_[static_cast<size_t>(r * D + i)];
             rmsnorm_back(x_.data(), w.p(w.on), rf_.data(), dxf.data(), dx.data(), d.p(d.on), T);
 
             std::vector<R> da(static_cast<size_t>(T * D)), ds(static_cast<size_t>(T * F)), s(static_cast<size_t>(T * F));
