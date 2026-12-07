@@ -107,6 +107,37 @@ int main(int argc, char** argv)
         bad += compare(gulliver::build_conseil_doc(raw, opt, when, in), ref, "update_doc");
     }
 
+    /*
+        Cas 5 : les perplexités qui ne se comparent pas (2026-12-07).  Le .raw réel, augmenté de deux lignes
+        « kveq|id » comme le banc en écrit pour les modèles qui partagent K=V sur leurs couches globales : la
+        perplexité de ces deux modèles seulement porte l'appel de note, la note est écrite une seule fois, et le
+        reste du document est **identique** à celui du cas 1 — c'est ce qui garantit que la ligne nouvelle
+        n'altère rien quand elle est absente.
+    */
+    {
+        const std::string ref = slurp(dir + "/conseil_stdout_ref.txt");
+        gulliver::conseil_options opt;
+        const std::string plus = raw + "kveq|qwen3-vl-30b-a3b-thinking\nkveq|granite-4.2-8b\n";
+        const std::string got = gulliver::build_conseil_markdown(plus, opt, date_of(ref));
+        const std::vector<std::string> g = lines(got), r = lines(ref);
+        int marques = 0, notes = 0, phrases = 0;
+        for (const std::string& l : g)
+        {
+            if (l.rfind("| ", 0) == 0 && l.find(" †") != std::string::npos) ++marques;
+            if (l.rfind("† Ce modèle partage", 0) == 0) ++notes;
+            if (l.find("(non comparable : K=V partagés") != std::string::npos) ++phrases;
+        }
+        const bool ok = marques == 2 && notes == 1 && phrases == 1 && g.size() == r.size() + 2;
+        if (ok) std::fprintf(stdout, "ok   kveq : 2 perplexités marquées, 1 note, 1 phrase du conseil\n");
+        else
+        {
+            ++bad;
+            std::fprintf(stderr, "FAIL kveq : %d marque(s) (2 attendues), %d note(s) (1), %d phrase(s) (1), "
+                         "%zu lignes contre %zu + 2\n", marques, notes, phrases, g.size(), r.size());
+        }
+        // Et sans les lignes nouvelles, rien ne change : déjà vérifié par le cas 1 sur la même référence.
+    }
+
     if (bad) { std::fprintf(stderr, "\n%d écart(s)\n", bad); return 1; }
     std::fprintf(stdout, "\nall tests passed\n");
     return 0;

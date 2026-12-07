@@ -1,3 +1,44 @@
+## 2026-12-07 — Gulliver 8.11.0 : marquer les perplexités qui ne se comparent pas
+
+- **Quoi** : le pas 4 du sujet 1.9, le seul qui restait. Le conseil de la semaine affichait « perplexité 3 022,64 »
+  à côté de modèles à 9, chiffre **juste** mais incomparable — le pire des cas pour un lecteur. Désormais, le
+  moteur reconnaît en chargeant un modèle qu'il **partage ses clés et ses valeurs sur ses couches globales**
+  (`cpu_runtime::description()` : « shared K=V in N global layers », compté sur les couches `v_from_k` déjà
+  posées au chargement), le banc le transmet au conseil par une ligne `kveq|id`, et le conseil marque la
+  perplexité d'un « † », écrit la note qui en donne la raison, et le précise dans la phrase envoyée par mail.
+  L'entrée JSON d'un modèle marqué porte `"perplexity_comparable": false`.
+- **Fichiers** : `gulliver/engine/cpu_runtime.cpp` (la mention), `gulliver/tools/bench_modeles.sh` (la ligne
+  `kveq`), `gulliver/bench/conseil_core.cpp` (lecture, tableau, note, phrase, JSON),
+  `gulliver/tests/test_bench_conseil_md.cpp` (cas 5), `gulliver/common/version.h`, `gulliver/web/changelog.md`,
+  `docs/mesures/tests-de-vitesse.md`, `docs/differences-mac-windows.md`, `logs/plan-1-9-perplexite-gemma.md`,
+  `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`.
+- **Pourquoi** : la décision du conseil ne reposait déjà plus sur la perplexité (elle se fonde sur la note de
+  l'épreuve, et `comparable()` ne retenait la perplexité que dans la famille Qwen3) : le défaut était donc
+  purement d'**affichage**, et c'est l'affichage qui a été corrigé, pas la mesure.
+- **Étapes** : plan de codage écrit et relu trois fois avant la première ligne ; détection vérifiée sur trois
+  modèles (8 couches pour le 12b, rien pour E4B ni Granite) ; `bash -n` sur le banc ; les trois tests du conseil
+  passés **sans qu'une seule fixture soit modifiée** (« Markdown identique à Python » sur 49, 61, 74 et 68
+  lignes) ; cas 5 ajouté et vérifié **échouant** sans le changement de `conseil_core.cpp` ; marquage, note,
+  phrase du conseil et JSON vérifiés à la main sur la mesure réelle du 24 novembre augmentée ; version montée en
+  mineur ; test complet sur copie.
+- **Le choix de conception qui rend ce pas sûr** : le marqueur voyage sur une **ligne nouvelle** (`kveq|id`) et
+  non dans une colonne ajoutée aux lignes existantes. `conseil_core` ignore ce qu'il ne connaît pas : sur les
+  données d'avant, la sortie reste identique octet pour octet, et l'égalité avec l'outil Python d'origine — la
+  seule preuve du portage du banc — survit au changement.
+- **Deux conceptions écartées** : faire lire le fichier GGUF par `conseil_core` lui-même (il ne reçoit que du
+  texte et ne connaît pas les chemins ; lui donner un accès au disque pour un appel de note aurait ajouté un
+  échec possible là où il n'y en avait aucun) ; et marquer au-dessus d'un seuil de perplexité (arbitraire, se
+  trompe dans les deux sens, et n'explique rien).
+- **Et une erreur du plan du matin, corrigée par la mesure** : il proposait d'afficher la taille du vocabulaire
+  comme explication. La mesure l'a réfutée ensuite (Gemma rend 3,46 octets par token, Qwen 3,54 : Qwen comprime
+  *mieux*). Afficher une fausse raison à côté d'un vrai chiffre aurait nui plus que de se taire.
+- **Réponse à une question ouverte du document de vitesse** : sa ligne « Justesse de Gemma 4 : à éclaircir »
+  demandait si l'écart venait « du fichier ou d'un trait de Gemma 4 que les deux moteurs traitent de la même
+  façon ». C'est le trait, nommé. Reste ouvert l'écart de **MLX** (1 734 avec le BOS forcé contre 2 938 et 2 881),
+  40 % plus bas sur une troisième implémentation du même partage.
+
+---
+
 ## 2026-12-07 — Trouver pourquoi la perplexité des Gemma 4 est aberrante : elle est juste
 
 - **Quoi** : l'enquête du sujet 1.9, menée jusqu'à sa cause. **Ce n'est pas un défaut de Gulliver, et c'est

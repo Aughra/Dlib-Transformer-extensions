@@ -357,6 +357,14 @@ namespace gulliver
         o << "processor runtime (" << qk_isa() << ", " << pool_.size() << " threads";
         if (offload_) o << ", products offloaded to " << offload_->description();
         o << "), " << describe(cfg_);
+        /*
+            Les couches qui prennent leurs clés comme valeurs (Gemma 4 12B, 26B-A4B, 31B : K=V sur les couches
+            globales, fork pour macOS 2026-12-07).  Dit ici parce que leur perplexité ne se compare pas à celle
+            des modèles qui gardent un attn_v : le banc des modèles le reprend pour en avertir dans son conseil.
+        */
+        long kv_eq = 0;
+        for (const layer& L : layers_) if (L.v_from_k) ++kv_eq;
+        if (kv_eq > 0) o << ", shared K=V in " << kv_eq << " global layers";
         return o.str();
     }
 

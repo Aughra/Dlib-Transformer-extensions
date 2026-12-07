@@ -4,6 +4,18 @@
 
 ## État actuel
 
+- **2026-12-07 : Gulliver 8.11.0 — le conseil marque les perplexités qui ne se comparent pas (1.9 clos).** Le
+  moteur reconnaît en chargeant un modèle qu'il **partage ses clés et ses valeurs sur ses couches globales**
+  (`cpu_runtime::description()`, compté sur les couches `v_from_k`), le banc le transmet par une ligne `kveq|id`,
+  et le conseil marque la perplexité d'un « † », écrit la note qui en donne la raison, et le précise dans la
+  phrase envoyée par mail (`"perplexity_comparable": false` dans le JSON). **Le choix qui rend ce pas sûr** : le
+  marqueur voyage sur une **ligne nouvelle**, que `conseil_core` ignore quand elle est absente — sur les données
+  d'avant, la sortie reste identique octet pour octet, et l'**égalité avec l'outil Python d'origine**, seule
+  preuve du portage du banc, survit (« Markdown identique à Python » sur 49, 61, 74 et 68 lignes, **aucune
+  fixture modifiée**). Cas 5 ajouté à `test_bench_conseil_md`, vérifié **échouant** sans le changement. Détection
+  éprouvée sur trois modèles (8 couches pour le 12b, rien pour E4B ni Granite). **Reste ouvert, et c'est petit** :
+  l'écart de MLX (1 734 avec le BOS forcé contre 2 938 et 2 881), 40 % plus bas sur une troisième implémentation
+  du même partage.
 - **2026-12-07 : la perplexité des Gemma 4 expliquée — Gulliver est juste, le chiffre est incomparable (1.9).**
   **Preuve que le moteur ne se trompe pas** : même texte, même fichier, Gulliver 36,63 contre **36,54** à
   llama.cpp pour E4B (0,2 %) et 386,05 contre **389,12** pour le 12b (0,8 %). **Cause trouvée, c'est une

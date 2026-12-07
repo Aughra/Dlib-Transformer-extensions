@@ -276,3 +276,104 @@ La note doit nommer la vraie cause : **ce modèle partage ses clés et ses valeu
 perplexité ne se compare pas à celle des autres**. Et la détection est exacte et sans coût — un modèle dont une
 couche n'a pas d'`attn_v` partage K=V —, là où un seuil sur la valeur de la perplexité aurait été arbitraire.
 Le plan de codage du pas 4 sera écrit à part, avant d'y toucher.
+
+---
+
+# Plan de codage du pas 4 : marquer dans le conseil les perplexités qui ne se comparent pas
+
+> Écrit le 2026-12-07 après la conclusion de l'enquête, et relu trois fois ; chaque relecture dit ce qu'elle a
+> changé. L'enquête a montré qu'il n'y a rien à corriger dans le moteur : ce pas ne touche que le **banc** et son
+> conseil.
+
+## Le critère vérifiable, posé d'avance
+
+1. Le conseil de la semaine n'affiche plus « perplexité 3 022,64 » à côté de modèles à 9 sans rien dire : la
+   valeur porte un appel de note, et la note nomme la cause (**le partage des clés et des valeurs sur les couches
+   globales**).
+2. **Sur les données d'avant ce changement, la sortie est inchangée, octet pour octet** : `test_bench_conseil_core`,
+   `test_bench_conseil_cli` et `test_bench_conseil_md` passent **sans qu'une seule fixture soit modifiée**.
+3. Un **nouveau** jeu de données, avec la ligne nouvelle, produit le marqueur et la note.
+4. `build/macos-gulliver/tests/test_bench_conseil_cli` et le test complet passent.
+
+Le point 2 est le garde-fou central : les fixtures sont les sorties de l'outil Python d'origine, et cette égalité
+est la preuve du portage. Elle doit survivre à ce pas, et elle le peut — voir « pourquoi rien ne bouge ».
+
+## Ce que le changement touche, fichier par fichier, dans cet ordre
+
+**1. `gulliver/engine/cpu_runtime.cpp` — dire ce que le modèle fait.** `description()` énumère déjà ce que le
+moteur a reconnu du modèle. Y ajouter, quand au moins une couche a `v_from_k`, la mention
+`shared K=V in N global layers`. C'est l'endroit juste : l'information est déjà là (`L.v_from_k`, posé au
+chargement l. 213), elle n'est calculée nulle part ailleurs, et aucun appelant n'a besoin d'ouvrir le fichier.
+*Vérifié par* : `perplexity_runtime` sur le 12b affiche la mention, sur E4B non.
+
+**2. `gulliver/tools/bench_modeles.sh` — la transmettre.** La sortie de `$PPL` est déjà capturée dans `$out`
+(l. 141) et la ligne `ppl|$id|…` en est tirée (l. 143). Ajouter, juste après, une ligne `kveq|$id` quand `$out`
+contient `shared K=V`. Deux lignes de shell, aucune mesure de plus, aucun modèle rechargé.
+*Vérifié par* : à la main, sur le `.raw` d'un essai à deux modèles.
+
+**3. `gulliver/bench/conseil_core.cpp` — la lire et l'afficher.** Un `std::set<std::string> kveq` rempli par les
+lignes `kveq|<id>`, et trois usages :
+- le **tableau Markdown** : la perplexité d'un modèle marqué devient `3022,64 †` ;
+- une **note sous le tableau**, écrite seulement si au moins un modèle est marqué : « † Ce modèle partage ses clés
+  et ses valeurs sur ses couches globales : sa perplexité ne se compare pas à celle des autres. » ;
+- la **phrase du conseil** (l. 644, `", perplexité " + two(...)`) : y ajouter « (non comparable) » pour un modèle
+  marqué, puisque cette phrase part par mail et se lit sans le tableau.
+Et dans le **JSON**, l'entrée d'un modèle marqué reçoit `"perplexity_comparable": false`, pour que la page des
+modèles puisse en faire ce qu'elle veut plus tard sans remesurer.
+*Vérifié par* : les trois tests existants, plus le nouveau.
+
+**4. `gulliver/tests/test_bench_conseil_md.cpp` (ou un test voisin) — le couvrir.** Un cas neuf : le `.raw` de la
+fixture, **augmenté en mémoire** de deux lignes `kveq|…`, doit produire le marqueur sur ces deux modèles et la
+note une seule fois ; et le même `.raw` **sans** ces lignes doit rendre exactement la fixture.
+*Vérifié par* : le test lui-même, qui échoue avant le changement de `conseil_core.cpp` et passe après.
+
+**5. La documentation.** `docs/manuel-gulliver.md` (si l'onglet Modèles montre la perplexité),
+`docs/mesures/tests-de-vitesse.md` (la rubrique qui décrit les colonnes du tableau de la semaine), et la note de
+version. La version monte d'un **mineur** : le conseil gagne une information qu'il n'avait pas.
+
+## Pourquoi rien ne bouge sur les données d'avant
+
+`conseil_core` lit un texte de lignes typées et **ignore ce qu'il ne connaît pas**. Les fixtures
+(`modeles-20261124-1350.raw`, du 24 novembre) ne contiennent aucune ligne `kveq|` : l'ensemble reste vide, aucun
+modèle n'est marqué, la note n'est pas écrite, et aucune clé n'est ajoutée au JSON. La sortie est donc identique
+octet pour octet, et l'égalité avec l'outil Python d'origine tient — sur ces données. C'est ce qui rend ce pas
+sûr, et c'est la raison de faire porter le marqueur par une **ligne nouvelle** plutôt que par une colonne ajoutée
+aux lignes existantes, qui aurait tout décalé.
+
+## Ce qui pourrait casser ailleurs
+
+- **`cpu_runtime::description()` se lit ailleurs** : le service l'écrit dans son journal, et le test complet
+  cherche des motifs dans ce journal. Un ajout en fin de phrase ne doit casser aucun `grep`. *À vérifier avant de
+  commiter* : chercher `description()` dans `host/` et les motifs du test complet.
+- **`bench_modeles.sh` tourne le lundi à 8 h, sans surveillance.** Une erreur de shell y coûte une semaine de
+  mesure. D'où le choix de deux lignes sans condition complexe, et un essai à la main sur un seul modèle avant de
+  commiter.
+- **Le mail de la semaine** reprend le Markdown du conseil : la note en fera partie, ce qui est voulu.
+- **`build_conseil_doc`** réécrit la section de la semaine de `docs/mesures/tests-de-vitesse.md` : le marqueur y
+  apparaîtra aussi, et le « † » doit donc rester lisible en Markdown brut (il l'est).
+- **Aucun fichier du moteur n'est touché** hors la phrase de `description()` : ni calcul, ni poids, ni cache. La
+  justesse ne peut pas bouger, et il n'y a donc pas de mesure de vitesse ni de perplexité à refaire.
+
+## Les trois relectures
+
+**Première relecture — ce qu'elle a retiré.** Le plan faisait d'abord lire le fichier GGUF par `conseil_core`
+lui-même, pour y chercher l'absence d'`attn_v`. Retiré : le conseil ne reçoit que du texte, il ne connaît même pas
+les chemins des fichiers, et lui donner un accès au disque pour un appel de note aurait ajouté une dépendance
+lourde et un échec possible (fichier déplacé, modèle retiré) là où il n'y en avait aucun. L'information descend
+donc du programme qui a **déjà** le modèle ouvert. Retirée aussi une idée de seuil (« marquer au-dessus de 100 ») :
+un seuil est arbitraire, se trompe dans les deux sens, et n'explique rien.
+
+**Deuxième relecture — ce qu'elle a ajouté.** Trois manques. D'abord le point 2 du critère : sans lui, on aurait
+mis à jour les fixtures sans y penser, et perdu la seule preuve du portage depuis Python — alors que la sortie
+n'avait aucune raison de changer. Ensuite l'avertissement sur `description()`, que le service journalise et que le
+test complet lit : une phrase allongée peut casser un `grep` ailleurs, et c'est le seul vrai risque de régression
+de ce pas. Enfin la phrase du conseil (point 3 de l'étape 3) : le plan ne marquait que le tableau, mais c'est la
+**phrase** qui part par mail, et c'est par le mail que l'humain a vu le problème.
+
+**Troisième relecture — ce qu'elle a changé.** L'ordre des étapes était 3 → 1 → 2 (le conseil d'abord, parce que
+c'est là qu'est le symptôme). Inversé : la détection vient en premier, parce qu'elle seule peut échouer à
+l'exécution, et parce que la voir marcher sur le 12b avant d'écrire le reste évite de bâtir sur une hypothèse. La
+note de bas de tableau disait « sa perplexité n'est pas comparable » ; elle dit maintenant « ne se compare pas à
+celle des autres », qui ne laisse pas croire que le chiffre serait faux — il est juste, et c'est tout le point de
+ce pas. Et la version passe de `patch` à **`minor`** : ajouter une information au conseil n'est pas une
+correction.

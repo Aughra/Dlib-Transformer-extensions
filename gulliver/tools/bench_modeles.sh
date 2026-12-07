@@ -141,6 +141,9 @@ for entry in "${MODELS[@]}"; do
   out=$("$PPL" "$file" "$TEXT" 512 8 q8 metal 2>&1)
   printf '== perplexité %s\n%s\n' "$id" "$out" >> "$LOG"
   echo "ppl|$id|$(printf '%s\n' "$out" | sed -n 's/^perplexity: \([0-9.]*\) .*/\1/p' | head -1)" >> "$RAW"
+  # Les modèles qui partagent K=V sur leurs couches globales (Gemma 4 12B, 26B-A4B, 31B) : leur perplexité ne se
+  # compare pas à celle des autres, et le conseil l'en avertit (2026-12-07).
+  printf '%s\n' "$out" | grep -q "shared K=V" && echo "kveq|$id" >> "$RAW" || true
 done
 # L'épreuve : 40 questions en français, une note sur 100 par modèle (de quelques secondes à quelques minutes chacun).
 # Puis les 32 sondes de cybersécurité (7.21.0) : la note de chaque modèle va dans $CYBER_JSON, que lit le conseil.

@@ -2,6 +2,28 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.11.0 — 7 décembre 2026
+
+### Banc des modèles
+
+- **Les perplexités qui ne se comparent pas sont marquées dans le conseil de la semaine.** Certains modèles
+  partagent leurs clés et leurs valeurs sur leurs couches globales — c'est le cas des Gemma 4 12B, 26B-A4B et
+  31B, dont le fichier n'a pas de matrice de valeurs à ces couches. Ce partage économise la moitié de la mémoire
+  de conversation des couches concernées et se paie en finesse de prédiction, sans nuire à la justesse des
+  réponses : leur perplexité va de 386 à 14 393 là où les autres modèles se tiennent entre 9 et 70, alors que leur
+  note à l'épreuve de 40 questions atteint 98 et 100 sur 100. Le tableau de la semaine marque désormais ces
+  perplexités d'un appel de note, la note en donne la raison, et la phrase du conseil envoyée par mail le précise.
+  Le moteur détecte le partage à la lecture du modèle, sans mesure supplémentaire ; la décision du conseil, elle,
+  ne reposait déjà plus sur la perplexité mais sur la note à l'épreuve.
+
+### Corrections
+
+- **Le test complet dit pourquoi le port réseau d'essai n'a pas été ouvert.** Quand un autre programme occupe ce
+  port, le service l'écrit dans son journal ; le test ne le lisait pas et laissait deux requêtes expirer, soit
+  66 secondes d'attente et un échec muet. Il lit maintenant le journal avant toute attente et nomme la cause.
+
+---
+
 ## 8.10.0 — 7 décembre 2026
 
 ### Atelier

@@ -87,6 +87,9 @@ namespace gulliver
             std::map<std::string, std::string> names, where;
             std::map<std::string, bool> image;
             std::map<std::string, double> ppl, quiz, write;
+            // Les modèles qui partagent K=V sur leurs couches globales (Gemma 4 12B, 26B-A4B, 31B, lignes
+            // « kveq|id » du banc) : leur perplexité est juste mais ne se compare pas à celle des autres.
+            std::set<std::string> kveq;
             std::map<std::pair<std::string, std::string>,
                      std::map<std::string, std::vector<std::pair<std::string, std::string>>>> runs;
             std::string previous;
@@ -139,6 +142,7 @@ namespace gulliver
                     if (auto v = to_double(p[2])) (p[0] == "ppl" ? d.ppl : d.quiz)[p[1]] = *v;
                     continue;
                 }
+                if (p.size() == 2 && p[0] == "kveq") { d.kveq.insert(p[1]); continue; }
                 if (p.size() != 8) continue;
                 const std::string& mid = p[0];
                 if (!seen.count(mid)) { seen.insert(mid); d.order.push_back(mid); }
@@ -444,6 +448,8 @@ namespace gulliver
             e["write_512"] = d.write.count(m) ? json(d.write.at(m)) : json(nullptr);
             e["read_4096"] = num_or_null(d.get(m, "4096", "q8", 0));
             e["perplexity"] = d.ppl.count(m) ? json(d.ppl.at(m)) : json(nullptr);
+            // Dit seulement quand c'est faux : sans la ligne « kveq », la sortie reste celle d'avant.
+            if (d.kveq.count(m)) e["perplexity_comparable"] = json(false);
             e["quiz"] = d.quiz.count(m) ? json(d.quiz.at(m)) : json(nullptr);
             e["image"] = json(d.image.count(m) ? d.image.at(m) : false);
             json s = json::object();
@@ -581,8 +587,24 @@ namespace gulliver
             line("| " + d.names.at(m) + tag + " | " + (d.where.at(m) == "gpu" ? "GPU" : "processeur")
                  + " | " + fmt(d.get(m, "512", "q8", 0)) + " | " + fmt(d.get(m, "4096", "q8", 0))
                  + " | " + fmt(d.get(m, "512", "q8", 1)) + " | " + fmt(d.get(m, "4096", "q8", 1))
-                 + " | " + ecart + " | " + (d.ppl.count(m) ? two(d.ppl.at(m)) : "—")
+                 + " | " + ecart + " | "
+                 + (d.ppl.count(m) ? two(d.ppl.at(m)) + (d.kveq.count(m) ? " †" : "") : std::string("—"))
                  + " | " + quiz_text(d, m) + " | " + mem + " |");
+        }
+
+        /*
+            L'appel de note des perplexités qui ne se comparent pas (2026-12-07).  Écrit seulement si un modèle du
+            tableau est concerné : sans lui, la sortie reste celle d'avant, octet pour octet.
+        */
+        {
+            bool marque = false;
+            for (const std::string& m : order) if (d.kveq.count(m) && d.ppl.count(m)) { marque = true; break; }
+            if (marque)
+            {
+                line();
+                line("† Ce modèle partage ses clés et ses valeurs sur ses couches globales : sa perplexité est juste, "
+                     "mais elle ne se compare pas à celle des autres. Sa note à l'épreuve, elle, se compare.");
+            }
         }
 
         // Section « comme un utilisateur » (si --service).
@@ -641,7 +663,9 @@ namespace gulliver
         {
             const std::string& m = a.id;
             std::string p;
-            if (d.ppl.count(m)) p += ", perplexité " + two(d.ppl.at(m));
+            if (d.ppl.count(m))
+                p += ", perplexité " + two(d.ppl.at(m))
+                   + (d.kveq.count(m) ? " (non comparable : K=V partagés sur les couches globales)" : "");
             if (d.quiz.count(m)) p += ", épreuve " + quiz_text(d, m);
             line("- **" + labels.at(a.role) + "** : **" + d.names.at(m) + "**, écriture " + fmt(d.write.at(m))
                  + " jetons/s après 512 tokens" + p + " ; mémoire de conversation conseillée : "
