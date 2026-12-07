@@ -1434,8 +1434,11 @@ fait pendant que le processeur travaille vaut mieux qu'un calcul rapide qui occu
 comparaison « qui est le plus rapide sur cette forme » ne suffit donc plus à décider où mettre un calcul ; il faut
 d'abord savoir si quelqu'un l'attend.
 
-**L'état du chantier** : à vérifier par une mesure de bout en bout contre le binaire d'avant, comme après l'étape 7.
-En ordre de grandeur, 540 → 982 tokens/s, soit **×1,8**.
+**L'état du chantier, vérifié de bout en bout** (même séance, quatre tours alternés, le binaire d'avant le chantier
+gardé exprès) : A 550, 549, 541, 539 tokens/s (moyenne 544,75) ; B 1008, 997, 998, 1004 (moyenne **1 001,75**).
+**×1,84, +83,9 %**, sans chevauchement, et les dix premiers pas **identiques chiffre pour chiffre** entre les deux
+binaires — après huit étapes, cinq blocs de calcul portés sur le GPU, une réduction réécrite et huit calculs laissés
+en vol.
 
 ## Étape 5 — les couches, passe arrière
 

@@ -8,7 +8,7 @@ Ce qui vient ensuite, dans l'ordre. Écrite le 2026-11-19, le jour où le Mac mi
 | 2 | Le reste en attente du Mac mini | à faire après la partie 1 |
 | 3 | L'atelier : affiner, alléger et créer des modèles | à faire après la partie 2 |
 | 4 | Intégrer Temper dans Gulliver : campagnes d'évaluation de sécurité des modèles, interface, pont MCP, rapports | à faire ; ordre à fixer par l'humain (demande du 2026-12-03) ; droits de publication à confirmer d'abord |
-| 5 | L'archive de dlib : ce qu'il reste à en tirer sur Mac, et les idées propres à Apple Silicon | **en cours** : X1 (distillation sur les distributions), puis X9 avec I5 (l'entraîneur sur le GPU) ; ordre fixé par l'humain le 2026-12-05 |
+| 5 | L'archive de dlib : ce qu'il reste à en tirer sur Mac, et les idées propres à Apple Silicon | **en cours** : X1 fini, X9 avec I5 (l'entraîneur sur le GPU) aux étapes 0 à 8, ×1,84 ; ordre fixé par l'humain le 2026-12-05 |
 | Fil rouge | Rendre Gulliver indépendant de dlib, un morceau à la fin de chaque chantier | à faire, à partir de la fin de la partie 1 |
 
 ---
@@ -386,8 +386,8 @@ gradients) : ce sont les mêmes dimensions qui ont rendu le rejeu des leçons co
 regarder — mais **la part exacte du temps n'est pas mesurée** ; elle le sera par instrumentation du chemin processeur,
 sur une machine au repos, avant d'écrire la moindre ligne de Metal.
 
-**Avancement (2026-12-07)** : **étapes 0 à 7 faites** (Gulliver 8.6.0 à 8.9.5), l'entraînement de l'apprenti
-passant de **540,75 à 817 tokens/s, ×1,51** — chiffre vérifié de bout en bout, le binaire d'avant le chantier
+**Avancement (2026-12-07)** : **étapes 0 à 8 faites** (Gulliver 8.6.0 à 8.9.6), l'entraînement de l'apprenti
+passant de **544,75 à 1 001,75 tokens/s, ×1,84** — chiffre vérifié de bout en bout, le binaire d'avant le chantier
 (8.6.1) et celui d'après mesurés en alternance dans la même séance, avec les dix premiers pas **identiques chiffre
 pour chiffre** entre les deux. L'étape 0 a mesuré, et corrigé la
 reconnaissance ci-dessus : le bloc du vocabulaire ne pèse que **17,1 %** du temps, les gros produits des couches
@@ -416,11 +416,18 @@ sans un noyau Metal de plus, et il passe devant tout le reste ; la norme des gra
 été faites** : l'étape 4 ter a sommé la norme par blocs de taille fixe (+2,8 %, phase ×22, résultat indépendant du
 nombre de fils), et l'étape 7 a supprimé les attentes dont le résultat n'est lu qu'à la fin du lot — les quatre
 gradients de poids partent au GPU sans être attendus, le processeur enchaînant sur l'attention de la couche
-(**+10,4 %**, `commands::flush()` et deux tampons dédoublés sur cinq). **Reste** : le **pipeline des leçons**, seul
+(**+10,4 %**, `commands::flush()` et deux tampons dédoublés sur cinq). **L'étape 8 a renversé la conclusion de
+l'étape 0** : les quatre gradients de poids de l'attention passent au GPU **bien qu'il y perde 15 %**, parce que
+personne n'attend leur résultat avant la fin du lot et qu'un calcul que personne n'attend ne coûte plus le temps
+qu'il prend ; les quatre projections de l'aller, elles, restent sur le processeur, puisqu'on les attend. **+22,9 %**
+(798,5 → 981,75 tokens/s, quatre tours alternés sans chevauchement), trois fois plus que le plan n'annonçait — son
+estimation déduisait la part de ces quatre gradients d'un relevé pris **avant** le passage du MLP au GPU. La règle
+qui en sort : un calcul va au calculateur **libre**, pas au plus rapide ; la comparaison « qui est le meilleur sur
+cette forme » ne décide qu'une fois qu'on sait si quelqu'un attend. **Reste** : le **pipeline des leçons**, seul
 moyen de recouvrir les 15,7 s d'attente de la passe avant (20,1 % du pas), l'**attention tête par tête** (~13 % à
 143 GFLOP/s) et l'**entraînement en demi-précision**. Toutes les étapes ont gardé la justesse **identique chiffre
 pour chiffre**, et chacune a son témoin dans le même binaire (`ATELIER_GPU=0`, `ATELIER_NORME_SEQ=1`,
-`ATELIER_RECOUVRE=0`) — sans quoi trois des gains mesurés auraient été mal jugés.
+`ATELIER_RECOUVRE=0`, `ATELIER_ATTN_DW=0`) — sans quoi trois des gains mesurés auraient été mal jugés.
 
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul

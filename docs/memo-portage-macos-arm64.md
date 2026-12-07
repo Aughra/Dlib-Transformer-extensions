@@ -118,10 +118,14 @@ l'arrête après N pas sans écrire de modèle, et le tirage étant déterminist
 l'accord et la norme des gradients de chaque pas se comparent **chiffre pour chiffre**. `ATELIER_GPU_MIN` donne en
 millions de termes la taille au-dessous de laquelle un produit reste sur le processeur (100 depuis Gulliver 8.9.0,
 1 000 avant) : ce n'est qu'un garde-fou, le choix des calculs portés venant de l'endroit du code. Au 2026-12-07,
-l'entraînement de l'apprenti Granite 4.0 350M va à **755 tokens/s** sur le GPU contre 586 au témoin `ATELIER_GPU=0`
-(dix pas, lots de 16, Mac mini M5 Pro). Deux témoins servent à mesurer un changement sans
-comparer deux séances, ce qui est la seule façon juste : `ATELIER_GPU=0` rend tout le calcul au processeur, et
-`ATELIER_NORME_SEQ=1` rend à la norme des gradients sa boucle séquentielle (Gulliver 8.9.2).
+l'entraînement de l'apprenti Granite 4.0 350M va à **1 002 tokens/s** (dix pas, lots de 16, Mac mini M5 Pro),
+contre 545 avant le chantier X9 : ×1,84, mesuré en alternance avec le binaire d'avant dans la même séance.
+**Quatre témoins** servent à mesurer un changement sans comparer deux séances, ce qui est la seule façon juste :
+`ATELIER_GPU=0` rend tout le calcul au processeur, `ATELIER_NORME_SEQ=1` rend à la norme des gradients sa boucle
+séquentielle (Gulliver 8.9.2), `ATELIER_RECOUVRE=0` attend chaque envoi au GPU au lieu de laisser en vol les
+gradients de poids (8.9.4), et `ATELIER_ATTN_DW=0` rend au processeur les quatre gradients de poids de l'attention
+(8.9.6). Trois des gains de ce chantier auraient été mal jugés sans eux : un relevé par phase dit **où** le temps
+passe, jamais **si** un changement gagne.
 
 ## État constaté
 

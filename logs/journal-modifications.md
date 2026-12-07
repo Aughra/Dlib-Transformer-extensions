@@ -1,3 +1,12 @@
+## 2026-12-07 — Remesurer le chantier X9 de bout en bout (×1,84) et écrire l'épisode 83
+
+- **Quoi** : la mesure de bout en bout refaite après l'étape 8, le binaire d'**avant** le chantier (Gulliver 8.6.1, gardé exprès) contre le 8.9.6, quatre tours alternés dans la même séance : A 550, 549, 541, 539 tokens/s (moyenne 544,75) ; B 1008, 997, 998, 1004 (moyenne **1 001,75**) : **+83,9 %, ×1,84**, sans chevauchement. Perte, accord et norme des gradients au dixième pas **identiques chiffre pour chiffre entre les deux binaires**. Et l'épisode 83 du blog, « le calcul donné au plus lent ».
+- **Fichiers** : `blog/83-le-calcul-donne-au-plus-lent.md`, `blog/README.md`, `logs/plan-x9-entraineur-gpu.md`, `docs/notes-pour-l-auteur.md`, `docs/differences-mac-windows.md`, `docs/feuille-de-route.md`, `docs/memo-portage-macos-arm64.md`, `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`.
+- **Pourquoi** : le chiffre de bout en bout portait encore le ×1,51 mesuré après l'étape 7 ; l'ajouter aux +22,9 % de l'étape 8 aurait été une chaîne de rapports, pas une mesure. Le mémo du portage annonçait quant à lui 755 tokens/s et deux témoins, chiffres de l'étape 4.
+- **Étapes** : `bash build/x9/mesure-bout.sh` (charge 1,3 au départ, 4,5 à la fin) ; report du chiffre vérifié dans le bilan des notes pour l'auteur, le tableau des différences, la feuille de route, le mémo (quatre témoins désormais) et les sujets ouverts ; épisode 83 et son entrée au sommaire.
+- **Ce que la mesure apprend en plus du chiffre** : le gain de l'étape 8, mesuré seul, était de +22,9 % ; de bout en bout le chantier passe de ×1,51 à ×1,84, soit +21,9 % — les deux concordent, ce qui n'allait pas de soi, les gains antérieurs ayant plusieurs fois été surestimés par la chaîne.
+- **Version** : aucune (documentation et blog).
+
 ## 2026-12-07 — Gulliver 8.9.6 : confier au GPU un calcul où il perd, +22,9 %
 
 - **Quoi** : les quatre gradients de poids de l'attention (`dW_o`, `dW_q`, `dW_k`, `dW_v`) passent au GPU et y sont laissés en vol, alors même que le GPU y est **15 % plus lent** qu'Accelerate ; le processeur enchaîne aussitôt sur `dO` et les trois `dxn`, qui sont le chemin critique. Les quatre projections de l'aller restent sur le processeur, puisqu'on les attend. Quatre tours alternés, témoin `ATELIER_ATTN_DW=0` : A 812, 758, 821, 803 tokens/s (moyenne 798,5) ; B 943, 995, 992, 997 (moyenne **981,75**) : **+22,9 %**, sans aucun chevauchement.
