@@ -1,3 +1,37 @@
+## 2026-12-07 — Chevaucher les seize leçons d'un lot : +39,1 %, et le chantier X9 à ×2,82 (Gulliver 8.10.0)
+
+- **Quoi** : pas 1 de l'étape 11. Les seize leçons d'un lot sont **mathématiquement indépendantes** — chacune lit
+  les mêmes poids, que rien ne modifie avant la fin du lot — et étaient pourtant traitées l'une après l'autre,
+  pendant que le processeur attendait le GPU 40,4 % du temps (pas 0, 8.9.9). La préparation de la leçon suivante
+  (cibles et passe avant) tourne désormais sur un second fil, **pendant** que la passe arrière de la courante
+  attend : **1 040,75 → 1 447,75 tokens/s, +39,1 %**, le plus gros gain d'une étape du chantier. Le témoin ne
+  varie que de 0,3 % entre ses quatre tours, et le **pire** tour du pipeline (1 371, sous une charge montée à 7,2)
+  dépasse encore de 32 % le meilleur du témoin. **Conception** : n'avancer que la passe avant garde la justesse au
+  bit sans aucune précaution, parce qu'elle n'écrit rien dans l'accumulateur de gradients — deux accumulateurs
+  sommés à la fin auraient réassocié la somme des seize contributions et changé le dernier bit. **Coût** : 1,5 Gio
+  (pointe de 12 498 à 14 061 Mio). **Bilan du chantier, de bout en bout** : 8.6.1 contre 8.10.0 en alternance dans
+  la même séance, **548,25 → 1 545 tokens/s, ×2,82**, sans chevauchement des plages, et perte, accord et norme des
+  gradients identiques chiffre pour chiffre après onze étapes. **Mesure de la 8.9.8 refaite au repos** et son point
+  ouvert clos : **+5,5 %** (982,5 → 1 036,75, B gagnant aux quatre tours), davantage que les +3,3 % de la séance
+  perturbée — écarter une mesure polluée avait *sous-estimé* le gain.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `gulliver/common/version.h`, `gulliver/CMakeLists.txt`,
+  `gulliver/web/openapi.json`, `gulliver/anonymisation/web/openapi.json`, `gulliver/web/changelog.md`,
+  `blog/84-les-seize-lecons-qui-sattendaient.md`, `blog/README.md`, `docs/notes-pour-l-auteur.md`,
+  `docs/differences-mac-windows.md`, `docs/feuille-de-route.md`, `docs/memo-portage-macos-arm64.md`,
+  `logs/plan-x9-entraineur-gpu.md`, `logs/reprise.md`, `build/x9/mesure11.sh`.
+- **Pourquoi** : le pas 0 avait montré que les deux calculateurs se relaient au lieu de travailler ensemble. Le
+  seul moyen de remplir l'attente du processeur était d'y mettre du travail qui ne dépende de rien de ce que la
+  leçon courante produit — et les leçons d'un lot sont exactement cela.
+- **Étapes** : trois états partagés vérifiés par lecture avant d'écrire (objets Metal remplis à l'initialisation,
+  `MPSMatrixMultiplication` créé par appel, ouverture du GPU en statique locale protégée par le langage : aucun
+  verrou nécessaire) ; écriture ; **un bug trouvé en relisant avant de compiler** — la parité désignait le second
+  jeu de tableaux quand le pipeline était éteint, c'est-à-dire que le témoin de mesure aurait planté ;
+  compilation sans avertissement ; `verifier` inchangé (6,97e-07, 1,1e-05, 0, 1,26e-12) ; dix pas identiques
+  chiffre pour chiffre ; mesure alternée ; empreinte mémoire des deux modes ; bilan de bout en bout ; version,
+  notes de version, épisode 84 du blog, notes pour l'auteur (changement 74), tableau des différences, feuille de
+  route, mémo de portage ; test complet ; commit et push. Signalé dans le programme : sous pipeline, le relevé par
+  phase additionne deux fils et ses **parts** n'ont plus de sens — il le dit lui-même et renvoie au témoin.
+
 ## 2026-12-07 — Mesurer l'occupation réelle du GPU : 54,6 %, et le chantier change de nature (Gulliver 8.9.9)
 
 - **Quoi** : pas 0 de l'étape 11. Trois insertions dans l'entraîneur relèvent le temps où le GPU a réellement

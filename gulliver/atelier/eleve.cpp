@@ -75,6 +75,21 @@ namespace
     */
     const bool profil_mm = []() { const char* e = std::getenv("ATELIER_PROFIL"); return e && *e == '1'; }();
 
+    /*
+        Le pipeline des leçons (chantier X9, étape 11).  Le pas 0 a mesuré que le GPU ne calcule que 54,6 % du
+        temps et que le processeur en attend 40,4 % : les deux calculateurs se relaient au lieu de travailler
+        ensemble.  Les 16 leçons d'un lot étant **mathématiquement indépendantes** — elles lisent les mêmes poids,
+        que rien ne modifie avant la fin du lot —, la passe avant de la suivante peut tourner pendant la passe
+        arrière de la courante.  Elle le peut **sans toucher à la justesse** : la passe avant n'écrit rien dans
+        l'accumulateur de gradients, de sorte que les seize contributions s'y ajoutent toujours dans l'ordre des
+        leçons.  ATELIER_PIPELINE=0 revient à l'enchaînement séquentiel, dans le même binaire.
+    */
+    const bool pipeline = []() {
+        const char* e = std::getenv("ATELIER_PIPELINE");
+        return !(e && *e == '0');
+    }();
+
+
     struct site_mm
     {
         std::atomic<uint64_t> ns{ 0 }, appels{ 0 }, termes{ 0 };   // termes : la somme des M·N·K
@@ -314,6 +329,16 @@ namespace
             std::printf(", pour %.3f s d'entraînement (%.1f %% ; le reste est le chargement, la validation et "
                         "l'affichage)", mural, 100.0 * static_cast<double>(total) / 1e9 / mural);
         std::printf("\n");
+        /*
+            Sous le pipeline des leçons (étape 11), la préparation de la leçon suivante tourne sur un second fil :
+            ses phases s'ajoutent à celles du fil principal et le total dépasse le temps écoulé.  Les compteurs
+            restent justes un à un — ils sont atomiques —, mais leurs **parts** ne veulent plus rien dire.  Le dire
+            vaut mieux que laisser lire un tableau qui somme à 140 %.
+        */
+        if (pipeline)
+            std::printf("    (pipeline des leçons actif : la préparation de la leçon suivante tourne sur un second"
+                        " fil, donc les phases s'additionnent au-delà du temps écoulé ; pour un relevé dont les"
+                        " parts ont un sens, ATELIER_PIPELINE=0)\n");
     }
 
     /*
@@ -1772,10 +1797,20 @@ namespace
             des dix premiers pas le vérifie chiffre pour chiffre.
         */
         calcul<float> c(w);
+        /*
+            Le second jeu, pour le pipeline (étape 11) : un objet de calcul ne tient qu'une **référence** aux
+            poids, donc le dédoubler ne duplique que les tableaux de travail et les gardes, jamais les 350
+            millions de paramètres.  Il n'est alloué que si le pipeline sert : ses gardes pèsent plusieurs
+            centaines de mégaoctets, et un entraînement séquentiel n'a pas à les payer.
+        */
+        std::unique_ptr<calcul<float>> c2;
+        if (pipeline) c2 = std::make_unique<calcul<float>>(w);
+        calcul<float>* jeux[2] = { &c, c2.get() };
         const auto t0 = clock_type::now();
         long tokens_vus = 0;
-        std::vector<long> rows;
-        std::vector<int> targets;
+        // Un jeu par leçon en vol (étape 11) : la préparation de la suivante écrit dans le sien.
+        std::vector<long> rows_j[2];
+        std::vector<int> targets_j[2];
         oublier_profil_mm();
         for (long e = 0; e < epoques; ++e)
         {
@@ -1788,25 +1823,46 @@ namespace
                 for (size_t i = a; i < z; ++i) n_cibles += static_cast<long>(train[ordre[i]].tokens.size()) - train[ordre[i]].prompt;
                 double somme = 0;
                 long ok = 0;
+                /*
+                    Le pipeline des leçons (étape 11) : préparer une leçon, c'est choisir ses cibles puis faire sa
+                    passe avant, et cela ne touche ni l'accumulateur de gradients ni rien que les autres leçons
+                    lisent.  On le fait donc **à l'avance**, sur un fil, pendant que la passe arrière de la leçon
+                    courante occupe le GPU — qui n'est occupé qu'à 54,6 % du temps, pendant que le processeur en
+                    attend 40,4 %.  L'ordre des accumulations dans `d` ne change pas : la justesse reste identique
+                    au bit.
+                */
+                auto preparer = [&](size_t i, int jeu) {
+                    const lecon& l = train[ordre[i]];
+                    { chrono_phase ph(PH_LOT); cibles(l, rows_j[jeu], targets_j[jeu]); }
+                    { chrono_phase ph(PH_AVANT); jeux[jeu]->avant(l.tokens, rows_j[jeu]); }
+                };
+                preparer(a, 0);   // la première leçon n'a rien à recouvrir
                 for (size_t i = a; i < z; ++i)
                 {
                     const lecon& l = train[ordre[i]];
-                    { chrono_phase ph(PH_LOT); cibles(l, rows, targets); }
-                    { chrono_phase ph(PH_AVANT); c.avant(l.tokens, rows); }
+                    // Sans pipeline, un seul jeu existe : la parité ne doit pas désigner le second, qui est nul.
+                    const int jeu = pipeline ? static_cast<int>((i - a) % 2) : 0;
+                    const int suivant = pipeline ? 1 - jeu : 0;
+                    // La suivante part devant, si le pipeline sert et qu'il en reste une.
+                    std::thread avance;
+                    if (pipeline && i + 1 < z)
+                        avance = std::thread([&preparer, i, suivant]() { preparer(i + 1, suivant); });
                     cible_douce douce;
                     douce.tok = l.dist_tok.data();
                     douce.prob = l.dist_p.data();
                     douce.k = l.k;
                     douce.lambda = lambda;
                     const bool utilisable = l.k > 0 && lambda > 0
-                        && static_cast<long>(l.dist_tok.size()) >= static_cast<long>(targets.size()) * l.k;
+                        && static_cast<long>(l.dist_tok.size()) >= static_cast<long>(targets_j[jeu].size()) * l.k;
                     {
                         chrono_phase ph(PH_PERTE);
-                        somme += c.perte(targets, ok, 1.0f / static_cast<float>(n_cibles),
-                                         utilisable ? &douce : nullptr);
+                        somme += jeux[jeu]->perte(targets_j[jeu], ok, 1.0f / static_cast<float>(n_cibles),
+                                                  utilisable ? &douce : nullptr);
                     }
-                    { chrono_phase ph(PH_ARRIERE); c.arriere(l.tokens, d); }
+                    { chrono_phase ph(PH_ARRIERE); jeux[jeu]->arriere(l.tokens, d); }
                     tokens_vus += static_cast<long>(l.tokens.size());
+                    if (avance.joinable()) avance.join();
+                    else if (!pipeline && i + 1 < z) preparer(i + 1, suivant);
                 }
                 // Norme des gradients bornée à 1, puis AdamW.
                 double nn = 0;

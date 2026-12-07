@@ -4,6 +4,22 @@
 
 ## État actuel
 
+- **2026-12-07 : Gulliver 8.10.0, étape 11 pas 1 — les seize leçons d'un lot se chevauchent, +39,1 %, et le
+  chantier X9 atteint ×2,82.** Les leçons d'un lot sont mathématiquement indépendantes et étaient traitées l'une
+  après l'autre ; la préparation de la suivante (cibles et passe avant) tourne maintenant sur un second fil
+  **pendant** que la passe arrière de la courante attend le GPU. **1 040,75 → 1 447,75 tokens/s** (quatre tours
+  alternés, témoin `ATELIER_PIPELINE=0` ; le témoin ne varie que de 0,3 %, et le pire tour du pipeline dépasse de
+  32 % son meilleur). **Justesse identique chiffre pour chiffre** — n'avancer que la passe avant la préserve sans
+  précaution, puisqu'elle n'écrit rien dans l'accumulateur de gradients. Coût 1,5 Gio (12 498 → 14 061 Mio).
+  **De bout en bout** : 8.6.1 contre 8.10.0 en alternance, **548,25 → 1 545, ×2,82**, sans chevauchement des
+  plages, mêmes chiffres de perte, d'accord et de norme après onze étapes ; un entraînement complet passe
+  d'environ 1 h 45 à une quarantaine de minutes. **Point ouvert de la 8.9.8 clos** : refait au repos, **+5,5 %**
+  (982,5 → 1 036,75, B aux quatre tours) — écarter une mesure polluée avait sous-estimé le gain.
+  **Ce qui reste du chantier X9** : l'attention tête par tête et la demi-précision, qui demandent des noyaux Metal
+  dans un fichier partagé avec le moteur et menaceraient pour la première fois l'égalité au bit. **Validation
+  encore à faire** : un entraînement **complet** sous pipeline, comparé à l'élève 4, pour prouver que les 570 pas
+  (et pas seulement les dix premiers) donnent le même modèle.
+
 - **2026-12-07 : Gulliver 8.9.9, étape 11 pas 0 — le GPU n'est occupé qu'à 54,6 %, et le chantier change de
   nature.** L'instrument manquait depuis le début du chantier : Metal horodate chaque envoi, et l'atelier en
   additionne les durées (`ATELIER_PROFIL=1`). **Le GPU calcule 32,361 s sur 59,288 s, soit 54,6 %, et c'est un
@@ -397,7 +413,7 @@ Reprise terminée (blog : épisode 48). Réglages du relais réservés au Mac se
 
 ## Problèmes ouverts
 
-- **Le gain de l'étape 10 pas 1 reste à établir** (2026-12-07) : `s` gardé au lieu d'être refait donne **+3,3 %** sur trois tours alternés, mais le quatrième (703 tokens/s) a été perturbé — Unity tournait à 262 % et la charge est passée de 4,0 à 6,2 pendant la séance. Le chiffre concorde avec les 2,8 % du relevé par phase, et la justesse est identique chiffre pour chiffre, donc le code est gardé ; **mais la mesure est à refaire sur machine calme** (`bash build/x9/mesure10.sh`, témoin `ATELIER_S_GARDE=0`) avant d'afficher le gain dans les documents. Les notes pour l'auteur et le tableau des différences n'en portent pour l'instant que la mention « indiqué, non établi ».
+- ~~Le gain de l'étape 10 pas 1 reste à établir~~ : **clos le 2026-12-07 à 13 h 50**. Refait sur machine calme (charge 1,9), quatre tours alternés : A 1003/996/975/956 (982,5), B 1046/1035/1034/1032 (1036,75), **B gagnant aux quatre tours** — **+5,5 %**, davantage que les +3,3 % de la séance perturbée et que les 2,8 % du relevé. Écarter une mesure polluée avait **sous-estimé** le gain. Chiffre porté dans les notes pour l'auteur, le tableau des différences et la feuille de route.
 - **Banc de la page** (relevé le 2026-12-01) : `page_test.sh` sort avec le code 1 alors que tous ses scénarios passent, parce que `regress` et `images` relèvent des erreurs de console attendues (401 d'un mauvais mot de passe essayé exprès, 422 d'une extraction refusée). Déjà le cas avant la 7.38.0 (vérifié avec l'ancien `layout.js`). À corriger dans le banc : ignorer les erreurs que le scénario provoque lui-même.
 - **Sécurité, choix assumé** (2026-11-11) : sur le Mac, le service n'a ni jeton d'administration ni contrôle `Host` / `Origin` (un site piégé ouvert dans un navigateur du Mac pourrait le piloter) ; l'accès réseau (port 8444, http) est **sans mot de passe** à la demande de l'humain, et le trafic passe en clair ; **depuis la 5.0.0 (2026-11-15), le mot de passe n'existe plus du tout** (« enlève les mots de passe partout »). À remettre si l'usage change ; le risque est écrit dans les notes de version.
 - **Relais** (2026-11-16) : depuis la 5.4.1, ses réglages et son essai ne sont acceptés que du Mac lui-même (port HTTPS local, Host local, Origin absente ou celle de la page ; 403 `relay_mac_only` sinon). Reste ouvert, par choix : tout appareil du Wi-Fi (accès réseau sans mot de passe) peut envoyer une discussion par un relais déjà réglé, donc dépenser le crédit de la clé, sans pouvoir la lire ni changer où elle va.

@@ -450,13 +450,26 @@ lourd n'était pas celui qu'on visait : la passe arrière **recalculait** `s = s
 calculé, et ce recalcul coûte **1,724 s, soit 2,4 fois le même calcul à l'aller**, parce qu'au retour `g` et `u`
 arrivent froids de la garde (184 Mo) au lieu de sortir du GPU. Le pas 1 est donc devenu **garder `s`** plutôt que
 porter la porte SiLU sur le GPU : aucun noyau Metal, justesse identique au bit, 92 Mo de plus, et le dédoublement
-de tampons par parité de l'étape 7 **disparaît**. Gain **+3,3 % indiqué** (trois tours alternés valides sur
-quatre ; la machine n'était pas au repos, **mesure à refaire**). **Reste du travail élémentaire** : 3,4 s (5,6 %)
+de tampons par parité de l'étape 7 **disparaît**. Gain **+5,5 %, établi** : quatre tours alternés sur machine
+calme (charge 1,9), A 1003/996/975/956 contre B 1046/1035/1034/1032, B gagnant aux quatre tours — davantage que
+les 2,8 % du relevé. **Reste du travail élémentaire** : 3,4 s (5,6 %)
 en normalisations, rotations, porte, dérivées et additions, qui demanderaient des noyaux Metal dans un fichier
 partagé avec le moteur et menaceraient le critère de justesse au bit — à faire en dernier. Le chantier X9 est donc
 dans ses **rendements décroissants** : 29 % puis 22,9 % aux étapes 4 et 8, 2,8 % ici.
 
-**Étape 11 planifiée (2026-12-07) : le pipeline des leçons** — le plus gros gisement restant, et le relevé le
+**Étape 11 faite (2026-12-07, Gulliver 8.9.9 et 8.10.0) : le pipeline des leçons, +39,1 %, le plus gros gain du
+chantier.** Le pas 0 a d'abord mesuré ce qu'aucun instrument ne disait : **le GPU ne calcule que 54,6 % du temps**
+(32,361 s sur 59,288 s, et c'est un majorant) tandis que le **processeur attend 40,4 %** du sien. Les deux
+calculateurs se relaient au lieu de travailler ensemble. Le pas 1 fait donc tourner la préparation de la leçon
+suivante — cibles et passe avant — sur un second fil, **pendant** que la passe arrière de la courante attend le
+GPU : **1 040,75 → 1 447,75 tokens/s** (quatre tours alternés, témoin `ATELIER_PIPELINE=0` ; le pire tour du
+pipeline dépasse de 32 % le meilleur du témoin), **justesse identique chiffre pour chiffre**, coût 1,5 Gio de
+mémoire. Ce que la conception doit au plan : n'avancer que la passe avant garde le critère fort intact, parce
+qu'elle n'écrit rien dans l'accumulateur de gradients — deux accumulateurs sommés à la fin auraient réassocié la
+somme des seize leçons et changé le dernier bit. **Ce que le pas 0 a aussi fermé** : porter davantage de calcul sur
+le GPU n'est plus le sujet, et l'attention tête par tête (17,5 %) n'est plus la cible qu'elle paraissait.
+
+**Le plan de l'étape 11, tel qu'il était avant d'être exécuté** : le pipeline des leçons — le plus gros gisement restant, et le relevé le
 désigne sans ambiguïté : le processeur **attend le GPU 24,243 s sur 61,219 s, soit 39,6 % du pas**, alors que les
 16 leçons d'un lot sont mathématiquement indépendantes et pourtant traitées l'une après l'autre. La conception
 retenue sur trois ne recouvre que la **passe avant** de la leçon suivante, parce qu'elle n'écrit rien dans

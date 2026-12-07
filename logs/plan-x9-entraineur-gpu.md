@@ -1888,6 +1888,58 @@ inutile.
   n'est pas un plan, c'est une intention.
 
 
+## Le chantier X9 de bout en bout, après onze étapes : **×2,82** (2026-12-07)
+
+Les deux binaires mesurés en alternance dans la même séance, A = 8.6.1 (avant le chantier), B = 8.10.0 :
+
+| | A, 8.6.1 | B, 8.10.0 |
+|---|---|---|
+| Tours | 547 · 551 · 544 · 551 | 1 504 · 1 561 · 1 551 · 1 564 |
+| **Moyenne** | **548,25** | **1 545** |
+
+**×2,82**, sans chevauchement des plages (A au plus 551, B au moins 1 504). Perte, accord et norme des gradients
+**identiques chiffre pour chiffre** entre les deux binaires : onze étapes, dont le transport de blocs entiers de
+calcul sur le GPU et un changement de concurrence, sans déplacer un bit. Un pas d'entraînement complet passe ainsi
+d'environ 1 h 45 à une quarantaine de minutes.
+
+À noter : B donne 1 545 ici contre 1 447,75 dans la mesure du pas 1. Les deux sont justes dans leur séance — les
+tours de A durent 143 s ici contre 84 s là, ce qui change l'échauffement de la puce entre deux tours de B. C'est
+pourquoi un chiffre ne vaut que comparé à son témoin **de la même séance**, et pourquoi les deux sont rapportés
+tels quels plutôt qu'harmonisés.
+
+## Ce que l'étape 11 a donné, pas 1 : **+39,1 %**, le plus gros gain du chantier (2026-12-07)
+
+Quatre tours alternés, machine calme au départ (charge 2,9), témoin `ATELIER_PIPELINE=0` dans le même binaire :
+
+| | A, séquentiel | B, pipeline |
+|---|---|---|
+| Tour 1 | 1 042 | 1 467 |
+| Tour 2 | 1 041 | 1 463 |
+| Tour 3 | 1 039 | **1 490** |
+| Tour 4 | 1 041 | 1 371 (charge montée à 7,2) |
+| **Moyenne** | **1 040,75** | **1 447,75** |
+
+**+39,1 %.** Le témoin est remarquablement stable (1 039 à 1 042, soit 0,3 % d'écart), ce qui rend la comparaison
+nette ; et le **pire** tour du pipeline, mesuré sous une charge de 7,2, dépasse encore de 32 % le meilleur du
+témoin. Justesse **identique chiffre pour chiffre** aux quatre tours (`loss 1.7901, agreement 60.80 %, gradient
+norm 7.836`), `verifier` inchangé (6,97e-07, 1,1e-05, 0, 1,26e-12).
+
+**Pourquoi cela marche si bien** : le pas 0 avait mesuré 23,949 s d'attente du processeur sur un pas de 59,288 s.
+Le pipeline en récupère l'essentiel — 84 s de pas deviennent 67 s —, et l'explication tient en une phrase : pendant
+que la passe arrière d'une leçon attend le GPU, les cœurs sont **libres**, et la passe avant de la leçon suivante
+n'a besoin de rien de ce que la courante produit.
+
+**Ce que le résultat doit à la conception (c)** : n'avancer que la passe avant a gardé la justesse au bit sans
+aucune précaution particulière, parce que la passe avant n'écrit rien dans l'accumulateur de gradients. Les seize
+contributions s'y ajoutent toujours dans l'ordre des leçons. Aucun verrou, aucune somme réassociée, aucun seuil de
+tolérance à négocier : le critère fort du chantier est passé intact à travers un changement de concurrence, ce qui
+est rare et ne doit rien au hasard — c'est le tableau des trois conceptions, écrit avant la première ligne de
+code, qui l'a obtenu.
+
+**Un détail qui mérite d'être noté** : la première version écrite déréférençait le second jeu de tableaux quand le
+pipeline était éteint (la parité des leçons désignait un objet non alloué). Le témoin aurait planté au deuxième
+tour de mesure, et sans témoin il n'y a pas de résultat. Relire son propre code avant de compiler l'a trouvé.
+
 ## Ce que l'étape 11 a donné, pas 0 (2026-12-07)
 
 **Le GPU n'est occupé qu'à 54,6 % du temps, et c'est un majorant.** Relevé sur dix pas, machine calme (charge 1,75

@@ -1934,17 +1934,59 @@ Apple Silicon, et parce qu'elle corrige des conclusions que le fork avait publi�
   retire du code.
 - **Justesse** : même formule, mêmes entrées, donc le même bit — perte, accord et norme des gradients des pas 1, 5
   et 10 identiques **chiffre pour chiffre**, `verifier` inchangé, test complet 0 échec.
-- **Vitesse : indiquée, non établie.** Quatre tours alternés, témoin `ATELIER_S_GARDE=0` : A 982, 968, 969, 958
-  (969,25) ; B 1000, **703**, 1013, 992. Le 703 est une perturbation — la machine n'était pas au repos pendant la
-  séance (une autre application à 262 % du processeur, charge de 4,0 à 6,2). Les trois tours valides donnent
-  ~1 002, soit **+3,3 %**, concordant avec les 2,8 % du relevé ; la mesure est **à refaire au repos** avant d'être
-  affichée comme un résultat. Le code est gardé parce qu'il retire du travail et ne change pas un bit, non parce
-  que la mesure l'aurait établi.
+- **Vitesse : +5,5 %, établi.** Une première séance, machine non au repos (une autre application à 262 % du
+  processeur, charge de 4,0 à 6,2), avait donné A 982, 968, 969, 958 et B 1000, **703**, 1013, 992 : le 703 était
+  une perturbation, et le gain fut annoncé « indiqué, non établi » plutôt que calculé sur les trois tours
+  survivants. **Refaite au repos** (charge 1,9), quatre tours alternés, témoin `ATELIER_S_GARDE=0` : A 1003, 996,
+  975, 956 (982,5) ; B 1046, 1035, 1034, 1032 (1036,75), **B gagnant aux quatre tours**. Soit **+5,5 %** — plus
+  que les 2,8 % du relevé par phase, et plus que les +3,3 % de la séance perturbée : écarter une mesure polluée
+  avait sous-estimé le gain, non l'inverse. À noter aussi : A décroît de 1003 à 956 au fil de la séance (la puce
+  s'échauffe) quand B reste entre 1032 et 1046, ce qui est un argument de plus pour les tours appariés — comparer
+  deux versions mesurées à des moments différents aurait donné n'importe quoi.
 - **Mac ou Windows** : le fait vaut partout — un recalcul dont les entrées sont froides peut coûter plus du double
   du même calcul sur des entrées chaudes, et le choix « recalculer plutôt que garder » mérite d'être mesuré, pas
   supposé. Ce qui est propre au Mac est l'ampleur : la mémoire unifiée rend les 92 Mo gardés indolores, là où une
   machine à mémoires séparées devrait aussi les transférer. L'entraîneur n'existe pas dans l'original : rien à
   corriger chez vous.
+
+### Changement 74 : les leçons d'un lot se chevauchent, +39,1 % (Gulliver 8.10.0)
+
+- **Ce que mesurait le relevé qui manquait.** Metal horodate chaque envoi de commandes
+  (`GPUStartTime`, `GPUEndTime`) ; l'atelier en additionne désormais les durées et les rapporte au temps du pas.
+  Résultat, jamais mesuré jusque-là : pendant l'entraînement de l'apprenti, **le GPU ne calcule que 54,6 % du
+  temps** (32,361 s sur 59,288 s, et c'est un majorant, les trous d'une même passe y étant comptés), tandis que le
+  **processeur attend 40,4 %** du sien (23,949 s), les cœurs inoccupés. Ce chiffre ferme une porte et en ouvre une
+  autre : porter davantage de calcul sur le GPU n'était plus le sujet.
+- **Changement** (`atelier/eleve.cpp`) : un lot d'entraînement comporte seize leçons, et elles sont
+  **mathématiquement indépendantes** — chacune lit les mêmes poids, que rien ne modifie avant la fin du lot. Elles
+  étaient pourtant traitées l'une après l'autre. La préparation de la leçon suivante (choix des cibles, puis passe
+  avant) se fait maintenant sur un second fil, **pendant** que la passe arrière de la courante attend le GPU. Deux
+  jeux de tableaux de travail, un fil, une jointure : le pipeline a une profondeur de deux et rien de plus.
+- **Le point de conception, et il décide de tout.** Trois façons de faire étaient possibles ; deux perdaient la
+  justesse au bit. Avec deux accumulateurs de gradients sommés à la fin, la somme des seize contributions est
+  **réassociée**, et une somme flottante réassociée ne rend pas le même dernier bit. La conception retenue
+  n'avance que la **passe avant**, qui n'écrit rien dans l'accumulateur : les seize contributions s'y ajoutent
+  toujours dans l'ordre des leçons. Aucun verrou, aucun seuil de tolérance à négocier.
+- **Avant** : 1 040,75 tokens/s (témoin `ATELIER_PIPELINE=0`, quatre tours).
+- **Après** : **1 447,75 tokens/s**, soit **+39,1 %**. Quatre tours alternés, machine calme au départ (charge 2,9),
+  même binaire : A 1 042, 1 041, 1 039, 1 041 ; B 1 467, 1 463, 1 490, 1 371 (ce dernier sous une charge montée à
+  7,2). Le témoin varie de 0,3 % d'un tour à l'autre, et le **pire** tour du pipeline dépasse encore de 32 % le
+  meilleur du témoin.
+- **Justesse** : perte, accord et norme des gradients identiques **chiffre pour chiffre** aux quatre tours
+  (`loss 1.7901, agreement 60.80 %, gradient norm 7.836`) ; `verifier` inchangé (différences finies en double
+  précision, écart relatif 6,97e-07 au plus sur 4 512 paramètres). Un changement de concurrence qui ne déplace pas
+  un bit.
+- **Coût** : **1,5 Gio de mémoire** (pointe de 12 498 à 14 061 Mio), le second jeu de tableaux et de gardes.
+- **Trois états partagés vérifiés avant d'écrire la première ligne**, parce qu'un fil de plus les expose : les
+  objets de pipeline Metal sont remplis à l'initialisation et seulement lus ensuite ; `MPSMatrixMultiplication`
+  est créé par appel, dans l'objet de commandes du fil appelant ; et l'ouverture du GPU est une statique locale,
+  dont le langage protège l'initialisation. Aucun verrou n'était nécessaire. Un seul point reste : le relevé par
+  phase additionne maintenant deux fils et ses **parts** n'ont plus de sens — le programme le dit lui-même et
+  renvoie au témoin.
+- **Mac ou Windows** : **aussi sous Windows**, et c'est le point à retenir pour un entraîneur quel qu'il soit. Le
+  constat n'a rien de propre à Apple : dès qu'un entraînement alterne processeur et accélérateur, l'un des deux
+  attend, et les exemples d'un lot n'ont aucune dépendance entre eux. Ce qui est propre au Mac est seulement
+  l'ampleur mesurée. Déduit du code pour Windows, non vérifié faute de machine.
 
 ### Bilan
 
@@ -1987,7 +2029,7 @@ Apple Silicon, et parce qu'elle corrige des conclusions que le fork avait publi�
 | Mac mini M5 Pro, Gemma 4 12B Q4_K_M (fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 59 : lecture 783 à 799 tokens/s, écriture 33,0 à 33,2 (processeur : 56,5 et 21,9, mesure de la semaine) ; llama.cpp 919 et 34,7 |
 | Mac mini M5 Pro, Gemma 4 26B-A4B Q4_K_M (mélange d'experts, fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 60 : lecture 1 341 à 1 421 tokens/s, écriture 46,3 à 49,3 (processeur : 134 et 23,9, mesure de la semaine) ; llama.cpp 1 951 et 59,7 |
 | Mac mini M5 Pro, affinage LoRA de Qwen3-0.6B, 2 pas de 4 fenêtres de 256 tokens (atelier) | 779 à 780 s (boucles portables de dlib) | 7 s avec Accelerate (changement 32) |
-| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides ; puis la norme des gradients sommée par blocs, +2,8 % (changement 69) ; puis les gradients de poids laissés en vol, le processeur n'attendant plus le GPU pour ce que rien ne lit, +7,7 % (changement 70) ; puis les quatre gradients de poids de l'attention confiés au GPU **bien qu'il y perde 15 %**, parce que personne n'attend leur résultat, +22,9 % (changement 71) : **1 002 tokens/s**. Chiffre vérifié de bout en bout, les deux binaires (8.6.1 et 8.9.6) mesurés en alternance dans la même séance : 544,75 → 1 001,75, **+83,9 %, ×1,84**, sans chevauchement — et perte, accord et norme des gradients identiques **chiffre pour chiffre** entre les deux, après huit étapes |
+| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides ; puis la norme des gradients sommée par blocs, +2,8 % (changement 69) ; puis les gradients de poids laissés en vol, le processeur n'attendant plus le GPU pour ce que rien ne lit, +7,7 % (changement 70) ; puis les quatre gradients de poids de l'attention confiés au GPU **bien qu'il y perde 15 %**, parce que personne n'attend leur résultat, +22,9 % (changement 71) : **1 002 tokens/s** ; puis `s = silu(g)·u` gardé au lieu d'être recalculé au retour, +5,5 % (changement 73) ; puis les seize leçons d'un lot **chevauchées** — la préparation de la suivante pendant que la courante attend le GPU, qu'un relevé nouveau a montré occupé à **54,6 %** seulement —, +39,1 % (changement 74) : **1 545 tokens/s**. Chiffre vérifié de bout en bout, les deux binaires (8.6.1 et 8.10.0) mesurés en alternance dans la même séance : 548,25 → 1 545, **×2,82**, sans chevauchement de plages — et perte, accord et norme des gradients identiques **chiffre pour chiffre** entre les deux, après onze étapes |
 | Mac mini M5 Pro, Gemma 4 26B-A4B, lecture d'une question de 16 384 tokens sur le GPU | non lu par le moteur | 1 505 tokens/s avec le changement 61 (263 avant ; llama.cpp 1 428) |
 | Mac mini M5 Pro, Granite 4.2 8B, écriture des 40 questions de l'épreuve sur le GPU | non mesuré | 55,2 à 55,6 tokens/s seul ; 62,4 à 62,8 avec l'apprenti d'origine (changements 64 et 65) ; **74,3 à 75,4 avec l'apprenti instruit dans l'atelier** (changement 66) ; avec le raisonnement ouvert, 53,5 seul et 67,1 |
 

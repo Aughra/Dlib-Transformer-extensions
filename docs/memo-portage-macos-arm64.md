@@ -118,13 +118,16 @@ l'arrête après N pas sans écrire de modèle, et le tirage étant déterminist
 l'accord et la norme des gradients de chaque pas se comparent **chiffre pour chiffre**. `ATELIER_GPU_MIN` donne en
 millions de termes la taille au-dessous de laquelle un produit reste sur le processeur (100 depuis Gulliver 8.9.0,
 1 000 avant) : ce n'est qu'un garde-fou, le choix des calculs portés venant de l'endroit du code. Au 2026-12-07,
-l'entraînement de l'apprenti Granite 4.0 350M va à **1 002 tokens/s** (dix pas, lots de 16, Mac mini M5 Pro),
-contre 545 avant le chantier X9 : ×1,84, mesuré en alternance avec le binaire d'avant dans la même séance.
-**Quatre témoins** servent à mesurer un changement sans comparer deux séances, ce qui est la seule façon juste :
+l'entraînement de l'apprenti Granite 4.0 350M va à **1 545 tokens/s** (dix pas, lots de 16, Mac mini M5 Pro),
+contre 548 avant le chantier X9 : **×2,82**, mesuré en alternance avec le binaire d'avant dans la même séance.
+`ATELIER_PROFIL=1` dit aussi, depuis Gulliver 8.9.9, le temps où le **GPU** a réellement calculé et sa part du pas
+(54,6 % avant le pipeline des leçons, un majorant).
+**Six témoins** servent à mesurer un changement sans comparer deux séances, ce qui est la seule façon juste :
 `ATELIER_GPU=0` rend tout le calcul au processeur, `ATELIER_NORME_SEQ=1` rend à la norme des gradients sa boucle
 séquentielle (Gulliver 8.9.2), `ATELIER_RECOUVRE=0` attend chaque envoi au GPU au lieu de laisser en vol les
-gradients de poids (8.9.4), et `ATELIER_ATTN_DW=0` rend au processeur les quatre gradients de poids de l'attention
-(8.9.6). Trois des gains de ce chantier auraient été mal jugés sans eux : un relevé par phase dit **où** le temps
+gradients de poids (8.9.4), `ATELIER_ATTN_DW=0` rend au processeur les quatre gradients de poids de l'attention
+(8.9.6), `ATELIER_S_GARDE=0` fait **recalculer** `silu(g)·u` au retour au lieu de le garder (8.9.8), et
+`ATELIER_PIPELINE=0` traite les leçons d'un lot l'une après l'autre au lieu de les chevaucher (8.10.0). Trois des gains de ce chantier auraient été mal jugés sans eux : un relevé par phase dit **où** le temps
 passe, jamais **si** un changement gagne.
 
 ## État constaté

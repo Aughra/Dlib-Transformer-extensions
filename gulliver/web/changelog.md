@@ -2,6 +2,24 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.10.0 — 7 décembre 2026
+
+### Atelier
+
+- **L'entraînement de l'apprenti va 39 % plus vite : les leçons se chevauchent.** Un lot d'entraînement comporte
+  seize leçons, qui ne dépendent pas les unes des autres : chacune lit les mêmes poids, que rien ne modifie avant
+  la fin du lot. Elles étaient pourtant traitées l'une après l'autre, si bien que le processeur passait 40 % du
+  temps à attendre le GPU, les cœurs inoccupés. La préparation de la leçon suivante se fait désormais **pendant**
+  que la précédente attend : 1 040,75 → **1 447,75 jetons par seconde** (quatre tours alternés, le pire tour du
+  nouveau mode dépassant encore de 32 % le meilleur de l'ancien).
+- **Le modèle appris est identique au bit.** Seule la passe avant a été avancée, et elle n'écrit rien dans les
+  gradients accumulés : les seize contributions d'un lot s'y ajoutent toujours dans le même ordre. Perte, accord et
+  norme des gradients sont identiques chiffre pour chiffre, et les contrôles par différences finies inchangés.
+- Coût : **1,5 Gio de mémoire** de plus (12,5 → 14,1 Gio), le prix d'un second jeu de tableaux de travail.
+  `ATELIER_PIPELINE=0` revient à l'ancien enchaînement.
+
+---
+
 ## 8.9.9 — 7 décembre 2026
 
 ### Atelier
@@ -26,6 +44,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
   lieu d'être recalculé. Le relevé donnait ce recalcul à 1,724 s, soit **2,4 fois le même calcul à l'aller**, parce
   qu'au retour ses données arrivent froides de la mémoire au lieu de sortir du GPU. Coût : 92 Mo par leçon, moins
   du tiers de ce qu'occupait déjà la matrice d'attention. Le modèle appris reste identique au chiffre près.
+  **Gain mesuré : +5,5 %** (quatre tours alternés sur machine au repos, 982,5 contre 1 036,75 jetons par seconde).
 
 ---
 
