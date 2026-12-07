@@ -2,6 +2,18 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.9.1 — 7 décembre 2026
+
+### Atelier
+
+- **Le relevé de l'entraînement dit où va le temps, phase par phase** (`ATELIER_PROFIL=1`) : préparation du lot,
+  passe avant, perte, passe arrière, remise à zéro des gradients, norme des gradients, pas de l'optimiseur, et le
+  temps passé à attendre le GPU. Le relevé précédent ne chronométrait que les produits de matrices, et ne voyait
+  donc plus ceux qui sont calculés par le GPU. Les phases couvrent 100 % du temps d'entraînement mesuré, et le
+  relevé ne ralentit pas l'entraînement.
+
+---
+
 ## 8.9.0 — 7 décembre 2026
 
 ### Atelier

@@ -721,6 +721,274 @@ de l'ouvrir avant d'avoir regardé ailleurs. Le prochain gisement est l'attentio
 143 GFLOP/s, le seul endroit où le processeur est franchement mauvais —, mais elle vit dans une région parallèle
 qu'il faut restructurer (risque 6).
 
+## Étape 4 bis — savoir où va le temps maintenant (plan écrit le 2026-12-07, relu trois fois)
+
+**Pourquoi cette étape existe.** Le relevé `ATELIER_PROFIL` chronomètre `mm`, et `mm` ne voit plus ni le bloc du
+vocabulaire ni le MLP : ils sont partis au GPU. L'instrument qui a dicté les étapes 3 et 4 est donc devenu aveugle
+sur les deux tiers de ce qu'il mesurait. Décider de l'étape suivante avec lui serait décider sans mesure — ce que
+ce chantier s'est interdit à l'étape 0, et il a eu raison deux fois (le vocabulaire ne pesait pas la moitié mais un
+sixième ; « les couches » étaient deux familles, dont une à laisser sur le processeur).
+
+**Ce qu'on sait, et ce qu'on ne sait pas.** En reportant le relevé d'après l'étape 3 (96,0 s mesurées) sur l'état
+d'après l'étape 4 (≈ 81 s d'entraînement, le programme durant 106,5 s dont ~25 s de chargement et de validation) :
+
+| Bloc | Avant l'étape 4 | Après, estimé | Part estimée |
+|---|---|---|---|
+| le MLP | 42,10 s sur le processeur | ≈ 24 s sur le GPU | ≈ 31 % |
+| les quatre projections de l'attention | 21,96 s | 21,96 s (inchangé) | ≈ 28 % |
+| l'attention tête par tête | 10,27 s (mural) | 10,27 s (inchangé) | ≈ 13 % |
+| **le reste** | 21,7 s | 21,7 s | **≈ 28 %** |
+
+Les trois premières lignes sont connues. La quatrième est une boîte noire **aussi grosse que les projections de
+l'attention**, et elle contient des choses très différentes : le bloc du vocabulaire (déjà sur le GPU), les normes
+RMS, la porte SiLU, la rotation des positions, le softmax, le pas d'AdamW, la lecture des leçons, et tout ce que la
+boucle du lot fait entre deux leçons. On ne portera rien de plus sans l'avoir ouverte.
+
+**Deux coûts que la simple lecture du code désigne déjà**, et qui n'apparaissent dans aucun relevé parce qu'ils ne
+sont pas des produits de matrices :
+
+1. **La norme des gradients** (`for (float g : d.all) nn += (double)g * g`) : une boucle **séquentielle** sur les
+   350 millions de paramètres, avec une chaîne de dépendance d'additions en `double` — un seul cœur, et chaque
+   addition attend la précédente. À quatre cycles par élément, c'est de l'ordre de 0,3 s **par pas**.
+2. **La remise à zéro des gradients** (`std::fill(d.all.begin(), d.all.end(), 0.0f)`) : 1,4 Go écrits à chaque pas.
+
+Le pas d'AdamW, lui, est déjà partagé entre les cœurs (`par`, blocs de 4 096). Ces deux candidats-là ne demandent
+ni Metal ni refonte : l'un est une réduction à paralléliser, l'autre une écriture peut-être évitable. S'ils pèsent
+ce que l'arithmétique suggère, ils valent plus que l'attention tête par tête pour un centième du travail. **Mais on
+ne touche à rien avant de l'avoir mesuré** : c'est exactement l'erreur que l'étape 0 a évitée.
+
+### Ce qu'on construit : un relevé par phase
+
+Un chronomètre par **phase nommée**, à côté du relevé par site d'appel, qui reste. Les phases doivent partitionner
+le temps d'un pas, sans trou ni double compte :
+
+| Phase | Ce qu'elle entoure |
+|---|---|
+| `lot` | `cibles()` : préparation des lignes d'embedding et des cibles d'une leçon |
+| `avant` | `c.avant()` : la passe avant des 28 couches et le bloc du vocabulaire |
+| `perte` | `c.perte()` : entropie croisée, cible douce, accord |
+| `arriere` | `c.arriere()` : la passe arrière, couches et vocabulaire |
+| `norme` | la boucle de la norme des gradients et le calcul du facteur de bornage |
+| `adamw` | la boucle `par(...)` de l'optimiseur |
+| `zero` | le `std::fill` des gradients en tête de pas |
+| `attente` | ce que `attendre_gpu()` passe dans `finish()`, **compté en plus**, à l'intérieur des autres |
+
+**Pourquoi un temps mural suffit ici** : les leçons d'un lot sont traitées **séquentiellement** (`for (i = a; i < z;
+++i)`) ; le parallélisme est à l'intérieur (`pour(H, …)`, Accelerate, `par(...)` d'AdamW). Un chronomètre posé autour
+de `c.avant`, `c.perte`, `c.arriere`, de la norme et d'AdamW mesure donc du temps réellement écoulé, et les phases
+s'additionnent. C'est une différence importante avec le relevé par site, où les six sites de l'attention
+additionnaient dix-huit fils et paraissaient trois fois plus gros qu'ils ne sont.
+
+**Comment** : généraliser `chrono_mural`, qui existe déjà pour les deux régions parallèles de l'attention, en un
+`chrono_phase` à table de noms fixes (un `enum` et un tableau de compteurs atomiques en nanosecondes). Affichage à
+la fin, comme le relevé des produits : secondes, part, cumul, et la somme des phases rapportée au temps mural de
+l'entraînement. Éteint, le coût est une lecture de booléen par phase, soit huit par leçon : rien.
+
+**`attente` est la phase qui juge l'étape 4c.** Elle dira, en secondes, ce que coûtent les quatre attentes par
+couche — donc si grouper davantage (MLP et projections de l'attention dans un même envoi) vaut encore quelque chose.
+L'étape 4 a conclu que non à partir d'un gain global ; cette phase le mesurera directement.
+
+### Ordre d'exécution, et ce qui se vérifie à chaque pas
+
+1. **`chrono_phase` et l'affichage** (`atelier/eleve.cpp` seul). Vérifiable : `ATELIER_PROFIL=1 ATELIER_PAS=10`
+   affiche le tableau des phases, et la somme des phases vaut **entre 95 % et 100 %** du temps mural d'entraînement
+   (le reste étant le chargement, la validation et l'affichage). Si la somme dépasse 100 %, une phase en contient
+   une autre : c'est un défaut de pose, pas une mesure.
+2. **Le relevé lui-même**, GPU et témoin `ATELIER_GPU=0`, dix pas, une fois chacun. Les deux colonnes se lisent
+   ensemble : une phase qui ne bouge pas entre les deux est du travail que le GPU n'a pas touché.
+3. **Le relevé ne coûte rien** : dix pas sans `ATELIER_PROFIL`, avant et après le changement, tokens/s comparés. Un
+   relevé qui ralentit l'entraînement mentirait sur ce qu'il mesure.
+4. **Rien d'autre ne change** : dix pas identiques chiffre pour chiffre (1,7901 / 60,80 % / 7,836), puisqu'aucun
+   calcul n'est touché. C'est le contrôle le plus sévère et le moins coûteux de ce chantier ; il a servi quatre fois.
+5. **Décider ensuite, et l'écrire ici** : le tableau des phases désigne la cible. Si `norme` + `zero` + `adamw`
+   dépassent 10 %, ils passent avant tout portage Metal, parce qu'ils sont dix fois moins de travail. Sinon,
+   l'attention tête par tête (risque 6, refonte de la région parallèle) ou les noyaux élémentaires (étape 5).
+
+### Ce qui pourrait casser ailleurs
+
+- **Une phase posée dans une boucle serrée** fausserait sa propre mesure. Aucune phase ne descend sous la leçon ou
+  sous le pas : huit poses par leçon, pas une par couche ni par token.
+- **`oublier_profil_mm()`** remet les compteurs à zéro après la validation d'avant l'entraînement, qui ne fait que
+  des passes avant. Les compteurs de phases doivent y passer aussi, sinon la part de `avant` sera gonflée par une
+  validation qui n'appartient pas aux dix pas mesurés. C'est le piège que l'étape 0 avait déjà rencontré.
+- **La sortie de `ATELIER_PROFIL` est lue par des yeux humains**, pas par un test : un tableau de plus ne casse rien,
+  mais il doit rester lisible — une seule ligne par phase, dans l'ordre décroissant, et la somme en dernier.
+
+### Les trois relectures de ce plan
+
+**Première relecture — ce qu'elle a retiré.** Une phase `couches` distincte de `avant` et `arriere`, qui aurait
+demandé de poser des chronomètres à l'intérieur de `calcul::avant` et `calcul::arriere`, donc 28 poses par leçon et
+une mesure de sa propre instrumentation. Le découpage s'arrête à la frontière des fonctions publiques de `calcul` :
+si `avant` pèse, on l'ouvrira ensuite, avec un instrument fait pour ça.
+
+**Deuxième relecture — ce qu'elle a ajouté.** Deux choses. La phase `attente`, qui manquait : sans elle, le plan
+aurait laissé l'étape 4c « fermée par un raisonnement » alors qu'elle peut être fermée par un chiffre. Et le
+contrôle 3, le coût du relevé lui-même : l'étape 0 avait découvert deux défauts de son propre instrument (une table
+indexée modulo 64 qui confondait six paires de sites, des fils additionnés pris pour du temps mural) ; un instrument
+se vérifie comme le reste.
+
+**Troisième relecture — ce qu'elle a changé.** Deux choses, et la seconde est la plus importante. (1) Le critère du
+contrôle 1 disait « la somme des phases vaut à peu près le temps mural » : « à peu près » n'est pas un critère. Il
+dit maintenant 95 à 100 %, avec ce que l'écart signifie, et qu'un dépassement de 100 % est un défaut de pose. (2)
+Le plan, dans sa première forme, nommait la norme des gradients et annonçait de la paralléliser dans la même étape.
+C'est l'erreur de l'étape 4, celle que la troisième relecture avait déjà rattrapée là : décider avant de mesurer. La
+lecture du code **suggère** un coût ; elle ne le **mesure** pas, et l'arithmétique de coin de table s'est trompée
+deux fois dans ce chantier, toujours dans le même sens — en annonçant plus gros que la réalité. L'instrument
+d'abord, la décision ensuite, écrite ici avec son chiffre. Noté aussi ce qu'une correction de la norme coûtera :
+sommer par blocs change le résultat au dernier chiffre, donc le facteur de bornage, donc les poids — la justesse
+« chiffre pour chiffre » qui tient depuis quatre étapes serait perdue, et il faudra la remplacer par une tolérance
+annoncée. Ce n'est pas une raison de s'en priver, c'en est une de le dire d'avance.
+
+## Ce que le relevé par phase a établi (2026-12-07, Mac mini M5 Pro)
+
+Dix pas, `ATELIER_PROFIL=1 ATELIER_PAS=10`, les deux chemins dans la même séance, charge 2,0 à 3,4. La somme des
+phases vaut **100,0 %** du temps mural d'entraînement des deux côtés : le découpage ne laisse pas de trou, et il ne
+double compte pas. Perte, accord et norme des gradients **identiques chiffre pour chiffre** (1,7901 / 60,80 % /
+7,836), et le relevé ne coûte rien (789 tokens/s avec lui, 755 mesurés sans à l'étape 4).
+
+| Phase | GPU | part | Processeur (`ATELIER_GPU=0`) | part |
+|---|---|---|---|---|
+| `arriere` | 43,598 s | 55,6 % | 67,811 s | 63,8 % |
+| **`attente`** | **32,023 s** | **40,9 %** | — | — |
+| `avant` | 30,688 s | 39,2 % | 34,304 s | 32,3 % |
+| `norme` | 2,870 s | 3,7 % | 2,869 s | 2,7 % |
+| `perte` | 0,748 s | 1,0 % | 0,935 s | 0,9 % |
+| `adamw` | 0,384 s | 0,5 % | 0,382 s | 0,4 % |
+| `zero` | 0,059 s | 0,1 % | 0,059 s | 0,1 % |
+| `lot` | 0,000 s | 0,0 % | 0,000 s | 0,0 % |
+| **total** | **78,347 s** | | **106,359 s** | |
+
+### Ce que ces chiffres disent, et qui n'était pas prévu
+
+**1. Le processeur attend le GPU 40,9 % du temps, et ne fait rien pendant ce temps.** C'est le vrai enseignement, et
+il était invisible jusqu'ici. `attente` ne mesure pas une latence : elle mesure le **calcul du GPU**, puisque
+`finish()` rend la main quand le GPU a fini. Le compte est cohérent de bout en bout — les produits portés coûtaient
+58,5 s au processeur (42,1 s de MLP et 16,4 s de vocabulaire), ils coûtent 32,0 s au GPU, soit ×1,83, et le temps
+total baisse de 106,4 à 78,3 s, c'est-à-dire des 26,5 s attendues (28 observées).
+
+Autrement dit : le processeur calcule 46,3 s et le GPU 32,0 s, **l'un après l'autre, jamais en même temps**. Un
+recouvrement parfait ramènerait le pas à 46,3 s au lieu de 78,3 — **×1,69**, bien plus que tout ce que ce chantier a
+pris jusqu'ici. C'est désormais le premier gisement, et il n'exige **aucun** noyau Metal nouveau : seulement de ne
+plus attendre.
+
+Deux façons de le prendre, de la moins à la plus intrusive :
+
+- **Les gradients de poids ne sont pas sur le chemin critique.** Dans la passe arrière d'une couche, `dX` est
+  nécessaire à la couche précédente, mais `dW` ne sert qu'à la fin du lot. On peut donc envoyer les `dW` au GPU et
+  **continuer** la passe arrière sur le processeur sans les attendre, en ne synchronisant qu'une fois la couche 0
+  franchie. Pas de mémoire en plus, pas de leçon à dupliquer.
+- **Les seize leçons d'un lot sont indépendantes** (leurs gradients s'additionnent). Un pipeline à deux étages
+  ferait travailler le processeur sur la leçon i + 1 pendant que le GPU finit la leçon i. C'est le recouvrement
+  complet, mais il demande deux jeux de tableaux de travail (ceux qu'on vient justement de mutualiser, `z_` à lui
+  seul pesant 160 Mo) et une accumulation de gradients qui devient concurrente.
+
+**2. AdamW ne pèse rien : 0,5 %.** L'étape 6 du plan est donc **annulée**, et l'annonce faite en fin d'épisode 81 du
+blog — « le pas de l'optimiseur parcourt quatre tableaux d'un gigaoctet et demi à chaque pas, exactement le genre de
+travail qu'un GPU aime » — est **fausse** : corrigée dans l'épisode, erreur de fait. La raison du chiffre est
+intéressante : AdamW est déjà partagé entre les cœurs par blocs de 4 096, et 0,038 s par pas pour 9,8 Go de trafic
+mémoire font **258 Go/s**, c'est-à-dire la bande passante de la machine. Il n'y a rien à y gagner, ni sur le
+processeur ni sur le GPU.
+
+**3. La remise à zéro des gradients ne pèse rien non plus : 0,1 %**, soit 6 ms pour 1,4 Go. Deuxième candidat
+désigné par la lecture du code et démenti par la mesure, dans la même séance. La leçon de l'étape 0 se confirme une
+troisième fois : l'arithmétique de coin de table s'est trompée **dans le même sens** chaque fois, en annonçant plus
+gros que la réalité.
+
+**4. La norme des gradients pèse bien ce qu'on craignait : 2,87 s, 3,7 %**, identique sur les deux chemins au
+millième de seconde près — c'est donc du processeur pur, et c'est la seule phase hors produits qui vaille un
+changement. 0,287 s par pas pour 350 millions d'éléments font 4,1 cycles par élément à 5 GHz : la signature d'une
+chaîne de dépendance d'additions en `double`, sur **un seul cœur**. Une réduction par blocs la rendrait dix fois
+plus rapide. Prix à payer, dit d'avance : l'ordre de sommation change, donc la norme change au dernier chiffre, donc
+le facteur de bornage, donc les poids. La justesse « chiffre pour chiffre » qui tient depuis quatre étapes serait
+perdue et devrait être remplacée par une tolérance annoncée — ou évitée en gardant un ordre de sommation **fixe**
+(sommes partielles par blocs de taille fixe, additionnées dans l'ordre des blocs), déterministe mais différent de
+l'ordre actuel.
+
+**5. Ce que l'étape 4c aurait apporté est maintenant chiffré, et la réponse est l'inverse de ce qu'on avait
+conclu.** L'étape 4 avait fermé 4c sur un raisonnement : « le gain est déjà au plafond, donc les attentes ne coûtent
+pas grand-chose ». C'était confondre deux choses. Les attentes ne coûtent pas en *latence* — grouper davantage les
+envois ne rapporterait presque rien, et cette partie de la conclusion tient. Mais elles coûtent 40,9 % du temps en
+*travail non recouvert*, et cela, le raisonnement ne le voyait pas. Ce n'est pas 4c qu'il faut ouvrir, c'est le
+recouvrement.
+
+### L'ordre qui en découle
+
+1. **La norme des gradients**, réduction par blocs à ordre fixe : 3,7 %, quelques lignes, sans Metal.
+2. **Le recouvrement**, en commençant par les `dW` hors du chemin critique : le relevé doit d'abord être affiné pour
+   dire combien des 32 s d'attente sont des `dW` (une phase par endroit d'attente, à l'intérieur d'`avant` et
+   d'`arriere` — ce que la première relecture du plan avait retiré, et que la mesure justifie maintenant).
+3. **L'attention tête par tête** (~13 % du temps, 143 GFLOP/s), si le recouvrement laisse quelque chose à prendre.
+4. **Les noyaux élémentaires** (étape 5) : toujours pas un préalable, et plus secondaires encore qu'après l'étape 4.
+5. **AdamW** (étape 6) : annulée, 0,5 %.
+
+## Étape 4 ter — la norme des gradients, réduction par blocs (plan écrit le 2026-12-07, relu trois fois)
+
+**Ce que c'est.** Avant le pas d'AdamW, l'entraîneur borne la norme des gradients à 1. Pour cela il somme les carrés
+des 350 millions de gradients : `for (float g : d.all) nn += (double)g * g`. Une seule boucle, un seul cœur, et
+chaque addition attend la précédente — le relevé par phase lui donne **2,87 s sur 78,3**, soit **3,7 %**, identique
+au millième de seconde sur les deux chemins. 0,287 s par pas pour 350 millions d'éléments font 4,1 cycles par
+élément : c'est la latence d'une chaîne d'additions en `double`, pas le coût de la lecture de la mémoire.
+
+**Ce qu'on met à la place.** Une réduction par blocs de **taille fixe** : 4 Mi éléments par bloc (84 blocs ici),
+chaque bloc sommé séquentiellement en `double` par un fil (`par`, comme AdamW), les sommes partielles rangées dans
+un tableau indexé par le numéro de bloc, puis **additionnées dans l'ordre des blocs**. Deux propriétés qui comptent :
+
+- le résultat ne dépend **pas** du nombre de fils ni de l'ordre dans lequel ils finissent — la taille de bloc est
+  fixe et la somme finale suit les indices. Un entraînement relancé sur une autre machine donne le même nombre ;
+- la somme par blocs est **plus** précise que la somme séquentielle, et non moins : l'erreur d'une somme de n termes
+  croît avec n, et 84 sommes de 4 millions valent mieux qu'une somme de 350 millions.
+
+**Pourquoi pas `cblas_dsdot` d'Accelerate**, qui ferait le même produit scalaire en double : son ordre de sommation
+est interne et peut changer d'une version de macOS à l'autre. Pour un nombre qui entre dans le calcul des poids,
+on préfère maîtriser l'ordre. (Et il ne gagnerait rien de plus : on sera déjà à la vitesse de la mémoire.)
+
+**Gain attendu, annoncé d'avance.** 1,4 Go à lire par pas ; la machine lit à 258 Go/s (chiffre mesuré sur AdamW au
+relevé par phase). Donc ~6 ms par pas au lieu de 287, soit 2,87 s → ~0,1 s, et **+3,5 %** sur l'entraînement. C'est
+un plafond : si on l'atteint, c'est que la mémoire est le mur, et il n'y aura plus rien à prendre ici.
+
+**Ce que ça fait à la justesse, prédit avant la mesure.** L'ordre de sommation change, donc `nn` change dans ses
+derniers bits : écart relatif de l'ordre de 10⁻¹⁵. Mais ce qui sort de là est `clip`, un **`float`** :
+`(float)min(1.0, 1.0/(sqrt(nn) + 1e-12))`. Un écart relatif de 10⁻¹⁵ sur un `double` arrondi en `float`, dont la
+précision est 6·10⁻⁸, donne **le même `float`** sauf coïncidence à moins d'une chance sur dix millions. Prédiction :
+la justesse **chiffre pour chiffre** tient, et la norme affichée (trois décimales) ne bouge pas. Si elle bougeait,
+ce serait la première fois du chantier, et il faudrait alors annoncer une tolérance au lieu d'une égalité.
+
+**Ordre d'exécution et contrôles.**
+
+1. Écrire la réduction (`atelier/eleve.cpp`, la phase `norme` seule ; rien d'autre n'est touché). Compile sans
+   avertissement.
+2. Dix pas, les deux chemins : perte, accord et **norme des gradients** comparés chiffre pour chiffre à
+   `build/x9/phases-{A,B}.log`. C'est le contrôle décisif, et il est gratuit.
+3. `atelier_eleve verifier` : inchangé (6,97·10⁻⁷, 1,1·10⁻⁵, 1,26·10⁻¹²). Il n'a pas de raison de bouger — il ne
+   passe pas par la boucle du lot — mais il coûte une demi-seconde.
+4. Le relevé par phase, pour voir la phase `norme` tomber : c'est la mesure qui juge l'étape, et elle est plus
+   précise qu'une comparaison de tokens/s sur 3,5 %.
+5. Mesures alternées en tokens/s, quatre tours, **seulement si** la phase a bien chuté : un gain de 3,5 % est à la
+   limite de ce que quatre tours savent établir (la dispersion observée à l'étape 4 était de 3 tokens/s sur 586, soit
+   0,5 %, donc c'est tenable), mais le relevé par phase est le juge de premier rang.
+6. Test complet, journal, reprise, notes de version.
+
+**Ce qui pourrait casser ailleurs.** Rien ne lit `nn` en dehors de ce pas : il sert à `clip` et à l'affichage. Le
+seul risque est une erreur d'indice sur le dernier bloc, partiel (350 112 256 éléments ne sont pas un multiple de
+4 Mi) : le contrôle 2 l'attraperait immédiatement, la norme changeant alors de plusieurs chiffres et non du dernier.
+
+### Les trois relectures de ce plan
+
+**Première relecture — ce qu'elle a retiré.** Un repli « si la taille est petite, garder la boucle séquentielle ».
+Inutile : la boucle par blocs avec un seul bloc *est* la boucle séquentielle, et un seuil de plus est un chemin de
+plus à ne jamais éprouver.
+
+**Deuxième relecture — ce qu'elle a ajouté.** La prédiction sur `clip`, et son raisonnement chiffré. Sans elle, le
+plan annonçait « la justesse chiffre pour chiffre sera probablement perdue » — ce qui était l'intuition du relevé,
+mais l'intuition se trompe : l'arrondi en `float` absorbe l'écart. Mieux vaut une prédiction qu'un pressentiment,
+parce qu'une prédiction, la mesure peut la démentir.
+
+**Troisième relecture — ce qu'elle a changé.** L'ordre des contrôles. Il mettait les mesures alternées en tokens/s
+avant le relevé par phase ; c'est l'inverse qui est juste. Sur un gain de 3,5 %, les tokens/s sont au bord du bruit,
+tandis que la phase `norme` se lit directement en secondes, et son chiffre dit *pourquoi* le gain est là. Noté aussi
+que l'étape est un plafond : atteindre 258 Go/s fermera le sujet, et c'est une bonne nouvelle à écrire d'avance pour
+ne pas être tenté d'y revenir.
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,
@@ -733,7 +1001,7 @@ Critère : pour chaque noyau, le gradient GPU contre le gradient processeur sur 
 et `atelier_eleve verifier` continue de passer (il reste en `double`, donc sur le processeur : c'est le juge de
 dernier recours, qui ne doit jamais dépendre du GPU).
 
-## Étape 6 — AdamW sur le GPU
+## Étape 6 — AdamW sur le GPU (**annulée le 2026-12-07** : le relevé par phase lui donne 0,5 % du temps, et 258 Go/s, c'est-à-dire la bande passante de la machine ; il n'y a rien à y gagner)
 
 Le pas de l'optimiseur est une boucle sur tous les poids : lecture du gradient, deux moments, écriture du poids.
 Aucun produit de matrices, mais beaucoup de mémoire parcourue — exactement ce qu'un GPU fait bien. À faire en

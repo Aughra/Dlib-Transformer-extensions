@@ -402,9 +402,14 @@ du temps et le GPU y gagne, les projections de l'attention 22,9 % et il y perd 1
 attentes par couche, aucune ligne de Metal écrite. **+28,9 %** (586 → 755 tokens/s, quatre tours alternés sans
 chevauchement), soit **547 → 755 tokens/s, +38 %** depuis le début du chantier, dont ~7 points sans déplacer un
 calcul. **Reste** : l'attention tête par tête (10,7 % du temps à 143 GFLOP/s, le seul endroit où le processeur est
-franchement mauvais, mais elle tourne dans une région parallèle qu'il faudrait restructurer), l'étape 5 (les noyaux
-élémentaires et leurs passes arrière, qui n'existent nulle part en Metal) et l'étape 6 (AdamW) — ces deux dernières
-moins urgentes qu'annoncé, l'étape 4 ayant montré qu'elles ne conditionnaient rien.
+franchement mauvais, mais elle tourne dans une région parallèle qu'il faudrait restructurer), et les noyaux élémentaires de
+l'étape 5, qui n'existent nulle part en Metal. **L'étape 4 bis a ajouté un relevé par phase** (le relevé par site
+d'appel ne voyait plus que les produits restés sur le processeur) et il a renversé les priorités : le pas d'AdamW ne
+pèse que **0,5 %** du temps, à 258 Go/s, c'est-à-dire la bande passante de la machine — **l'étape 6 est annulée** ;
+la remise à zéro des gradients 0,1 % ; mais le processeur passe **40,9 % du temps à attendre le GPU**, les deux
+travaillant l'un après l'autre et jamais ensemble. Le recouvrement vaut donc à lui seul ×1,69 si l'on y parvient,
+sans un noyau Metal de plus, et il passe devant tout le reste ; la norme des gradients, boucle séquentielle sur
+350 millions d'éléments avec une chaîne de dépendance en `double`, vaut 3,7 % pour quelques lignes.
 
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul

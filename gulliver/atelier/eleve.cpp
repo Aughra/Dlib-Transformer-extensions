@@ -128,14 +128,46 @@ namespace
         }
     };
 
+    /*
+        Le relevé par phase (chantier X9, étape 4 bis).  Le relevé par site d'appel ci-dessus ne chronomètre que mm,
+        et mm ne voit plus ni le bloc du vocabulaire ni le MLP : ils sont partis au GPU.  Il manquait donc un
+        instrument qui partitionne le temps d'un pas sans supposer que tout le temps est dans des produits de
+        matrices — la remise à zéro des gradients, la norme des gradients et le pas d'AdamW n'en sont pas.
+
+        Les leçons d'un lot sont traitées l'une après l'autre (la boucle du lot est séquentielle ; le parallélisme
+        est à l'intérieur : pour(H, …), Accelerate, par(...) d'AdamW).  Un chronomètre posé à la frontière de ces
+        fonctions mesure donc du temps réellement écoulé, et les phases s'additionnent — contrairement aux sites de
+        l'attention tête par tête, qui additionnent dix-huit fils.
+    */
+    enum phase_id { PH_LOT, PH_AVANT, PH_PERTE, PH_ARRIERE, PH_ZERO, PH_NORME, PH_ADAMW, PH_ATTENTE, PH_N };
+    const char* const noms_phases[PH_N] = { "lot", "avant", "perte", "arriere", "zero", "norme", "adamw", "attente" };
+    std::atomic<uint64_t> ns_phases[PH_N]{};
+
+    struct chrono_phase
+    {
+        phase_id quoi;
+        clock_type::time_point t0;
+        explicit chrono_phase(phase_id q) : quoi(q), t0(profil_mm ? clock_type::now() : clock_type::time_point{}) {}
+        ~chrono_phase()
+        {
+            if (profil_mm)
+                ns_phases[quoi] += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    clock_type::now() - t0).count());
+        }
+    };
+
     // Remet les compteurs à zéro : la validation d'avant l'entraînement passe aussi par mm, et elle ne fait que des
-    // passes avant — la compter fausserait la part de la passe arrière.
+    // passes avant — la compter fausserait la part de la passe arrière.  Les phases en sont remises à zéro aussi,
+    // pour la même raison : « avant » paraîtrait sinon plus lourde qu'elle n'est dans les pas mesurés.
     void oublier_profil_mm()
     {
         for (site_mm& s : sites_mm) { s.ns = 0; s.appels = 0; s.termes = 0; }   // la ligne reste : le site est le même
         mural_tetes[0] = 0;
         mural_tetes[1] = 0;
+        for (std::atomic<uint64_t>& n : ns_phases) n = 0;
     }
+
+    void afficher_phases(double mural);   // définie plus bas : le tableau des phases, appelé en fin de relevé
 
     // Le tableau des sites, du plus coûteux au moins, avec la part de chacun et la part cumulée : c'est elle qui
     // dit où il devient inutile de porter davantage sur le GPU.
@@ -176,6 +208,48 @@ namespace
             std::printf("\n  (leurs sites ci-dessus additionnent les fils : leurs secondes ne sont pas comparables"
                         " aux autres, leurs GFLOP/s le sont)\n");
         }
+        afficher_phases(mural);
+    }
+
+    /*
+        Le tableau des phases, de la plus coûteuse à la moins.  « attente » est comptée **en plus** : elle est à
+        l'intérieur d'« avant » et d'« arriere », et c'est elle qui dit en secondes ce que coûtent les attentes du
+        GPU — donc si grouper davantage les envois vaudrait encore quelque chose.  Les autres phases partitionnent
+        le pas : leur somme doit approcher le temps mural de l'entraînement sans le dépasser.
+    */
+    void afficher_phases(double mural)
+    {
+        uint64_t total = 0;
+        for (int i = 0; i < PH_N; ++i)
+            if (i != PH_ATTENTE) total += ns_phases[i].load();
+        if (total == 0) return;
+        int ordre[PH_N];
+        for (int i = 0; i < PH_N; ++i) ordre[i] = i;
+        std::sort(ordre, ordre + PH_N, [](int a, int b) { return ns_phases[a].load() > ns_phases[b].load(); });
+        std::printf("\n  les phases d'un pas, de la plus coûteuse à la moins :\n");
+        std::printf("    phase      secondes   part   cumul\n");
+        double cumul = 0;
+        for (int k = 0; k < PH_N; ++k)
+        {
+            const int i = ordre[k];
+            const uint64_t ns = ns_phases[i].load();
+            if (ns == 0) continue;
+            const double sec = static_cast<double>(ns) / 1e9;
+            const double part = 100.0 * static_cast<double>(ns) / static_cast<double>(total);
+            if (i == PH_ATTENTE)
+            {
+                std::printf("    %-10s %9.3f  %5.1f%%    (dans avant et arriere, comptée en plus)\n",
+                            noms_phases[i], sec, part);
+                continue;
+            }
+            cumul += part;
+            std::printf("    %-10s %9.3f  %5.1f%%  %5.1f%%\n", noms_phases[i], sec, part, cumul);
+        }
+        std::printf("    total %.3f s de phases", static_cast<double>(total) / 1e9);
+        if (mural > 0)
+            std::printf(", pour %.3f s d'entraînement (%.1f %% ; le reste est le chargement, la validation et "
+                        "l'affichage)", mural, 100.0 * static_cast<double>(total) / 1e9 / mural);
+        std::printf("\n");
     }
 
     /*
@@ -401,7 +475,10 @@ namespace
         // Exécute ce qui a été encodé et attend le GPU ; sans effet si rien ne l'a été.
         void attendre_gpu()
         {
-            if (cmd_) { cmd_->finish(); cmd_.reset(); }
+            if (!cmd_) return;
+            chrono_phase ph(PH_ATTENTE);   // comptée en plus : elle est à l'intérieur d'avant et d'arriere
+            cmd_->finish();
+            cmd_.reset();
         }
 
         void tables(long T)
@@ -1381,7 +1458,7 @@ namespace
             std::shuffle(ordre.begin(), ordre.end(), rng);
             for (long b = 0; b < par_epoque; ++b)
             {
-                std::fill(d.all.begin(), d.all.end(), 0.0f);
+                { chrono_phase ph(PH_ZERO); std::fill(d.all.begin(), d.all.end(), 0.0f); }
                 const size_t a = static_cast<size_t>(b * lot), z = std::min(ordre.size(), a + static_cast<size_t>(lot));
                 long n_cibles = 0;
                 for (size_t i = a; i < z; ++i) n_cibles += static_cast<long>(train[ordre[i]].tokens.size()) - train[ordre[i]].prompt;
@@ -1390,8 +1467,8 @@ namespace
                 for (size_t i = a; i < z; ++i)
                 {
                     const lecon& l = train[ordre[i]];
-                    cibles(l, rows, targets);
-                    c.avant(l.tokens, rows);
+                    { chrono_phase ph(PH_LOT); cibles(l, rows, targets); }
+                    { chrono_phase ph(PH_AVANT); c.avant(l.tokens, rows); }
                     cible_douce douce;
                     douce.tok = l.dist_tok.data();
                     douce.prob = l.dist_p.data();
@@ -1399,14 +1476,22 @@ namespace
                     douce.lambda = lambda;
                     const bool utilisable = l.k > 0 && lambda > 0
                         && static_cast<long>(l.dist_tok.size()) >= static_cast<long>(targets.size()) * l.k;
-                    somme += c.perte(targets, ok, 1.0f / static_cast<float>(n_cibles), utilisable ? &douce : nullptr);
-                    c.arriere(l.tokens, d);
+                    {
+                        chrono_phase ph(PH_PERTE);
+                        somme += c.perte(targets, ok, 1.0f / static_cast<float>(n_cibles),
+                                         utilisable ? &douce : nullptr);
+                    }
+                    { chrono_phase ph(PH_ARRIERE); c.arriere(l.tokens, d); }
                     tokens_vus += static_cast<long>(l.tokens.size());
                 }
                 // Norme des gradients bornée à 1, puis AdamW.
                 double nn = 0;
-                for (float g : d.all) nn += static_cast<double>(g) * g;
-                const float clip = static_cast<float>(std::min(1.0, 1.0 / (std::sqrt(nn) + 1e-12)));
+                float clip = 1.0f;
+                {
+                    chrono_phase ph(PH_NORME);
+                    for (float g : d.all) nn += static_cast<double>(g) * g;
+                    clip = static_cast<float>(std::min(1.0, 1.0 / (std::sqrt(nn) + 1e-12)));
+                }
                 ++pas;
                 const double prog = static_cast<double>(pas - chauffe) / std::max<long>(1, total - chauffe);
                 const double lr = pas <= chauffe ? pas_max * pas / chauffe
@@ -1414,16 +1499,19 @@ namespace
                 const float c1 = 1.0f / (1.0f - std::pow(b1, static_cast<float>(pas)));
                 const float c2 = 1.0f / (1.0f - std::pow(b2, static_cast<float>(pas)));
                 const float flr = static_cast<float>(lr);
-                par(static_cast<long>(w.all.size() / 4096 + 1), [&](long blk) {
-                    const size_t i0 = static_cast<size_t>(blk) * 4096, i1 = std::min(w.all.size(), i0 + 4096);
-                    for (size_t i = i0; i < i1; ++i)
-                    {
-                        const float g = d.all[i] * clip;
-                        m1.all[i] = b1 * m1.all[i] + (1 - b1) * g;
-                        m2.all[i] = b2 * m2.all[i] + (1 - b2) * g * g;
-                        w.all[i] -= flr * (m1.all[i] * c1) / (std::sqrt(m2.all[i] * c2) + eps);
-                    }
-                });
+                {
+                    chrono_phase ph(PH_ADAMW);
+                    par(static_cast<long>(w.all.size() / 4096 + 1), [&](long blk) {
+                        const size_t i0 = static_cast<size_t>(blk) * 4096, i1 = std::min(w.all.size(), i0 + 4096);
+                        for (size_t i = i0; i < i1; ++i)
+                        {
+                            const float g = d.all[i] * clip;
+                            m1.all[i] = b1 * m1.all[i] + (1 - b1) * g;
+                            m2.all[i] = b2 * m2.all[i] + (1 - b2) * g * g;
+                            w.all[i] -= flr * (m1.all[i] * c1) / (std::sqrt(m2.all[i] * c2) + eps);
+                        }
+                    });
+                }
                 const double s = std::chrono::duration<double>(clock_type::now() - t0).count();
                 std::printf("epoch %ld step %ld/%ld: loss %.4f, agreement %.2f %%, gradient norm %.3f, rate %.2e, "
                             "%.0f tokens/s\n", e + 1, pas, total, somme / n_cibles, 100.0 * ok / n_cibles,
