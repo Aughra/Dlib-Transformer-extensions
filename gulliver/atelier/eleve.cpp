@@ -178,6 +178,19 @@ namespace
         }
     }
 
+    /*
+        Le seuil sous lequel un produit de matrices reste sur le processeur (chantier X9, étape 3c) : encoder un
+        produit et attendre le GPU coûte des dizaines de microsecondes, qu'un petit produit ne rentabilise pas, et
+        l'étape 0 bis a montré que le GPU **perd** 15 à 20 % sur les matrices carrées de 1 024.  Le seuil porte sur
+        le nombre de termes, M · N · K, et se règle par ATELIER_GPU_MIN, en millions de termes.  Le défaut de mille
+        millions laisse au processeur les leçons trop courtes : le bloc du vocabulaire d'une leçon moyenne en compte
+        quarante mille millions, les produits des couches moins de mille.
+    */
+    const double gpu_min_termes = []() {
+        const char* e = std::getenv("ATELIER_GPU_MIN");
+        return 1e6 * (e && *e ? std::atof(e) : 1000.0);
+    }();
+
     // C[M×N] = alpha · op(A) · op(B) + beta · C, matrices rangées par lignes.
     void mm(bool ta, bool tb, long M, long N, long K, float alpha, const float* A, long lda, const float* B, long ldb,
             float beta, float* C, long ldc, const std::source_location& ou = std::source_location::current())
@@ -270,6 +283,8 @@ namespace
         }
         R* p(size_t off) { return all.data() + off; }
         const R* p(size_t off) const { return all.data() + off; }
+        // L'opérande d'un noyau du GPU qui commence au tenseur rangé à off ; invalide hors du GPU.
+        gulliver::metal_view vue(size_t off) const { return all.vue(off); }
     };
 
     // Une leçon et son format : l'en-tête partagé avec le maître.
@@ -312,8 +327,47 @@ namespace
             Rn × V flottants, soit 160 Mo sur l'apprenti, qu'on ne redemande pas seize fois par pas.
         */
         atelier::tampon<R> z_, sel_, dsel_;
+        std::unique_ptr<gulliver::metal_device::commands> cmd_;   // les produits encodés en attente du GPU
         std::vector<long> rows_;   // positions dont on calcule les logits
         long T_ = 0;
+
+        /*
+            Le même produit que mm, mais encodé pour le GPU, et seulement s'il peut l'être (chantier X9, étape 3c) :
+            renvoie faux — sans rien encoder — quand les opérandes ne sont pas dans la mémoire du GPU, quand il n'y
+            a pas de GPU, quand on calcule en double (Metal n'en a pas) ou quand le produit est trop petit pour que
+            l'encodage soit rentable.  L'appelant fait alors appel à mm, comme avant.
+
+            Les produits encodés s'accumulent dans une même liste de commandes, que attendre_gpu() exécute : c'est
+            ce qui permet d'en porter deux qui se suivent sans attendre le GPU entre eux.  Tout code processeur qui
+            lit un résultat du GPU doit appeler attendre_gpu() avant — c'est l'erreur la plus facile à commettre
+            ici, et elle se verrait comme un résultat qui change d'une exécution à l'autre.
+        */
+        bool produit_gpu(bool ta, bool tb, long M, long N, long K, R alpha,
+                         const atelier::tampon<R>& A, size_t offA, long lda,
+                         const atelier::tampon<R>& B, size_t offB, long ldb, R beta,
+                         atelier::tampon<R>& C, size_t offC, long ldc)
+        {
+            if constexpr (!std::is_same_v<R, float>) return false;
+            else
+            {
+                if (!A.sur_gpu() || !B.sur_gpu() || !C.sur_gpu()) return false;
+                if (static_cast<double>(M) * static_cast<double>(N) * static_cast<double>(K) < gpu_min_termes)
+                    return false;
+                gulliver::metal_device* gpu = atelier::gpu_atelier();
+                if (!gpu) return false;
+                if (!cmd_) cmd_ = gpu->begin();
+                cmd_->gemm(A.vue(offA), static_cast<unsigned>(M), static_cast<unsigned>(K),
+                           static_cast<unsigned>(lda), B.vue(offB), static_cast<unsigned>(N),
+                           static_cast<unsigned>(ldb), C.vue(offC), static_cast<unsigned>(ldc), alpha, beta, ta, tb);
+                return true;
+            }
+        }
+
+        // Exécute ce qui a été encodé et attend le GPU ; sans effet si rien ne l'a été.
+        void attendre_gpu()
+        {
+            if (cmd_) { cmd_->finish(); cmd_.reset(); }
+        }
 
         void tables(long T)
         {
@@ -489,7 +543,14 @@ namespace
             for (long r = 0; r < Rn; ++r)
                 std::copy_n(xf_.data() + rows[static_cast<size_t>(r)] * D, D, sel_.data() + r * D);
             z_.dimensionner(static_cast<size_t>(Rn * f.V));
-            mm(false, true, Rn, f.V, D, static_cast<R>(1.0 / f.ls), sel_.data(), D, w.p(w.E), D, R(0), z_.data(), f.V);
+            // Le bloc du vocabulaire : le plus gros produit de la passe avant (quarante mille millions de termes
+            // sur une leçon moyenne), porté sur le GPU quand il peut l'être.  La perte lit z_ juste après, d'où
+            // l'attente avant de rendre la main.
+            const R ls_e = static_cast<R>(1.0 / f.ls);
+            if (produit_gpu(false, true, Rn, f.V, D, ls_e, sel_, 0, D, w.all, w.E, D, R(0), z_, 0, f.V))
+                attendre_gpu();
+            else
+                mm(false, true, Rn, f.V, D, ls_e, sel_.data(), D, w.p(w.E), D, R(0), z_.data(), f.V);
         }
 
         /*

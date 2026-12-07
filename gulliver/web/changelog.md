@@ -2,6 +2,15 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.7.3 — 7 décembre 2026
+
+### Atelier
+
+- Le plus gros produit de matrices de l'entraînement — la projection sur le vocabulaire, quarante mille millions de termes par leçon — est calculé par le GPU. C'est le premier calcul de l'entraînement qui y passe. Vitesse : **+2,7 %** (566 → 581 tokens par seconde, deux tours alternés), et les logits obtenus sont identiques à ceux du processeur : même perte, même accord et même norme des gradients au chiffre près sur dix pas, et le même écart (0,03403) contre le moteur de Gulliver.
+- Nouveau réglage de diagnostic : `ATELIER_GPU_MIN` donne, en millions de termes, la taille sous laquelle un produit reste sur le processeur (1 000 par défaut). Le GPU n'est plus rapide que sur les matrices larges ; au-dessous, l'encodage et l'attente coûtent plus qu'ils ne rapportent.
+
+---
+
 ## 8.7.2 — 7 décembre 2026
 
 ### Atelier
