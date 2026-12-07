@@ -621,8 +621,16 @@ namespace
             dsel_.dimensionner(static_cast<size_t>(Rn * D));
             for (long r = 0; r < Rn; ++r)
                 std::copy_n(xf_.data() + rows_[static_cast<size_t>(r)] * D, D, sel_.data() + r * D);
-            mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel_.data(), D, R(1), d.p(d.E), D);
-            mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel_.data(), D);
+            /*
+                Les deux gradients du bloc du vocabulaire, encodés à la suite quand le GPU les prend : une seule
+                attente pour les deux, au lieu d'une par produit.  L'attente vient avant les replis sur mm, pour
+                qu'aucun calcul du processeur ne puisse lire ce que le GPU n'a pas fini d'écrire.
+            */
+            const bool e1 = produit_gpu(true, false, f.V, D, Rn, ls, z_, 0, f.V, sel_, 0, D, R(1), d.all, d.E, D);
+            const bool e2 = produit_gpu(false, false, Rn, D, f.V, ls, z_, 0, f.V, w.all, w.E, D, R(0), dsel_, 0, D);
+            attendre_gpu();
+            if (!e1) mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel_.data(), D, R(1), d.p(d.E), D);
+            if (!e2) mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel_.data(), D);
             std::vector<R> dxf(static_cast<size_t>(T * D), R(0)), dx(static_cast<size_t>(T * D), R(0));
             for (long r = 0; r < Rn; ++r)
                 for (long i = 0; i < D; ++i) dxf[static_cast<size_t>(rows_[static_cast<size_t>(r)] * D + i)] += dsel_[static_cast<size_t>(r * D + i)];

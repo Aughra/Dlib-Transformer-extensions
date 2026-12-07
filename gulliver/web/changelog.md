@@ -2,6 +2,16 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.8.0 — 7 décembre 2026
+
+### Atelier
+
+- Les deux gradients du bloc du vocabulaire sont calculés par le GPU, et envoyés **ensemble** : une seule attente pour les deux, au lieu d'une par produit. Le bloc du vocabulaire est ainsi entièrement porté.
+- **L'entraînement de l'apprenti va de 547 à 640 tokens par seconde, soit +17 %** par rapport à l'état d'avant ce chantier (apprenti Granite 4.0 350M, 4 788 leçons, dix pas, lots de 16, mesures alternées sur le même programme). Les quatre étapes du gain : la mémoire prise au GPU n'en coûte aucun, un seul jeu de tableaux de travail au lieu d'un par leçon en donne 5,3 % sans aucun calcul déplacé, la projection de l'aller 2,7 %, et les deux gradients du retour portent le total à 11,4 % pour le bloc.
+- Le modèle obtenu est le même : perte, accord et norme des gradients identiques au chiffre près entre le processeur et le GPU, à chaque étape. La vérification des gradients par différences finies, qui calcule en double précision et reste donc sur le processeur, est inchangée, et les logits de l'élève gardent le même écart (0,03403) contre le moteur de Gulliver.
+
+---
+
 ## 8.7.3 — 7 décembre 2026
 
 ### Atelier

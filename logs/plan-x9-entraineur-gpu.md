@@ -485,6 +485,42 @@ mais l'écart **réel** sera relevé et dit, parce que l'étape 0 bis a montré 
 près sur ces formes — si l'écart est nul, c'est une information, et une tolérance large ne doit pas servir à
 cacher qu'on ne l'a pas regardé.
 
+## Ce que l'étape 3 a donné (2026-12-07, Mac mini M5 Pro)
+
+Le bloc du vocabulaire est entièrement porté, en quatre sous-étapes commitées séparément. Toutes les mesures sont
+alternées sur **le même binaire** (`ATELIER_GPU=0` contre le défaut), dix pas d'entraînement sur l'apprenti
+Granite 4.0 350M et les 4 788 leçons, lots de 16, lambda 1.
+
+| Sous-étape | Processeur | GPU | Gain |
+|---|---|---|---|
+| **3a** — un seul jeu de tableaux de travail (8.7.1) | 547 tokens/s, 142 s | 576, 136 s | **+5,3 %** (contre le binaire de 8.7.0) |
+| **3b** — `z_`, `sel_`, `dsel_` en tampons réemployés (8.7.2) | 570, 137,5 s | 578, 136 s | neutre |
+| **3c** — la projection de l'aller sur le GPU (8.7.3) | 566, 138 s | 581, 134 s | +2,7 % |
+| **3d** — plus les deux gradients du retour (8.8.0) | 574, 137 s | **640, 124,5 s** | **+11,4 %** |
+
+**Bout en bout : 547 → 640 tokens/s, +17 %**, dont 5,3 % sans une ligne de Metal. C'est plus que le plafond annoncé
+(7,9 % : un bloc de 17,1 % du temps porté à ×1,86), pour deux raisons qu'il vaut mieux dire que laisser croire à un
+miracle : deux produits dans un même envoi amortissent mieux leur préparation qu'un produit seul, et les 5,3 % de
+3a ne venaient pas du bloc mais du chemin processeur lui-même.
+
+**Justesse, à chaque sous-étape** : perte, accord et norme des gradients des dix premiers pas **identiques chiffre
+pour chiffre** — pas « à la tolérance de 10⁻⁴ » que le plan autorisait pour 3c et 3d. `atelier_eleve verifier`
+inchangé (6,97·10⁻⁷, 1,1·10⁻⁵, 1,26·10⁻¹²), et `atelier_eleve comparer`, qui juge directement ce bloc contre le
+moteur de Gulliver, donne 0,03403 des deux côtés avec le même token le plus probable aux 24 positions. Test complet
+`test_macos_copie.sh` : 0 échec sur 138 étapes.
+
+**Les deux prévisions du plan que la mesure a démenties.** Que la projection de l'aller, seule, pourrait être plus
+lente : elle gagne 2,7 %, le produit étant assez gros pour payer son attente à lui seul. Et, à l'étape 2, qu'un
+coût de 1,5 % était « réel et assumé » après deux tours : les deux suivants l'ont réduit à rien.
+
+**Ce qui reste du bloc, et ne sera pas porté** : la copie `sel ← xf_` (1,6 Mo par leçon) et le calcul de la perte,
+qui lit `z_` sur le processeur et impose l'attente du milieu. Les porter demanderait un noyau de rassemblement et
+un softmax arrière en Metal pour un gain de l'ordre du bruit.
+
+**Une limite à savoir avant l'étape 4** : le relevé `ATELIER_PROFIL` chronomètre `mm` et ne voit donc plus les
+produits passés au GPU. Pour choisir finement les prochains produits à porter, il faudra l'étendre au chemin GPU,
+ou se contenter de juger en tokens/s avec le témoin `ATELIER_GPU=0`, ce qui a suffi ici.
+
 ## Étape 4 — les couches, passe avant
 
 Seulement si l'étape 0 le désigne. Porter les produits des couches sans porter ce qui les sépare ferait revenir au
