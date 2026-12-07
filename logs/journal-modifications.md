@@ -1,3 +1,44 @@
+## 2026-12-07 — Rendre au test de la page un résultat qui veut dire quelque chose (1.10)
+
+- **Quoi** : `page_test.sh` rendait **1** alors qu'aucun contrôle n'échouait. Chrome écrit une erreur de page
+  pour **toute** réponse ≥ 400, et trois étapes font refuser une requête **exprès** : 401 sur
+  `/gulliver/v1/profile/conversations` (les données d'un profil sans session), 401 sur `/gulliver/v1/login`
+  (mot de passe faux), 422 sur `/gulliver/v1/extract` (PDF scanné, replié sur les images). Une étape déclare
+  désormais ses refus voulus par `allow_status`, chacun par son code **et** son adresse ; tout autre refus
+  échoue comme avant. Le test rend **0 si et seulement si tous ses contrôles passent**.
+- **Fichiers** : `gulliver/tools/page_test/cdp.mjs`, `gulliver/tools/page_test/scenarios/regress.json`,
+  `gulliver/tools/page_test/scenarios/images.json`, `gulliver/tools/page_test/README.md`,
+  `docs/differences-mac-windows.md`, `logs/plan-1-10-test-page.md` (nouveau),
+  `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`, ce journal.
+- **Pourquoi** : la règle de CLAUDE.md « lancer `page_test.sh` après tout changement de la page » ne disait plus
+  rien, puisque son résultat était 1 quoi qu'on fasse. C'est un test qui mentait. Défaut **préexistant**,
+  constaté le 2026-12-07 en nettoyant le sujet 1.6.
+- **Le choix qui évite un test fragile** : la feuille de route proposait de filtrer *pendant l'étape*. Les
+  erreurs arrivent du navigateur de façon **asynchrone** : rien ne garantit que l'entrée d'un `fetch` soit reçue
+  avant que l'étape ait rendu la main, et un tel filtre serait intermittent. Les déclarations sont donc
+  **ramassées sur tout le scénario avant la première étape** — le fichier est lu en entier d'abord, il n'y a
+  aucune course. Ce qu'on perd est écrit dans le plan : un refus du même code **et** de la même adresse à une
+  autre étape passerait inaperçu.
+- **Étapes** : plan de codage écrit et relu trois fois (`logs/plan-1-10-test-page.md`) avant toute ligne de
+  code. `cdp.mjs` d'abord (sans lui, une déclaration dans un scénario est du texte mort), `node --check` passé,
+  puis les trois scénarios par retouche ciblée du texte (réécrire le JSON aurait reformaté 31 ko) : `json.load`
+  rend 85 et 24 étapes, inchangé, et `git diff` ne montre que trois lignes ajoutées. **Épreuve négative
+  d'abord**, sur un service d'essai gardé en vie, quatre cas sur une route inexistante (404) : refus non
+  déclaré → **1** ; déclaré au mauvais code (401 pour un 404) → **1** ; bon code mais autre adresse → **1** ;
+  code et adresse justes → **0**. Puis le test complet : **code de sortie 0**, `regress` 68, `docs` 23,
+  `images` 17, `actions` 34, `tabs` 11, `phone` 10 — **163 contrôles, 0 échec**, les mêmes comptes qu'avant le
+  changement, et trois lignes `allowed: … ×1`. Charge relevée (1,55 à 2,47).
+- **Trouvé en passant, et non corrigé** : l'étape 29 d'`actions`, « stop a long answer », a échoué **une fois
+  sur trois** passages complets. Elle attend 2 500 ms fixes puis lit le titre du bouton, qui ne dit « Arrêter »
+  que si le modèle a commencé à répondre : c'est une course au temps fixe, qui perd sous charge. Préexistante et
+  sans rapport avec ce changement (c'est un `expect` qui tombe, pas une erreur de page). Portée au sujet 1.11.
+- **Pas d'incrément de version** : aucun fichier du programme n'est touché, seulement son outil de test — même
+  raisonnement qu'au sujet 1.8, clos le matin même. Rien aux notes pour l'auteur : `page_test` est propre au
+  fork (absent de `original`, vérifié par `git ls-tree`). Au tableau des différences, le nombre de
+  vérifications du banc, **périmé avant ce changement** (106), est corrigé à 163.
+
+---
+
 ## 2026-12-07 — Gulliver 8.11.1 : retirer la dernière adresse réseau réelle du programme
 
 - **Quoi** : la fiche du port réseau de l'onglet « Service » donnait en exemple l'adresse réelle du MacBook Air ;

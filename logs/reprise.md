@@ -4,6 +4,18 @@
 
 ## État actuel
 
+- **2026-12-07 : le test de la page rend enfin 0 quand tout passe (1.10 clos).** `page_test.sh` rendait **1** en
+  toutes circonstances : Chrome écrit une erreur de page pour **toute** réponse ≥ 400, et trois étapes font
+  refuser une requête **exprès** (401 sans session, 401 sur un mot de passe faux, 422 sur un PDF scanné). La
+  règle « lancer `page_test.sh` après tout changement de la page » ne disait donc plus rien. Une étape déclare
+  maintenant ses refus voulus par `allow_status`, chacun par son code **et** son adresse ; les déclarations sont
+  ramassées sur **tout** le scénario avant la première étape, parce que les erreurs arrivent du navigateur sans
+  attendre l'étape qui les cause — un filtre « pendant cette étape » aurait été intermittent. **Vérifié par une
+  épreuve négative d'abord** (refus non déclaré, mauvais code, bonne adresse, mauvaise adresse : 1, 1, 0, 1),
+  puis par le test complet : **code de sortie 0**, 163 contrôles, 0 échec, les mêmes comptes qu'avant. Pas
+  d'incrément de version (l'outil de test seul, comme 1.8). **Trouvé en passant, non corrigé (1.11)** : l'étape
+  « stop a long answer » d'`actions` échoue une fois sur trois — elle attend 2 500 ms fixes avant de lire le
+  titre du bouton, et perd cette course sous charge.
 - **2026-12-07 : Gulliver 8.11.1 — plus aucune adresse réseau réelle dans le programme (1.6 clos).** **Décision
   de l'humain (« à nettoyer »)** : la fiche du port réseau de l'onglet Service donnait en exemple l'adresse réelle
   du MacBook Air ; elle décrit désormais la **forme** d'une adresse locale, sans désigner aucune machine. Une

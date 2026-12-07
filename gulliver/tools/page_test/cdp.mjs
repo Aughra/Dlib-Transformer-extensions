@@ -7,6 +7,11 @@
 //   PAGE_TEST_WORK=<dossier> PAGE_URL=<adresse> node cdp.mjs scenario.json
 // Sortie : une ligne « ok » ou « FAIL » par vérification, puis « no page errors » ou la liste des erreurs ; code 0
 // seulement si tout passe.  Les captures vont dans <dossier>/shots, les fichiers exportés dans <dossier>/downloads.
+// Une étape qui provoque exprès une requête refusée le déclare par allow_status, le code ET l'adresse :
+//   {"name": "…", "eval": "…", "allow_status": [{"status": 401, "url": "/gulliver/v1/login"}]}
+// Les déclarations sont ramassées sur tout le scénario avant la première étape, et valent pour tout le passage : les
+// erreurs arrivent du navigateur sans attendre l'étape qui les cause, et un filtre « pendant cette étape » serait
+// intermittent.  Un refus d'un autre code, ou à une autre adresse, échoue toujours.
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 const here = process.env.PAGE_TEST_WORK || dirname(fileURLToPath(import.meta.url));
 const stepsFile = process.argv[2];
 const steps = stepsFile ? JSON.parse(readFileSync(stepsFile, 'utf8')) : [];
+const allowed = steps.flatMap(s => s.allow_status || []).map(a => ({ ...a, hits: 0 }));
 // Un profil neuf à chaque scénario : sa base de discussions part vide.  Le Chrome du scénario précédent
 // peut tenir le dossier un instant encore ; on réessaie quelques fois avant d'abandonner.
 const profile = join(here, 'chrome-profile');
@@ -50,7 +56,12 @@ ws.addEventListener('message', ev => {
   } else if (m.method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(m.params.type)) {
     errors.push(`console.${m.params.type}: ${m.params.args.map(a => a.value ?? a.description).join(' ')}`);
   } else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') {
-    errors.push(`log: ${m.params.entry.text} ${m.params.entry.url || ''}`);
+    const e = m.params.entry;
+    // Un refus que le scénario a déclaré n'est pas une erreur de la page.  Le code se lit par son motif, jamais en
+    // cherchant le nombre dans la ligne (où « 401 » pourrait être un nombre d'octets).
+    const code = Number((/status of (\d{3})/.exec(e.text) || [])[1]);
+    const seen = code && allowed.find(a => a.status === code && (e.url || '').includes(a.url));
+    if (seen) ++seen.hits; else errors.push(`log: ${e.text} ${e.url || ''}`);
   }
 });
 const send = (method, params = {}, sid = session) => new Promise((res, rej) => {
@@ -126,6 +137,7 @@ for (const s of steps) {
     if (s.reload) { await send('Page.reload', { ignoreCache: true }); await sleep(s.reload); }
   } catch (e) { console.log(`FAIL ${s.name || ''}: ${e.message}`); ++failed; }
 }
+for (const a of allowed) console.log(`allowed: ${a.status} ${a.url} ×${a.hits}`);
 console.log(errors.length ? `ERRORS (${errors.length}):\n  ${errors.join('\n  ')}` : 'no page errors');
 ws.close(); chrome.kill();
 process.exit(failed || errors.length ? 1 : 0);
