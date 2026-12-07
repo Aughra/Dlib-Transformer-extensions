@@ -429,6 +429,21 @@ moyen de recouvrir les 15,7 s d'attente de la passe avant (20,1 % du pas), l'**a
 pour chiffre**, et chacune a son témoin dans le même binaire (`ATELIER_GPU=0`, `ATELIER_NORME_SEQ=1`,
 `ATELIER_RECOUVRE=0`, `ATELIER_ATTN_DW=0`) — sans quoi trois des gains mesurés auraient été mal jugés.
 
+**L'étape 9 a échoué, et son échec désigne l'étape suivante.** Partager un produit entre les deux calculateurs — les
+premières lignes au GPU, les dernières au processeur, en même temps — **perd** 1,4 à 3,5 % par lignes et ne gagne
+rien par produit entier, alors que les 40,1 % d'attente du relevé le donnaient gagnant. Trois explications ont été
+écartées par la mesure : la latence d'un envoi (une liste vide coûte **0,015 ms**, trente fois moins que
+l'hypothèse), la bande passante (26 Go/s sur 258), et le budget partagé de la puce (le processeur et le GPU
+ensemble font **3 213 GF/s** contre 1 824 au meilleur des deux seul, soit ×1,76 : la concurrence s'additionne
+très bien). La vraie raison : dans l'entraînement, le GPU calcule les **deux** produits de la porte et de la montée
+en un seul envoi à **2 324 GF/s**, là où le banc ne lui trouve que 1 662 GF/s sur un produit isolé — lui en retirer
+un ralentit celui qui reste. **Grouper fait gagner, partager fait perdre.** D'où l'étape 10 : porter les opérations
+élémentaires (la porte SiLU et sa dérivée) pour que `porte, montée → SiLU → descente` ne fasse **qu'un envoi** au
+lieu de deux séparés par un aller-retour sur le processeur. C'est l'ancienne « étape 5 », qui redevient
+prioritaire — non pour le coût de ces opérations, mais pour les envois qu'elles coupent. Au passage, le banc des
+formes est à prendre avec des pincettes : à cinq essais il a donné ×1,72 puis ×0,71 pour deux cas de dimensions
+identiques, et c'est lui qui a fondé l'étape 0.
+
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul
 d'ordre de grandeur donne au bloc du vocabulaire environ un quart du travail seulement, soit un gain plafonné à

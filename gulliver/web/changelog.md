@@ -2,6 +2,18 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.9.7 — 7 décembre 2026
+
+### Atelier
+
+- **Le banc des formes de l'entraîneur mesure deux choses de plus** (`atelier_eleve gemm`) : la latence d'un envoi
+  au GPU (une liste de commandes vide, commitée et attendue) et le débit des deux calculateurs **travaillant en
+  même temps** sur la même forme. Ces deux chiffres ont servi à écarter deux explications fausses d'un essai
+  d'optimisation qui n'a pas abouti ; ils restent dans le banc parce qu'aucune décision sur l'endroit d'un calcul
+  ne peut se prendre sans eux. L'entraînement lui-même est inchangé, au chiffre près.
+
+---
+
 ## 8.9.6 — 7 décembre 2026
 
 ### Atelier
@@ -9,8 +21,10 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
 - **L'entraînement de l'apprenti gagne encore 22,9 %** : 799 → 982 tokens par seconde, quatre tours alternés sans
   chevauchement. Les quatre gradients de poids de l'attention passent au GPU, et le processeur enchaîne aussitôt
   sur les calculs que la couche suivante attend. Le GPU est pourtant 15 % plus lent que le processeur sur ces
-  matrices-là : ce qui a changé, c'est qu'un calcul dont personne n'attend le résultat ne coûte plus le temps qu'il
-  prend. Le modèle appris reste identique au chiffre près.
+  matrices-là : ce qui a changé, c'est qu'un calcul dont le résultat n'est relu que **plus tard** ne coûte plus le
+  temps qu'il prend. Ces gradients de poids sont bien ce que l'entraînement produit — ils corrigent le modèle —
+  mais ils s'additionnent pendant les seize leçons d'un paquet et ne sont relus qu'à la fin de celui-ci, par la
+  norme des gradients puis par l'optimiseur. Le modèle appris reste identique au chiffre près.
 
 ---
 

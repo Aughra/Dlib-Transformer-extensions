@@ -16,7 +16,11 @@ Une mesure juste peut fermer la mauvaise porte, quand la question qu'elle répon
 
 « Le GPU est quinze pour cent plus lent » répond à : *qui finit ce calcul le premier ?* La question utile est : *combien ce calcul coûte-t-il à la machine ?* Les deux se confondent tant qu'un seul calculateur travaille à la fois — ce qui était le cas jusqu'à l'épisode précédent, où chaque envoi au GPU était suivi d'une attente. Le temps du GPU était alors du temps pris au processeur, et le plus rapide gagnait.
 
-Depuis le recouvrement de l'étape 7, ce n'est plus vrai. Un calcul dont **personne n'attend le résultat** ne coûte plus le temps qu'il prend : il coûte zéro, tant que le processeur a de quoi s'occuper pendant ce temps-là. Et dans la passe arrière d'un entraînement, il y a justement une famille entière de calculs que personne n'attend : les **gradients des poids**. Ils s'additionnent dans un coin et ne sont relus qu'à la fin du paquet de leçons. Les gradients des *activations*, eux, sont attendus tout de suite par la couche précédente : c'est le chemin critique.
+Depuis le recouvrement de l'étape 7, ce n'est plus vrai. Un calcul dont le résultat **n'est relu que plus tard** ne coûte plus le temps qu'il prend : il coûte zéro, tant que le processeur a de quoi s'occuper pendant ce temps-là. Et dans la passe arrière d'un entraînement, il y a justement une famille entière de calculs dans ce cas : les **gradients des poids**.
+
+Il faut s'arrêter une seconde sur ce qu'ils sont, parce que « personne ne les attend » pourrait faire croire qu'ils ne servent à rien. C'est l'inverse : ce sont eux, et eux seuls, qui modifient le modèle. Ils s'additionnent dans un grand tableau de 1,4 gigaoctet, leçon après leçon, couche après couche ; au bout des seize leçons du paquet, on en prend la norme, puis l'optimiseur s'en sert pour déplacer les poids. Rien n'est jeté. Simplement, pendant ces seize leçons, **personne ne regarde ce tableau**. Les gradients des *activations*, eux, sont attendus tout de suite par la couche précédente : c'est le chemin critique.
+
+> C'est la différence entre le sel qu'on vous passe maintenant, parce que votre plat refroidit, et les courses qu'on dépose dans le placard : on en aura besoin, mais pas avant ce soir. Le GPU peut prendre tout son temps pour ranger les courses, tant qu'il ne garde pas le sel.
 
 > Un déménageur lent qui descend les cartons pendant que vous démontez les meubles vous fait gagner du temps. Un déménageur rapide qui vous prend le tournevis des mains vous en fait perdre. Sa vitesse n'est pas la question.
 

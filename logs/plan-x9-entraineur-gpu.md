@@ -1311,6 +1311,306 @@ chiffre** entre le binaire d'avant le chantier et celui d'après — 1,7901 / 60
 étapes, quatre blocs de calcul déplacés sur le GPU, une réduction réécrite, quatre calculs laissés en vol, et pas un
 chiffre du modèle appris n'a bougé. C'est le contrôle qui a tenu tout le chantier, et il tient encore à la fin.
 
+## Étape 9 — partager un produit entre les deux calculateurs (plan écrit le 2026-12-07, relu trois fois)
+
+### Ce que dit le relevé frais (8.9.6, le binaire même de la mesure de bout en bout)
+
+Le pas de dix leçons dure **61,85 s**, dont **24,78 s d'attente du GPU : 40,1 %**. Après l'étape 8, il ne reste
+plus une seule attente hors chemin critique : les six sites sont tous des résultats que le processeur lit juste
+après.
+
+| Site | secondes | part du pas | ce que le GPU calcule |
+|---|---|---|---|
+| `att:mlp g,u` | 6,617 | 10,7 % | porte et montée du MLP, aller (T×F×D, deux produits) |
+| `att:mlp ar1` | 5,335 | 8,6 % | `ds` = `da` × Wd, retour (T×F×D) |
+| `att:mlp ar2` | 4,110 | 6,6 % | les deux `dxn` du MLP, retour (T×D×F) |
+| `att:mlp down` | 3,277 | 5,3 % | descente du MLP, aller (T×D×F) |
+| `att:voc av` | 3,161 | 5,1 % | projection sur le vocabulaire, aller (Rn×V×D) |
+| `att:voc ar` | 2,274 | 3,7 % | `dsel` = `dz` × E, retour (Rn×D×V) |
+| **total** | **24,783** | **40,1 %** | |
+
+Aller : 13,06 s (21,1 %). Retour : 11,73 s (19,0 %). Pendant ces 24,78 s, **le processeur ne fait rien**.
+
+### L'idée, et pourquoi elle ne dépend pas de qui est le plus rapide
+
+Un produit de matrices se découpe par **lignes de sa sortie** : les lignes 0 à Mg au GPU, Mg à M au processeur,
+**en même temps**. Les deux écrivent des zones disjointes, lisent la même matrice de poids en lecture seule, et
+aucun tableau nouveau n'est nécessaire. Le mécanisme existe en entier depuis l'étape 7 : encoder la part du GPU,
+`envoyer_gpu()` (qui rend la main sans attendre), faire la part du processeur avec `mm`, puis `attendre_gpu()`.
+
+Si le processeur met `tc` et le GPU `tg` pour le produit entier, le partage optimal prend `tc·tg/(tc+tg)`, soit
+**toujours moins que le meilleur des deux seul** : deux fois moins à égalité, un tiers de moins quand l'un est
+deux fois plus rapide que l'autre. C'est l'étape 8 poussée d'un cran : là, un calcul entier allait au calculateur
+libre ; ici, chaque calcul se partage entre les deux.
+
+### Le banc des formes ne décidera pas de la part, et il faut dire pourquoi
+
+`atelier_eleve gemm`, dix essais, deux passages concordants (D=1024, F=2048, V=100352, T=400) :
+
+| forme | processeur | GPU | rapport |
+|---|---|---|---|
+| vocabulaire (400 × 100352 × 1024) | 2 480-2 497 GF/s | 4 598-4 606 GF/s | **×1,85** |
+| MLP porte et montée (400 × 2048 × 1024) | 1 832-1 839 | 1 719-1 881 | **×0,94 à ×1,02** |
+| MLP descente (400 × 1024 × 2048) | 1 627-1 772 | 1 628-1 855 | **×1,00 à ×1,05** |
+| attention (400 × 1024 × 1024) | 1 310-1 371 | 990-1 135 | **×0,75 à ×0,83** |
+
+Trois constats, tous gênants pour qui voudrait s'en servir :
+
+1. **Ils contredisent l'étape 0**, qui donnait ×1,85 et ×1,68 au MLP et ×0,86 à l'attention. Le MLP est en
+   réalité à **égalité** ; l'attention perd un cinquième.
+2. **À cinq essais, le banc est trop bruyant pour servir** : un passage a donné ×1,72 puis ×0,71 pour **deux cas
+   de dimensions identiques** (400 × 1024 × 1024). C'est ce banc-là, à cinq essais, qui a fondé l'étape 0.
+3. **Même à dix essais, il flatte le processeur** : il refait dix fois le même produit sur les mêmes opérandes et
+   garde le meilleur temps, donc les 8 Mo de la matrice de poids sont chauds dans le cache. À l'entraînement,
+   chaque couche a ses poids à elle (25 Mo pour le MLP d'une couche, 28 couches) et ils arrivent froids. C'est
+   l'explication la plus simple du fait que porter le MLP au GPU ait rapporté 28,9 % à l'étape 4 là où ce banc
+   annonce l'égalité.
+
+**Donc** : la part laissée au processeur sera un **réglage mesuré dans l'entraînement réel** (`ATELIER_PART_CPU`),
+balayé, et non déduit d'un rapport. L'étape 8 s'est trompée d'un facteur trois pour avoir estimé depuis un relevé
+pris ailleurs ; on ne recommence pas.
+
+### Pourquoi le retour vient en dernier
+
+Aux trois sites du retour, le GPU porte **déjà** les gradients de poids de la couche précédente, laissés en vol
+par les étapes 7 et 8. Sa part du produit partagé s'ajoute derrière cette file : le processeur finira sa part,
+puis attendra quand même. Le gain y sera plus faible qu'à l'aller, peut-être nul. D'où l'ordre : l'aller d'abord,
+le retour en dernier, pour pouvoir le retirer sans toucher au reste s'il ne rapporte rien. C'est une **prévision**,
+à vérifier sur le relevé par phase, pas une conviction.
+
+### Ce que l'étape touche, fichier par fichier
+
+Un seul fichier : `gulliver/atelier/eleve.cpp`.
+
+**a. Le réglage et son témoin** (près des autres, vers la ligne 76) :
+
+```cpp
+// La part des lignes d'un produit partagé laissée au processeur (chantier X9, étape 9) ; 0 = tout au GPU,
+// ce qui est aussi le témoin de mesure.  Le plafond écarte un réglage absurde.
+const double part_cpu = []() { const char* e = std::getenv("ATELIER_PART_CPU");
+    const double v = e && *e ? std::atof(e) : DEFAUT;   // DEFAUT fixé après le balayage
+    return v > 0.0 && v < 0.9 ? v : 0.0; }();
+```
+
+**b. Un découpeur, une seule fonction** (dans `calcul`, à côté de `gpu_possible`) :
+
+```cpp
+// Combien de lignes de la sortie laisser au processeur, pour que les deux calculent en même temps.
+// Les sorties partagées ici ont des lignes de 2048, 1024 ou 100352 flottants, soit 8 192, 4 096 et
+// 401 408 octets : toute frontière de ligne est donc alignée sur la ligne de cache de 128 octets, ce qui
+// est nécessaire — processeur et GPU n'écrivent jamais dans la même ligne de cache.  Pour une sortie à
+// lignes étroites, il faudrait arrondir la frontière.
+long lignes_cpu(long M, long N, long K) const
+{
+    if (part_cpu <= 0.0 || M < 8) return 0;
+    const long mc = static_cast<long>(std::llround(static_cast<double>(M) * part_cpu));
+    if (mc < 1 || M - mc < 1) return 0;
+    if (static_cast<double>(M - mc) * N * K < gpu_min_termes) return 0;   // part du GPU trop petite
+    return mc;
+}
+```
+
+**c. Les six sites, en trois pas de travail** (poids décroissant à l'aller, le retour en dernier) :
+
+- **pas 1 — l'aller du MLP** (`att:mlp g,u` lignes 733-741, `att:mlp down` lignes 757-761) : 9,89 s, 16,0 %.
+- **pas 2 — l'aller du vocabulaire** (`att:voc av` lignes 775-779) : 3,16 s, 5,1 %.
+- **pas 3 — le retour** (`att:mlp ar1` 916-926, `att:mlp ar2` 947-957, `att:voc ar` 862-868) : 11,73 s, 19,0 %.
+
+Forme d'un site, la structure « tous ou aucun » conservée :
+
+```cpp
+const long mc = lignes_cpu(T, F, D), mg = T - mc;
+const bool mlp_av = gpu_possible(mg, F, D, G.xn2, w.all, G.g) && gpu_possible(mg, F, D, G.xn2, w.all, G.u);
+if (mlp_av)
+{
+    produit_gpu(false, true, mg, F, D, R(1), G.xn2, 0, D, w.all, c.wg, D, R(0), G.g, 0, F);
+    produit_gpu(false, true, mg, F, D, R(1), G.xn2, 0, D, w.all, c.wu, D, R(0), G.u, 0, F);
+    if (mc > 0)
+    {
+        envoyer_gpu();   // le GPU part ; le processeur enchaîne sur ses lignes, dans le même temps
+        mm(false, true, mc, F, D, R(1), G.xn2.data() + mg * D, D, w.p(c.wg), D, R(0), G.g.data() + mg * F, F);
+        mm(false, true, mc, F, D, R(1), G.xn2.data() + mg * D, D, w.p(c.wu), D, R(0), G.u.data() + mg * F, F);
+    }
+    attendre_gpu(PH_ATT_MLP_GU);
+}
+else { /* inchangé : le produit entier au processeur */ }
+```
+
+Le site `att:mlp down` a aujourd'hui la forme courte `if (produit_gpu(...)) attendre_gpu(...); else mm(...);` :
+il prend la même forme longue, sinon la part processeur n'a pas où se mettre.
+
+**d. Les deux sites retors du retour**, à relire sur place :
+
+- `att:mlp ar2` encode **deux** produits qui écrivent `dxn_`, le premier `beta = 0`, le second `beta = 1`.
+  Partagé par lignes, chaque moitié garde cet ordre **dans son calculateur** ; les deux moitiés n'écrivant pas
+  les mêmes lignes, l'ordre entre moitiés n'a pas à être tenu.
+- `att:voc ar` enchaîne `dsel` (chemin critique, attendu) puis `dE` (en vol). La suite devient : encoder la part
+  GPU de `dsel`, `envoyer_gpu()`, faire la part processeur de `dsel`, `attendre_gpu(PH_ATT_VOC_AR)`, puis `dE`
+  et `envoyer_gpu()` comme aujourd'hui. Il y a donc **un envoi de plus** par leçon à ce site ; c'est le prix du
+  partage, et il est à peser dans la mesure, pas à supposer négligeable.
+
+**e. L'usage** (vers la ligne 1754) : une ligne pour `ATELIER_PART_CPU`.
+
+### Ce qui se vérifie, et comment
+
+1. **Compilation** : `cmake --build build/macos-gulliver` sans un avertissement.
+2. **Justesse, le critère fort** : perte, accord et norme des gradients des **pas 1, 5 et 10** identiques
+   **chiffre pour chiffre** avec et sans partage — pas le seul pas 10 : une erreur sur les dernières lignes d'un
+   produit pourrait ne pas se voir au premier. L'identité est attendue, et le banc la prédit : il affiche un
+   **écart relatif 0,0e+00** entre le produit du processeur et celui du GPU sur ces formes, c'est-à-dire des
+   résultats identiques au bit. **Si les chiffres bougeaient**, ce ne serait pas forcément une faute — deux
+   implémentations somment dans un ordre différent — mais ce serait à traiter comme une erreur jusqu'à preuve du
+   contraire, et le juge deviendrait `verifier` plus la perte comparée de loin.
+3. **`verifier`** : 6,97·10⁻⁷, 1,1·10⁻⁵ et 1,26·10⁻¹² inchangés.
+4. **Vitesse, en deux temps** : d'abord un **balayage** dans une seule séance, deux tours par valeur,
+   `ATELIER_PART_CPU` ∈ {0 ; 0,15 ; 0,25 ; 0,35 ; 0,45} ; puis la valeur gagnante en **quatre tours alternés**
+   contre 0, même binaire, même séance, charge relevée au début et à la fin. Gardée seulement si elle gagne sans
+   chevauchement. Script : `build/x9/mesure9.sh`.
+5. **La valeur retenue devient le défaut dans le code** (`DEFAUT` ci-dessus), et la justesse est revérifiée une
+   fois le défaut en place : c'est un chemin différent de celui qu'on vient de mesurer par variable
+   d'environnement, et l'oublier laisserait le gain hors du programme livré.
+6. **Relevé par phase après coup** : les attentes des sites partagés doivent avoir fondu. C'est son seul rôle —
+   dire où le temps est passé, jamais si le changement gagne.
+7. **Test complet** : `GULLIVER_TEST_PORT=18481 bash gulliver/tools/test_macos_copie.sh`, 0 échec.
+8. **Un pas de travail = un commit**, avec sa mesure ; la version monte d'un correctif par pas gardé.
+
+### Ce qui pourrait casser ailleurs
+
+1. **Le retour a déjà du travail en vol** (voir plus haut) : gain faible ou nul attendu, d'où son rang.
+2. **La bande passante partagée.** Le MLP d'une couche lit 8 Mo de poids et écrit 3,2 Mo en environ une
+   milliseconde : ~13 Go/s sur les 258 Go/s de la machine, et ~26 Go/s si les deux le font en même temps. Loin de
+   la limite. Le vocabulaire, lui, lit les **411 Mo** de la matrice d'embedding par leçon, en 18 ms : 23 Go/s,
+   46 Go/s à deux. Encore sous la limite, mais c'est le site le plus exposé, et une raison de plus de le mesurer
+   à part (pas 2).
+3. **Un envoi de plus par site et par leçon** (le `flush` ajouté) : 28 couches × 2 sites à l'aller × 16 leçons
+   par pas, soit un millier de commits de liste de commandes en plus par pas. À quelques dizaines de
+   microsecondes l'unité, l'ordre de grandeur est la dizaine de millisecondes par pas sur 6 000 : négligeable en
+   théorie, mais c'est la mesure qui tranche.
+4. **Un produit trop petit pour le GPU après découpe** : `lignes_cpu` renvoie 0 et le site retombe exactement sur
+   le code d'aujourd'hui. Pas de troisième chemin.
+5. **`ATELIER_RECOUVRE=0`** : dans ce mode `envoyer_gpu()` attend, et le partage devient séquentiel — le GPU fait
+   ses lignes, puis le processeur les siennes. **Correct, plus lent** : c'est le comportement voulu d'un témoin, à
+   dire en commentaire pour que personne ne « corrige » ce qui n'est pas cassé.
+6. **`ATELIER_GPU=0`** : `gpu_possible` est faux, les sites prennent la branche processeur entière. Rien à faire.
+7. **Les threads.** Les sites partagés sont tous **hors** région parallèle : `mm` y a donc tous les cœurs par
+   Accelerate, comme aujourd'hui, et l'encodage Metal ne prend qu'un instant sur le fil appelant. Aucun
+   recouvrement de pools de fils à craindre.
+
+### Ce que l'étape ne fait pas
+
+- Elle ne touche **pas** l'attention tête par tête (16,7 % du temps mural, 141 GF/s à l'aller, le pire endroit du
+  programme) : autre sujet, autre difficulté — la boucle parallèle et le softmax entre les deux produits.
+- Elle ne touche **pas** au pipeline des leçons. Si le partage réussit, l'attente qu'il laisse dira ce que le
+  pipeline vaudrait encore, et ce chiffre-là sera à jour.
+- Elle ne corrige **pas** le banc des formes, mais elle consigne ce qu'il vaut (notes pour l'auteur) : à cinq
+  essais trop bruyant, à dix flatteur pour le processeur par la chaleur du cache. C'est le genre d'outil dont on
+  se sert sans y penser, et il a orienté tout un chantier.
+
+### Les trois relectures
+
+- **Première relecture — les faits.** Trois erreurs trouvées et corrigées. (a) La description du site
+  `att:voc ar` était fausse : elle plaçait la part processeur « là où `envoyer_gpu()` est déjà appelé », alors que
+  la séquence réelle demande un **envoi de plus**, écrit maintenant en entier. (b) Le site `att:mlp down` a
+  aujourd'hui la forme courte `if (produit_gpu(…)) … else …`, qui n'a pas de place pour la part processeur : il
+  faut le dire, sinon la transformation ne s'applique pas telle quelle. (c) La crainte sur la bande passante du
+  vocabulaire était posée sans chiffre ; elle en a maintenant deux (23 puis 46 Go/s sur 258), et elle passe de
+  « pourrait buter » à « le site le plus exposé, mais sous la limite ».
+- **Deuxième relecture — ce qui manquait.** Quatre ajouts. (a) **Écrire la valeur retenue comme défaut dans le
+  code**, et revérifier la justesse ensuite : sans ce point, le gain restait dans une variable d'environnement et
+  le programme livré n'en voyait rien — l'oubli le plus coûteux possible. (b) Le **coût des envois ajoutés**,
+  chiffré en ordre de grandeur (un millier de commits de plus par pas), parce qu'un plan qui ne compte que les
+  gains n'est pas un plan. (c) La raison pour laquelle **aucun pool de fils n'entre en conflit** (les sites sont
+  hors région parallèle), qui était une inquiétude non écrite. (d) L'exigence de vérifier la justesse **aux pas 1,
+  5 et 10**, reprise de l'étape 8 où elle a servi.
+- **Troisième relecture — l'ordre.** Deux déplacements et une coupe. La raison pour laquelle **le retour vient en
+  dernier** était enterrée dans « ce qui pourrait casser », alors qu'elle commande l'ordre des trois pas : elle a
+  sa section, avant la liste. Le long développement sur le banc des formes, qui ressemblait à une digression, est
+  devenu une section à trois constats numérotés et se termine par la décision qu'il entraîne (la part sera
+  mesurée, pas déduite) : c'est un résultat de l'étape, pas un préambule. Et la justification mathématique du
+  partage est remontée juste après l'idée, parce que c'est elle qui rend l'étape évidente — le gain ne dépend pas
+  de qui est le plus rapide.
+
+## Ce que l'étape 9 a donné : un résultat négatif, et trois mesures qui l'expliquent (2026-12-07)
+
+**Le partage d'un produit entre les deux calculateurs ne paie pas.** Deux variantes essayées, les deux mesurées en
+alternance dans le même binaire et la même séance :
+
+| variante | A, tout au GPU | B, partagé | verdict |
+|---|---|---|---|
+| **par lignes** (`ATELIER_PART_CPU`), balayage 0,15 / 0,25 / 0,35 / 0,45 | 1000, 997 (998,5) | 975,5 / 984,5 / 964 / 969,5 | **perd 1,4 à 3,5 %**, sans chevauchement |
+| **par produit** (la porte au GPU, la montée au processeur) | 1002, 999, 990, 987 (994,5) | 976, 992, 988, 989 (986,25) | **ne gagne pas** ; les séries se chevauchent |
+
+Justesse **identique chiffre pour chiffre** dans tous les cas (perte 1,7901, accord 60,80 %, norme 7,836 au pas 10 ;
+pas 1 et 5 vérifiés aussi), `verifier` inchangé : la prédiction du banc (écart relatif **0,0e+00** entre le produit
+du processeur et celui du GPU) s'est vérifiée, les deux implémentations donnent le même bit.
+
+Le code du partage est **retiré**. Ce qui reste du travail : deux mesures nouvelles dans le banc des formes, et
+quatre chiffres qui valent plus que le gain manqué.
+
+### Les trois explications fausses, écartées par la mesure
+
+1. **« C'est la latence des envois. »** Le pas de dix leçons fait environ 18 000 attentes du GPU pour 24,78 s, soit
+   1,36 ms chacune : s'il s'agissait d'un péage fixe, le partage ne pouvait rien y faire et il fallait envoyer
+   moins souvent. Mesure ajoutée au banc : une liste de commandes **vide**, commitée et attendue, coûte
+   **0,015 ms**. Les 18 000 attentes du pas en représentent 0,27 s, soit 0,4 % — pas 8,6 s comme l'hypothèse le
+   voulait. **Écartée, et d'un facteur trente.**
+2. **« C'est la bande passante. »** Le MLP d'une couche lit 8 Mo de poids et écrit 3,2 Mo en une milliseconde :
+   13 Go/s, 26 Go/s si les deux calculateurs le font ensemble, sur les 258 Go/s de la machine. **Écartée par le
+   calcul**, et confirmée par le point suivant.
+3. **« Deux calculs de plein régime ne s'additionnent pas sur cette puce. »** C'était l'hypothèse la plus
+   séduisante, parce qu'elle expliquait aussi pourquoi les étapes 7 et 8 **avaient** gagné : elles recouvraient le
+   GPU avec l'attention du processeur, qui ne va qu'à 136 GF/s et laisse donc du budget. Mesure ajoutée au banc,
+   sur la forme de la porte et de la montée (400 × 2048 × 1024), chacun chronométrant sa propre boucle :
+
+   | | en solitaire | les deux en même temps |
+   |---|---|---|
+   | processeur | 1 824 GF/s | 1 723 GF/s (−5,5 %) |
+   | GPU | 1 662 GF/s | 1 490 GF/s (−10,4 %) |
+   | **somme** | — | **3 213 GF/s**, soit **×1,76** le meilleur des deux seul |
+
+   **Écartée** : la concurrence s'additionne très bien, le budget partagé ne prélève que 5 à 10 %.
+
+### La vraie explication : un envoi groupé vaut mieux que deux envois partagés
+
+Les vitesses **dans l'entraînement**, relevées par site d'appel (`ATELIER_PROFIL=1`, et le témoin `ATELIER_GPU=0`
+pour le processeur) :
+
+| qui | ce qu'il fait au site de la porte et de la montée | temps par visite | débit |
+|---|---|---|---|
+| GPU | les **deux** produits, dans un seul envoi | 1,48 ms | **2 324 GF/s** |
+| processeur | les deux produits, l'un après l'autre | 2,00 ms | 1 471 et 1 796 GF/s |
+
+Le GPU fait 2 324 GF/s sur ces deux produits enchaînés, là où le banc ne lui en trouve que 1 662 sur un produit
+isolé : **deux produits dans un même envoi vont plus vite que le même travail en deux fois**, parce que le GPU les
+enchaîne sans retomber à zéro entre eux. Lui en retirer un, c'est donc ralentir celui qui reste. Le compte
+devient :
+
+- avant : 3,44 GFLOP à 2 324 GF/s = **1,48 ms** ;
+- après partage : le GPU garde 1,72 GFLOP mais à ~1 490 GF/s (seul dans son envoi, et concurrent) = 1,15 ms ; le
+  processeur fait l'autre à ~1 723 GF/s = 1,00 ms ; le site prend donc **1,15 ms**.
+
+Soit 2,4 % espérés au mieux, c'est-à-dire **dans le bruit de la machine** (3 % d'écart entre deux séances). La
+mesure dit non, et l'arithmétique, une fois les bons chiffres dedans, dit la même chose.
+
+### Ce que l'étape 9 apprend, et qui vaut mieux que son gain manqué
+
+1. **Grouper fait gagner, partager fait perdre.** Le levier n'est pas de donner au processeur une part du travail
+   du GPU, mais de mettre **plus de travail dans un même envoi**, pour que le GPU l'enchaîne à son débit groupé.
+   Cela désigne l'étape suivante : porter les opérations élémentaires (la porte SiLU à l'aller, sa dérivée au
+   retour) pour que `porte, montée → SiLU → descente` ne fasse **qu'un envoi** au lieu de deux séparés par un
+   aller-retour sur le processeur. C'était l'« étape 5 », jugée non prioritaire ; elle le redevient, non pour le
+   coût de ces opérations mais pour les envois qu'elles coupent.
+2. **Le banc des formes ne dit pas où mettre un calcul.** À cinq essais il est franchement faux : un passage a
+   donné ×1,72 puis ×0,71 pour **deux cas de dimensions identiques** (400 × 1024 × 1024) — et c'est ce banc-là,
+   à cinq essais, qui a fondé les conclusions de l'étape 0 (×1,85 au MLP, ×0,86 à l'attention). À dix essais il
+   est stable mais toujours biaisé des deux côtés : il **flatte le processeur** (dix fois le même produit sur les
+   mêmes opérandes, poids chauds dans le cache, ce qui n'existe pas à l'entraînement où chaque couche a ses 25 Mo)
+   et il **dessert le GPU** (un produit isolé par envoi, jamais le groupe). Aujourd'hui il donne ×0,91 au MLP et
+   ×0,70 à l'attention, là où l'entraînement réel a gagné 28,9 % puis 22,9 % en portant justement ces calculs.
+3. **Un relevé pris dans l'entraînement vaut tous les bancs.** Les deux chiffres qui ont tranché — 2 324 GF/s pour
+   le GPU sur le site groupé, 2,00 ms pour le processeur sur le même site — viennent du relevé par site d'appel,
+   pas du banc.
+
 ## Étape 8 — les gradients de poids de l'attention au GPU, en vol (plan écrit le 2026-12-07, relu trois fois)
 
 **L'idée, et pourquoi elle n'était pas visible avant l'étape 7.** Les quatre projections de l'attention restent sur

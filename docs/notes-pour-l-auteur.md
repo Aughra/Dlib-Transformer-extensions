@@ -1819,7 +1819,9 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
   fait moins vite paraissait absurde.
 - **Ce que cette décision supposait sans le dire** : que le temps pris par le GPU est du temps pris au processeur.
   C'était vrai tant que chaque envoi était suivi d'une attente. Depuis le changement 70, c'est faux pour tout
-  résultat que personne n'attend. **Un calcul 15 % plus lent qui se fait pendant que le processeur travaille vaut
+  résultat qui n'est relu que plus tard — les gradients de poids sont bien ce que l'entraînement produit, mais ils
+  s'additionnent pendant les seize leçons d'un paquet et ne sont relus qu'à la fin, par la norme puis par
+  l'optimiseur. **Un calcul 15 % plus lent qui se fait pendant que le processeur travaille vaut
   mieux qu'un calcul rapide qui occupe le seul cœur disponible.** La question « qui est le plus rapide sur cette
   forme » ne suffit donc plus à décider où mettre un calcul ; il faut d'abord savoir si quelqu'un l'attend.
 - **Changement** (`atelier/eleve.cpp`) : les quatre gradients de poids de l'attention (`dW_o`, puis `dW_q`, `dW_k`,
@@ -1846,6 +1848,62 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
   la mémoire unifiée permet de confier au GPU une matrice que le processeur vient d'écrire, sans transfert à
   amortir ; sur une machine à mémoires séparées, le transfert aller-retour d'un calcul 15 % plus lent serait
   probablement perdant. L'entraîneur n'existe pas dans l'original : rien à corriger chez vous.
+
+### Changement 72 : ce que deux mesures nouvelles disent du GPU du Mac, et pourquoi un banc de formes ne décide de rien (Gulliver 8.9.7)
+
+Cette entrée n'apporte pas de gain de vitesse : elle rapporte un essai d'optimisation **qui a échoué** et les
+mesures qui l'expliquent. Elle est ici parce que les trois chiffres qu'elle donne valent pour tout portage sur
+Apple Silicon, et parce qu'elle corrige des conclusions que le fork avait publiées.
+
+- **L'essai** : partager un produit de matrices entre le processeur et le GPU — les premières lignes de la sortie
+  au GPU, les dernières au processeur, en même temps. Le relevé par phase donnait le processeur à l'arrêt
+  **40,1 % du pas** d'entraînement, à attendre le GPU sur six produits, et l'arithmétique du partage est
+  imparable : si le processeur met `tc` et le GPU `tg`, le partage optimal prend `tc·tg/(tc+tg)`, toujours moins
+  que le meilleur des deux seul.
+- **Le résultat** : **perdant**. Par lignes, 1,4 à 3,5 % de moins (balayage de la part à 0,15 / 0,25 / 0,35 /
+  0,45, deux tours chacun, témoin `ATELIER_PART_CPU=0`). Par produit entier — la porte du MLP au GPU, la montée au
+  processeur, deux produits de forme identique, donc un partage 50/50 exact sans produit maigre — 994,5 contre
+  986,25 tokens/s sur quatre tours alternés : pas de gain, séries chevauchantes. Le code a été retiré.
+- **Trois explications fausses, et comment chacune a été écartée.** C'est la partie utile.
+  1. *La latence des envois.* Le pas fait environ 18 000 attentes du GPU pour 24,78 s, soit 1,36 ms chacune. Si
+     une part fixe de ce temps était un péage payé à chaque envoi, le partage ne pouvait rien y faire. Mesure
+     ajoutée au banc : **une liste de commandes vide, commitée et attendue, coûte 0,015 ms** sur un M5 Pro. Les
+     18 000 attentes du pas valent donc 0,27 s, 0,4 % du temps. L'hypothèse était fausse d'un facteur trente.
+  2. *La bande passante.* Le MLP d'une couche lit 8 Mo de poids et écrit 3,2 Mo en une milliseconde : 13 Go/s,
+     26 Go/s à deux, sur 258 Go/s. Écartée par le calcul.
+  3. *Deux calculs de plein régime ne s'additionnent pas sur une puce à budget partagé.* L'hypothèse expliquait
+     même pourquoi les changements 70 et 71 avaient gagné : ils recouvraient le GPU avec l'attention du
+     processeur, qui ne va qu'à 136 GF/s. Mesure ajoutée au banc, le processeur et le GPU lancés sur la même
+     forme (400 × 2048 × 1024) et chronométrant chacun sa boucle :
+
+     | | en solitaire | les deux en même temps |
+     |---|---|---|
+     | processeur (Accelerate) | 1 824 GF/s | 1 723 GF/s (−5,5 %) |
+     | GPU (MPS) | 1 662 GF/s | 1 490 GF/s (−10,4 %) |
+     | somme | — | **3 213 GF/s, soit ×1,76 le meilleur des deux seul** |
+
+     Fausse aussi : la concurrence s'additionne très bien sur cette puce, le budget partagé ne prélève que 5 à
+     10 %. **C'est un chiffre à garder** : faire travailler les deux calculateurs ensemble sur Apple Silicon
+     rapporte presque le double, pourvu qu'il y ait deux travaux indépendants à leur donner.
+- **La vraie explication, et le vrai levier.** Dans l'entraînement, le GPU calcule les **deux** produits de la
+  porte et de la montée en un seul envoi à **2 324 GF/s**, là où le banc ne lui trouve que 1 662 GF/s sur un
+  produit isolé. Deux produits dans un même envoi vont donc nettement plus vite que le même travail en deux
+  envois : le GPU les enchaîne sans retomber à zéro. Lui en retirer un ralentit celui qui reste, et ce qu'il perd
+  annule ce que le processeur apporte (2,4 % espérés au mieux, dans le bruit de 3 % de la machine). **Le levier
+  n'est pas de partager, c'est de grouper** : mettre plus de travail par envoi, donc porter aussi les opérations
+  élémentaires qui coupent aujourd'hui une chaîne de produits en deux.
+- **Ce que cela corrige dans ce document.** Les rapports processeur/GPU par forme cités au changement 67 et au
+  changement 71 viennent d'un banc qui, à cinq essais, est franchement faux : un passage a donné **×1,72 puis
+  ×0,71 pour deux cas de dimensions identiques** (400 × 1024 × 1024). À dix essais il est stable, mais biaisé des
+  deux côtés — il **flatte le processeur** (dix fois le même produit sur les mêmes opérandes, poids chauds dans le
+  cache, situation qui n'existe pas à l'entraînement où chaque couche a ses 25 Mo de poids) et il **dessert le
+  GPU** (un produit isolé par envoi, jamais le groupe). Aujourd'hui il donne ×0,91 au MLP et ×0,70 à l'attention,
+  alors que porter ces calculs au GPU a rapporté 28,9 % puis 22,9 % dans l'entraînement réel. **Un banc de formes
+  ne dit pas où mettre un calcul** ; seuls un relevé pris dans le programme et une mesure alternée le disent.
+- **Mac ou Windows** : les trois chiffres sont propres à Apple Silicon (M5 Pro) et au couple Accelerate / MPS, mais
+  la méthode vaut partout : mesurer la latence d'une soumission avant de lui attribuer du temps, et mesurer les
+  deux calculateurs **ensemble** avant de supposer qu'ils se gênent. L'entraîneur n'existe pas dans l'original :
+  rien à corriger chez vous.
 
 ### Bilan
 

@@ -1426,6 +1426,27 @@ namespace
                     gpu->name().c_str(), f.D, f.F, f.V, f.Dq(), essais);
         std::printf("charge : %s\n\n", [] { double l[3]{}; getloadavg(l, 3);
                      static char b[64]; std::snprintf(b, sizeof b, "%.2f %.2f %.2f", l[0], l[1], l[2]); return b; }());
+        /*
+            La latence d'un envoi, mesurée avant tout le reste (chantier X9, étape 9) : une liste de commandes
+            **vide**, commitée et attendue.  Ce chiffre est indispensable pour lire les autres : le relevé par
+            phase comptait 18 000 attentes du GPU par pas de dix leçons, et si chacune coûte une fraction de
+            milliseconde avant même le premier calcul, alors une part de ce que le programme appelle « attente du
+            GPU » n'est pas du calcul que le processeur pourrait reprendre à son compte, mais un péage payé à
+            chaque envoi — et la bonne réponse est d'envoyer moins souvent, non de partager le calcul.
+        */
+        {
+            double vide = 1e30;
+            for (long e = 0; e < essais + 5; ++e)
+            {
+                const auto t0 = clock_type::now();
+                auto cmd = gpu->begin();
+                cmd->finish();
+                vide = std::min(vide, std::chrono::duration<double>(clock_type::now() - t0).count());
+            }
+            std::printf("  latence d'un envoi vide (liste de commandes commitée et attendue) : %.3f ms\n\n",
+                        1e3 * vide);
+        }
+
         std::printf("  configuration            M     N     K   processeur       GPU    rapport   écart relatif\n");
         for (const cas& c : tests)
         {
@@ -1467,6 +1488,63 @@ namespace
             std::printf("  %-22s %4ld %5ld %5ld  %6.0f GF/s %6.0f GF/s  ×%5.2f  %8.1e  (échelle %.3f)\n", c.quoi,
                         c.M, c.N, c.K, 1e-9 * flops / tc, 1e-9 * flops / tg, tc / tg,
                         echelle > 0 ? worst / echelle : -1.0, echelle);
+            std::fflush(stdout);
+        }
+
+        /*
+            Les deux en même temps (chantier X9, étape 9) : la même forme, calculée par le processeur **pendant**
+            que le GPU la calcule de son côté, chacun chronométrant sa propre boucle.
+
+            Pourquoi cette mesure existe : le partage d'un produit entre les deux calculateurs a été essayé et il
+            **perd**, alors que l'arithmétique le donnait gagnant de quatre points (le processeur met 2,00 ms par
+            site de la porte et de la montée, le GPU 1,48 ms ; les faire ensemble devrait prendre 0,85 ms).  La
+            latence d'un envoi est écartée (0,015 ms) et la bande passante aussi (26 Go/s sur 258).  Reste
+            l'hypothèse d'un budget partagé : sur cette puce, deux calculs de plein régime ne s'additionneraient
+            pas.  Si c'est vrai, les deux débits ci-dessous tombent nettement sous leurs valeurs en solitaire, et
+            la règle à retenir est qu'on ne recouvre utilement un calcul de plein régime qu'avec un calcul lent —
+            ce que faisaient les étapes 7 et 8, qui ont gagné, l'attention du processeur n'allant qu'à 136 GF/s.
+        */
+        {
+            const cas c = { "MLP, porte et montée", T, f.F, f.D };
+            const size_t na = static_cast<size_t>(c.M) * c.K, nb = static_cast<size_t>(c.N) * c.K,
+                         nc = static_cast<size_t>(c.M) * c.N;
+            metal_buffer A = gpu->allocate(4 * na), B = gpu->allocate(4 * nb), C = gpu->allocate(4 * nc);
+            float* a2 = static_cast<float*>(A.contents());
+            float* b2 = static_cast<float*>(B.contents());
+            std::mt19937 rng(7);
+            std::uniform_real_distribution<float> u(-0.05f, 0.05f);
+            for (size_t i = 0; i < na; ++i) a2[i] = u(rng);
+            for (size_t i = 0; i < nb; ++i) b2[i] = u(rng);
+            std::vector<float> ac(na), bc(nb), cc(nc, 0.0f);
+            std::copy_n(a2, na, ac.begin());
+            std::copy_n(b2, nb, bc.begin());
+            const double flops = 2.0 * static_cast<double>(c.M) * c.N * c.K * static_cast<double>(essais);
+
+            std::atomic<bool> partez{ false };
+            double tcpu = 0;
+            std::thread fil([&] {
+                while (!partez.load(std::memory_order_acquire)) { }
+                const auto t0 = clock_type::now();
+                for (long e = 0; e < essais; ++e)
+                    mm(false, true, c.M, c.N, c.K, 1.0f, ac.data(), c.K, bc.data(), c.K, 0.0f, cc.data(), c.N);
+                tcpu = std::chrono::duration<double>(clock_type::now() - t0).count();
+            });
+            partez.store(true, std::memory_order_release);
+            const auto t0 = clock_type::now();
+            for (long e = 0; e < essais; ++e)
+            {
+                auto cmd = gpu->begin();
+                cmd->gemm(A, static_cast<unsigned>(c.M), static_cast<unsigned>(c.K), static_cast<unsigned>(c.K),
+                          B, static_cast<unsigned>(c.N), static_cast<unsigned>(c.K),
+                          C, static_cast<unsigned>(c.N), 1.0f, 0.0f);
+                cmd->finish();
+            }
+            const double tgpu = std::chrono::duration<double>(clock_type::now() - t0).count();
+            fil.join();
+            std::printf("\n  les deux en même temps, sur « MLP, porte et montée » (%ld fois chacun) :\n"
+                        "    processeur %6.0f GF/s   GPU %6.0f GF/s   somme %6.0f GF/s\n",
+                        essais, 1e-9 * flops / tcpu, 1e-9 * flops / tgpu,
+                        1e-9 * flops / tcpu + 1e-9 * flops / tgpu);
             std::fflush(stdout);
         }
         return 0;
