@@ -1,3 +1,26 @@
+## 2026-12-07 — Éprouver les pas non alignés sur 16 octets : MPS les accepte (sujet 1.3)
+
+- **Quoi** : `test_gemm_transposes` de `test_metal` prend un paramètre `aligner` ; à `false`, les pas ne sont plus
+  multiples de 4 flottants, donc les `rowBytes` que MPS reçoit ne sont plus multiples de 16 octets. **MPS les
+  accepte**, dans les quatre formes de transposition, avec la **même justesse** qu'alignés : 7 à 9·10⁻⁸ contre
+  8·10⁻⁸. Les quatre cas sont permanents, et placés **en dernier** dans le test.
+- **Fichiers** : `gulliver/tests/test_metal.cpp`, `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`,
+  `logs/journal-modifications.md`. Aucun fichier du programme : c'est une propriété de MPS qu'on constate.
+- **Pourquoi** : l'attention tête par tête, dernière piste de valeur du chantier X9, découperait les tenseurs en
+  sous-vues par tête, dont les pas n'ont aucune raison d'être multiples de 16 octets. Le sujet 1.3 disait qu'un
+  refus de MPS serait une assertion fatale : il fallait le savoir **avant** d'écrire cette étape, pas pendant.
+- **Deux décisions, avec leur raison** : l'essai est d'abord passé derrière une variable d'environnement, pour
+  qu'un refus ne tue pas le test entier ; une fois l'acceptation prouvée, il est devenu **permanent**, parce qu'un
+  test qui ne tourne jamais ne protège de rien. Et il est placé **à la fin** : si une version future de macOS
+  refusait ces pas, on perdrait ce cas seul au lieu des cent qui le précèdent.
+- **Ce qui n'est pas prouvé** : la **vitesse**. L'essai ne montre que l'acceptation et la justesse, sur des
+  dimensions minuscules (37×53×91). Un pas non aligné peut coûter du débit, et cela se mesurera le jour où
+  l'attention tête par tête se fera, sur ses vraies dimensions.
+- **Étapes** : cas généralisé ; compilation ; essai derrière la variable (quatre formes acceptées) ; cas rendu
+  permanent et déplacé en fin de `main` ; `test_metal` entier relancé, **all checks passed**.
+
+---
+
 ## 2026-12-07 — Écrire l'épisode 85 du blog, « Le chiffre juste qui trompait »
 
 - **Quoi** : l'épisode de l'enquête sur la perplexité des Gemma 4. Il raconte les cinq hypothèses tombées, chacune

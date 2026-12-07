@@ -4,6 +4,14 @@
 
 ## État actuel
 
+- **2026-12-07 : les pas non alignés sur 16 octets éprouvés — MPS les accepte (1.3 clos).** `test_metal` couvre
+  désormais les quatre formes de transposition avec un pas décalé de 1 flottant (`rowBytes` multiples de 4 et non
+  de 16) : **même justesse** qu'alignés, 7 à 9·10⁻⁸. **L'obstacle supposé de l'attention tête par tête est levé**
+  (dernière piste de valeur du chantier X9, avec la demi-précision). Les cas sont permanents et placés **en
+  dernier** dans le test : un refus d'une version future de macOS serait une assertion fatale, et mieux vaut
+  perdre ce cas seul que les cent qui précèdent. **Non prouvé : la vitesse** — l'essai ne montre que
+  l'acceptation et la justesse, sur 37×53×91 ; un pas non aligné peut coûter du débit, à mesurer le jour de
+  l'étape sur ses vraies dimensions.
 - **2026-12-07 : Gulliver 8.11.0 — le conseil marque les perplexités qui ne se comparent pas (1.9 clos).** Le
   moteur reconnaît en chargeant un modèle qu'il **partage ses clés et ses valeurs sur ses couches globales**
   (`cpu_runtime::description()`, compté sur les couches `v_from_k`), le banc le transmet par une ligne `kveq|id`,

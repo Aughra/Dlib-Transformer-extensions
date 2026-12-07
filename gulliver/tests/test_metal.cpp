@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 #include <string>
@@ -314,12 +315,16 @@ namespace
     // selon ta et tb.  Dimensions non rondes exprès, pas décalés (mais multiples de 4 flottants, ce que MPS aime),
     // référence calculée en double sur le processeur.  La quatrième forme, ta=false tb=true, est celle que le
     // moteur emploie à chaque réponse : la mesurer ici prouve que la généralisation ne l'a pas abîmée.
-    void test_gemm_transposes(metal_device& gpu, bool ta, bool tb)
+    // Avec aligner = false, les pas ne sont plus multiples de 4 flottants : les « rowBytes » que MPS reçoit ne
+    // sont plus multiples de 16 octets (sujet 1.3, éprouvé le 2026-12-07 avant l'attention tête par tête, dont les
+    // sous-vues auraient de tels pas).  Un refus de MPS serait une assertion fatale, d'où l'essai à part.
+    void test_gemm_transposes(metal_device& gpu, bool ta, bool tb, bool aligner = true)
     {
         const unsigned M = 37, N = 53, K = 91;
         const unsigned a_rows = ta ? K : M, a_cols = ta ? M : K;   // la gauche telle qu'elle est en mémoire
         const unsigned b_rows = tb ? N : K, b_cols = tb ? K : N;   // la droite telle qu'elle est en mémoire
-        auto aligne = [](unsigned n) { return (n + 4u) & ~3u; };   // décalé, et multiple de 4 flottants
+        // Décalé, et multiple de 4 flottants (ce que MPS aime) ; sans alignement, décalé de 1 seulement.
+        auto aligne = [aligner](unsigned n) { return aligner ? ((n + 4u) & ~3u) : n + 1u; };
         const unsigned a_stride = aligne(a_cols), b_stride = aligne(b_cols), y_stride = aligne(N);
         metal_buffer A = gpu.allocate(sizeof(float) * a_stride * a_rows),
             B = gpu.allocate(sizeof(float) * b_stride * b_rows), Y = gpu.allocate(sizeof(float) * y_stride * M);
@@ -354,7 +359,8 @@ namespace
             for (unsigned j = N; j < y_stride; ++j) untouched = untouched && y[size_t(i) * y_stride + j] == 7.0f;
         }
         check(worst < 1e-5 && untouched, std::string("gemm ") + (ta ? "X^T" : "X") + " . " + (tb ? "W^T" : "W")
-            + ", " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K) + ": largest error "
+            + ", " + std::to_string(M) + "x" + std::to_string(N) + "x" + std::to_string(K)
+            + (aligner ? "" : " (pas non alignés sur 16 octets)") + ": largest error "
             + sci(worst) + (untouched ? "" : ", COLONNES AU-DELÀ DE N ÉCRASÉES"));
     }
 
@@ -899,6 +905,14 @@ int main()
     // Une fenêtre glissante qui coupe les positions vues (Gemma 3 : 1 024 ; ici 100 sur 300).
     test_attention(*gpu, kv_format::q8, 256, 4, 0, false, 100);
     test_attention(*gpu, kv_format::f16, 128, 4, 0, false, 100);
+    /*
+        Les pas non multiples de 16 octets (sujet 1.3, éprouvé le 2026-12-07) : MPS les accepte dans les quatre
+        formes, avec la même justesse qu'alignés (8e-08), ce qui lève l'obstacle supposé de l'attention tête par
+        tête.  **En dernier** : MPS n'est pas tenu de les accepter, et un refus d'une version future serait une
+        assertion fatale — mieux vaut alors perdre ce cas seul que les cent qui précèdent.
+    */
+    for (bool ta : { false, true })
+        for (bool tb : { false, true }) test_gemm_transposes(*gpu, ta, tb, false);
     std::printf(failures ? "test_metal: %d checks failed\n" : "test_metal: all checks passed\n", failures);
     return failures;
 }
