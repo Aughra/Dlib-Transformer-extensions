@@ -1214,6 +1214,44 @@ naturel » : c'est faux, il faut le chemin critique en premier, sinon le GPU ex�
 est la même qu'aujourd'hui — le gain tiendrait alors à un détail d'ordonnancement non dit, ce qui est la définition
 d'un bogue en attente.
 
+## Ce que l'étape 7 a donné, pas 2 et pas 3 (2026-12-07, Mac mini M5 Pro)
+
+**Pas 2, la sûreté.** Réordonner l'encodage — chemin critique d'abord, gradients de poids ensuite — et ajouter
+l'attente garantie en fin de passe arrière : dix pas **identiques chiffre pour chiffre**, `verifier` inchangé, et
+les phases inchangées (`att:fin` à zéro, rien n'étant encore en vol). L'ordre d'encodage ne change donc pas le
+résultat, et cette cause est écartée avant qu'on touche aux attentes.
+
+**Un détail que seule la lecture attentive donne.** La fin de `arriere()` accumule le gradient des embeddings
+**sur le processeur**, ligne par ligne selon les tokens de la leçon — dans la **même** zone de `d.all` que le `dE`
+calculé par le GPU. L'attente garantie devait donc venir avant cette boucle, et non après : une course sur les mêmes
+octets n'aurait levé aucune alerte et aurait donné un gradient silencieusement faux.
+
+**Pas 3 : `dE`, `dW_gate` et `dW_up` partent sans qu'on les attende.** Quatre tours alternés sur le même binaire,
+témoin `ATELIER_RECOUVRE=0`, charge 2,4 à 5,0 :
+
+| Tour | A, on attend | B, en vol |
+|---|---|---|
+| 1 | 752 tokens/s | 810 tokens/s |
+| 2 | 750 | 812 |
+| 3 | 760 | 789 |
+| 4 | 732 | 812 |
+| **Moyenne** | **748,5** | **805,75** |
+
+**+7,65 %**, sans chevauchement (A entre 732 et 760, B entre 789 et 812), pour 8,1 % visés. Justesse **identique
+chiffre pour chiffre** dans les huit passages.
+
+**Le relevé par phase a failli faire rejeter un gain de 7,7 %.** Pris seul, il donnait 0,90 s de mieux sur 78,1,
+soit 1,2 % — et le détail semblait expliquer pourquoi : `att:voc ar` tombait de 2,67 s et `att:mlp ar2` de 2,56 s
+comme prévu, mais `att:mlp ar1` **montait de 2,84 s**, puisque c'est elle qui attend désormais ce qui est en vol.
+L'explication était séduisante et fausse : ces deux relevés venaient de **deux séances différentes**, et la
+variabilité d'une séance à l'autre atteint 3 % sur cette machine. La mesure alternée, elle, est sans ambiguïté.
+
+C'est la deuxième fois dans la même journée — après l'étape 4 ter, où le total ne bougeait pas pendant que la phase
+gagnait ses 2,74 s — qu'un relevé par phase mène à la conclusion inverse de la vérité. La règle à en tirer est
+nette : **le relevé par phase dit où le temps passe, jamais si un changement gagne.** Ce second jugement
+n'appartient qu'à la mesure alternée dans le même binaire, et c'est pour cela que chaque optimisation de ce chantier
+garde son témoin.
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,

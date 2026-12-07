@@ -1768,6 +1768,42 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
   calcul de norme, un produit scalaire de grande taille —, elle n'a aucune raison d'être séquentielle. Rien dans ce
   code n'est propre à Apple : une boucle parallèle et un `std::vector`.
 
+### Changement 70 : le processeur n'attend plus le GPU pour les gradients de poids, +7,7 % (Gulliver 8.9.4)
+
+- **Avant** : chaque envoi de produits au GPU était suivi d'une attente. Un relevé par site d'attente (Gulliver
+  8.9.3) a montré que le processeur passait **43,8 % du temps** à attendre, et surtout que **9,26 s sur 34,2**
+  (11,9 % du pas) attendaient des résultats que **rien ne lit avant la fin du lot** : les gradients des poids. Le
+  processeur et le GPU travaillaient l'un après l'autre, jamais ensemble.
+- **Changement** (`atelier/eleve.cpp`) : deux choses, dans cet ordre, séparées exprès en deux commits.
+  1. **L'ordre d'encodage** : le chemin critique d'abord (`dsel`, `dxn`), les gradients de poids ensuite. Plus une
+     attente garantie en fin de passe arrière — nécessaire parce que la dernière boucle accumule le gradient des
+     embeddings **sur le processeur, dans la même zone** que celui du GPU : sans elle, une course sur les mêmes
+     octets, silencieuse.
+  2. **`commands::flush()` au lieu de `finish()`** après les gradients de poids : les commandes partent au GPU sans
+     être attendues, et le processeur enchaîne sur l'attention de la couche, restée sur le processeur. La file Metal
+     étant sérielle, le prochain `finish()` les attend de toute façon : l'attente décalée vient gratuitement.
+- **Ce que la lecture du code a permis d'éviter** : le plan prévoyait deux listes de commandes vivantes et un
+  double tampon pour tout. En allant lire qui réécrit quoi et quand, il s'est avéré que `flush()` existait déjà
+  (écrit pour le moteur) et que seuls deux tampons sur cinq auraient besoin d'être dédoublés — donc un tiers du
+  gain, isolable dans un pas séparé. L'étape a perdu sa pièce la plus risquée avant la première ligne de code.
+- **Après** : quatre tours alternés sur le même binaire, témoin `ATELIER_RECOUVRE=0` : A 752, 750, 760, 732 tokens/s
+  (moyenne 748,5) ; B 810, 812, 789, 812 (moyenne **805,75**). **+7,65 %**, sans chevauchement.
+- **Justesse** : perte, accord et norme des gradients des dix premiers pas **identiques chiffre pour chiffre** dans
+  les huit passages, `verifier` inchangé, test complet 0 échec.
+- **Un piège de mesure qui a failli faire rejeter ce gain, et qui vaut pour tout le monde** : le relevé par phase,
+  pris seul, donnait 1,2 % au lieu de 7,7 %, avec une explication séduisante — l'attente qui tombait d'un côté
+  remontait de l'autre, puisqu'elle attend désormais ce qui est en vol. Ces deux relevés venaient de **deux séances
+  différentes**, et la variabilité de séance atteint 3 % sur cette machine. C'est la deuxième fois dans la même
+  journée qu'un relevé par phase mène à la conclusion inverse de la vérité. La règle : **un relevé dit où le temps
+  passe, jamais si un changement gagne** ; ce second jugement n'appartient qu'à la mesure alternée dans le même
+  binaire, d'où un témoin pour chaque optimisation.
+- **Mac ou Windows** : la technique vaut partout — reconnaître dans une passe arrière les résultats que personne
+  n'attend (les gradients de poids, par opposition aux gradients d'activations) et ne pas se synchroniser dessus est
+  vrai de tout accélérateur et de tout système. Ce qui est propre au Mac, c'est que l'opération reste **gratuite en
+  mémoire** : sur une machine à mémoires séparées, laisser un calcul en vol obligerait aussi à retarder le
+  rapatriement de son résultat. L'entraîneur lui-même n'existe pas dans l'original (changement 66) : il n'y a donc
+  rien à corriger chez vous.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
@@ -1809,7 +1845,7 @@ L'écriture ne change pas (même chemin). Le gain baisse avec la longueur, où l
 | Mac mini M5 Pro, Gemma 4 12B Q4_K_M (fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 59 : lecture 783 à 799 tokens/s, écriture 33,0 à 33,2 (processeur : 56,5 et 21,9, mesure de la semaine) ; llama.cpp 919 et 34,7 |
 | Mac mini M5 Pro, Gemma 4 26B-A4B Q4_K_M (mélange d'experts, fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 60 : lecture 1 341 à 1 421 tokens/s, écriture 46,3 à 49,3 (processeur : 134 et 23,9, mesure de la semaine) ; llama.cpp 1 951 et 59,7 |
 | Mac mini M5 Pro, affinage LoRA de Qwen3-0.6B, 2 pas de 4 fenêtres de 256 tokens (atelier) | 779 à 780 s (boucles portables de dlib) | 7 s avec Accelerate (changement 32) |
-| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides ; puis la norme des gradients sommée par blocs, +2,8 % (changement 69) |
+| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides ; puis la norme des gradients sommée par blocs, +2,8 % (changement 69) ; puis les gradients de poids laissés en vol, le processeur n'attendant plus le GPU pour ce que rien ne lit, +7,7 % (changement 70) : **806 tokens/s**, soit ×1,47 depuis le début du chantier |
 | Mac mini M5 Pro, Gemma 4 26B-A4B, lecture d'une question de 16 384 tokens sur le GPU | non lu par le moteur | 1 505 tokens/s avec le changement 61 (263 avant ; llama.cpp 1 428) |
 | Mac mini M5 Pro, Granite 4.2 8B, écriture des 40 questions de l'épreuve sur le GPU | non mesuré | 55,2 à 55,6 tokens/s seul ; 62,4 à 62,8 avec l'apprenti d'origine (changements 64 et 65) ; **74,3 à 75,4 avec l'apprenti instruit dans l'atelier** (changement 66) ; avec le raisonnement ouvert, 53,5 seul et 67,1 |
 

@@ -145,11 +145,13 @@ namespace
         // Les six endroits où l'on attend le GPU (étape 4 quater) : savoir lequel pèse dit ce qu'un recouvrement
         // pourrait rendre, les produits d'un même envoi ayant tous le même coût.
         PH_ATT_MLP_GU, PH_ATT_MLP_DOWN, PH_ATT_VOC_AV, PH_ATT_VOC_AR, PH_ATT_MLP_AR1, PH_ATT_MLP_AR2,
+        PH_ATT_FIN,
         PH_N
     };
     const char* const noms_phases[PH_N] = {
         "lot", "avant", "perte", "arriere", "zero", "norme", "adamw",
-        "att:mlp g,u", "att:mlp down", "att:voc av", "att:voc ar", "att:mlp ar1", "att:mlp ar2"
+        "att:mlp g,u", "att:mlp down", "att:voc av", "att:voc ar", "att:mlp ar1", "att:mlp ar2",
+        "att:fin"
     };
     constexpr int PH_ATT_PREMIERE = PH_ATT_MLP_GU;   // à partir d'ici, des attentes : comptées en plus, elles sont dedans
     std::atomic<uint64_t> ns_phases[PH_N]{};
@@ -295,6 +297,17 @@ namespace
     const bool norme_sequentielle = []() {
         const char* e = std::getenv("ATELIER_NORME_SEQ");
         return e && *e == '1';
+    }();
+
+    /*
+        Le recouvrement (chantier X9, étape 7) : ATELIER_RECOUVRE=0 fait attendre le GPU après les gradients de
+        poids au lieu de les laisser en vol.  C'est le témoin de mesure, dans le même binaire, comme ATELIER_GPU=0
+        et ATELIER_NORME_SEQ=1 — et c'est aussi le moyen de vérifier, en une seconde, qu'un écart de justesse vient
+        bien de là et non d'ailleurs.
+    */
+    const bool recouvrir = []() {
+        const char* e = std::getenv("ATELIER_RECOUVRE");
+        return !(e && *e == '0');
     }();
 
     // C[M×N] = alpha · op(A) · op(B) + beta · C, matrices rangées par lignes.
@@ -502,6 +515,20 @@ namespace
         }
 
         // Exécute ce qui a été encodé et attend le GPU ; sans effet si rien ne l'a été.
+        /*
+            Envoie au GPU ce qui est encodé **sans l'attendre**, et garde la liste ouverte pour la suite : le
+            processeur reprend aussitôt, et le GPU travaille pendant ce temps.  La file Metal étant sérielle, le
+            prochain attendre_gpu() attend aussi ce qui est parti par ici — ce qui donne gratuitement l'attente
+            décalée que l'étape 7 cherchait.  À n'employer que pour un résultat que personne ne lit avant cette
+            prochaine attente : les gradients de poids, qui ne servent qu'à la fin du lot.
+        */
+        void envoyer_gpu()
+        {
+            if (!cmd_) return;
+            if (!recouvrir) { attendre_gpu(PH_ATT_FIN); return; }
+            cmd_->flush();
+        }
+
         void attendre_gpu(phase_id ou)
         {
             if (!cmd_) return;
@@ -789,9 +816,19 @@ namespace
                 attente pour les deux, au lieu d'une par produit.  L'attente vient avant les replis sur mm, pour
                 qu'aucun calcul du processeur ne puisse lire ce que le GPU n'a pas fini d'écrire.
             */
-            const bool e1 = produit_gpu(true, false, f.V, D, Rn, ls, z_, 0, f.V, sel_, 0, D, R(1), d.all, d.E, D);
+            /*
+                L'ordre d'encodage compte (chantier X9, étape 7) : dsel est sur le chemin critique — la passe
+                arrière des couches l'attend —, tandis que dE ne sera lu qu'à la fin du lot, par la norme et par
+                AdamW.  Le chemin critique part donc le premier, pour qu'une attente placée entre les deux
+                n'attende que lui.  Les deux produits sont indépendants : cibles différentes, mêmes opérandes en
+                lecture seule.
+            */
             const bool e2 = produit_gpu(false, false, Rn, D, f.V, ls, z_, 0, f.V, w.all, w.E, D, R(0), dsel_, 0, D);
             attendre_gpu(PH_ATT_VOC_AR);
+            // dE part sans qu'on l'attende : il ne sera lu qu'à la fin du lot, et z_ comme sel_ ne seront réécrits
+            // qu'à la leçon suivante.  L'attente de fin de passe arrière le rattrape, après les 28 couches.
+            const bool e1 = produit_gpu(true, false, f.V, D, Rn, ls, z_, 0, f.V, sel_, 0, D, R(1), d.all, d.E, D);
+            envoyer_gpu();
             if (!e1) mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel_.data(), D, R(1), d.p(d.E), D);
             if (!e2) mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel_.data(), D);
             std::vector<R> dxf(static_cast<size_t>(T * D), R(0)), dx(static_cast<size_t>(T * D), R(0));
@@ -832,8 +869,10 @@ namespace
                 const bool mlp_ar1 = gpu_possible(D, F, T, da_, s_, d.all) && gpu_possible(T, F, D, da_, w.all, ds_);
                 if (mlp_ar1)
                 {
-                    produit_gpu(true, false, D, F, T, R(1), da_, 0, D, s_, 0, F, R(1), d.all, cd.wd, F);
+                    // ds d'abord : les dérivées de SiLU qui suivent le lisent sur le processeur.  dW_down ensuite :
+                    // rien ne le lit avant la fin du lot (étape 7).
                     produit_gpu(false, false, T, F, D, R(1), da_, 0, D, w.all, c.wd, F, R(0), ds_, 0, F);
+                    produit_gpu(true, false, D, F, T, R(1), da_, 0, D, s_, 0, F, R(1), d.all, cd.wd, F);
                     attendre_gpu(PH_ATT_MLP_AR1);
                 }
                 else
@@ -860,11 +899,20 @@ namespace
                     && gpu_possible(T, D, F, dg_, w.all, dxn_) && gpu_possible(T, D, F, du_, w.all, dxn_);
                 if (mlp_ar2)
                 {
-                    produit_gpu(true, false, F, D, T, R(1), dg_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wg, D);
-                    produit_gpu(true, false, F, D, T, R(1), du_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wu, D);
+                    // Les deux dxn d'abord — ils sont le chemin critique, et leur ordre entre eux reste imposé
+                    // (beta = 0 puis beta = 1) ; les deux gradients de poids ensuite (étape 7).
                     produit_gpu(false, false, T, D, F, R(1), dg_, 0, F, w.all, c.wg, D, R(0), dxn_, 0, D);
                     produit_gpu(false, false, T, D, F, R(1), du_, 0, F, w.all, c.wu, D, R(1), dxn_, 0, D);
                     attendre_gpu(PH_ATT_MLP_AR2);
+                    /*
+                        Les deux gradients de poids partent sans qu'on les attende.  Ce qu'ils lisent le permet :
+                        G.xn2 appartient à la garde de cette couche et personne ne le réécrit, dg_ et du_ ne seront
+                        réécrits qu'après le prochain attendre_gpu() (celui de mlp ar1, à la couche suivante), qui
+                        les aura donc attendus.  Pendant ce temps, le processeur fait toute l'attention de la couche.
+                    */
+                    produit_gpu(true, false, F, D, T, R(1), dg_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wg, D);
+                    produit_gpu(true, false, F, D, T, R(1), du_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wu, D);
+                    envoyer_gpu();
                 }
                 else
                 {
@@ -912,6 +960,15 @@ namespace
                 mm(false, false, T, D, Dkv, R(1), dv.data(), Dkv, w.p(c.wv), D, R(1), dxn.data(), D);
                 rmsnorm_back(G.x.data(), w.p(c.an), G.r1.data(), dxn.data(), dx.data(), d.p(cd.an), T);
             }
+            /*
+                L'attente garantie de fin de passe arrière (chantier X9, étape 7).  Dès qu'un gradient de poids part
+                au GPU sans qu'on l'attende, il peut être encore en vol ici — et la boucle qui suit accumule dans
+                **la même** zone que dE, ligne d'embedding par ligne d'embedding, sur le processeur : ce serait une
+                course sur les mêmes octets, et un gradient silencieusement faux.  La norme des gradients, juste
+                après, lirait de toute façon un d.all incomplet.
+            */
+            attendre_gpu(PH_ATT_FIN);
+
             // L'entrée : x0 = E[token] · es.
             const R es = static_cast<R>(f.es);
             for (long t = 0; t < T; ++t)
