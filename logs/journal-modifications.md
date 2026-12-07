@@ -1,3 +1,14 @@
+## 2026-12-07 — Gulliver 8.9.3 : où le processeur attend le GPU, site par site (X9, étape 4 quater)
+
+- **Quoi** : `attendre_gpu()` prend l'identifiant de la phase à laquelle il appartient, et les six endroits d'attente du GPU sont comptés séparément au lieu d'une seule phase `attente`. L'affichage les sépare du total et donne leur somme.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `gulliver/common/version.h`, les deux `web/openapi.json`, `gulliver/CMakeLists.txt`, `gulliver/web/changelog.md`, `logs/plan-x9-entraineur-gpu.md` (plan de l'étape 7 relu trois fois, résultats de 4 quater), `logs/reprise.md`.
+- **Pourquoi** : préalable mesuré de l'étape 7 (le recouvrement). Savoir que le processeur attend 43,8 % du temps ne dit pas **quelle part** de ce qu'il attend est vraiment nécessaire ; les produits d'un même envoi ayant tous le même coût, une phase par site suffit à le déduire sans encoder séparément.
+- **Ce que le relevé a établi** : six attentes, **34,194 s, 43,8 % du pas**. Hors chemin critique — les gradients de poids, que rien ne lit avant la fin du lot : la moitié de `att:mlp ar1` (2,913 s), la moitié de `att:voc ar` (2,457 s) et deux produits sur quatre de `att:mlp ar2` (3,887 s), soit **9,257 s, 11,9 % du pas**. Le plan annonçait 9,7 s et 12,4 % : juste, parce que le calcul reposait sur une égalité exacte entre les coûts (les neuf produits du MLP font tous 2·T·D·F opérations) appliquée à des vitesses déjà mesurées, et non sur une intuition de poids relatif.
+- **Décision** : **l'étape 7 est ouverte** ; le seuil d'abandon du plan (moins de 5 % et l'on passe à autre chose) est franchi. Le travail processeur pour recouvrir existe : la passe arrière calcule 26,3 s sur le processeur, soit près de trois fois ce qu'il y a à recouvrir.
+- **Ce que le relevé dit en plus** : les trois attentes de la passe **avant** font 15,68 s (20,1 % du pas) et **aucune** n'est recouvrable ainsi — tout y est sur le chemin critique. Pour celles-là, il n'y a que le pipeline des leçons, qui reste le gisement d'après.
+- **Justesse** : identique chiffre pour chiffre (1,7901 / 60,80 % / 7,836) ; le relevé est passif et ne coûte rien (792 tokens/s avec lui). Test complet `test_macos_copie.sh` **0 échec**.
+- **Version** : `patch`. Un instrument de diagnostic (choix de l'agent).
+
 ## 2026-12-07 — Gulliver 8.9.2 : la norme des gradients sommée par blocs, +2,8 % (X9, étape 4 ter)
 
 - **Quoi** : la somme des carrés des 350 millions de gradients, qui borne leur norme avant chaque pas d'AdamW, passe d'une boucle séquentielle d'une seule traite à une réduction par blocs de **taille fixe** (4 Mi éléments, 84 blocs), chaque bloc sommé en `double` par un fil, les sommes partielles additionnées **dans l'ordre des indices**. Témoin `ATELIER_NORME_SEQ=1`, qui rend la boucle séquentielle et reste dans le programme.

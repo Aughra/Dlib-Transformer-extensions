@@ -1028,6 +1028,192 @@ avec un relevé par phase à la milliseconde : la phase disait vrai, le total di
 compte pour l'utilisateur. Le témoin dans le même binaire n'est pas une commodité, c'est la condition pour mesurer
 quelque chose d'aussi petit. Il reste dans le programme, comme `ATELIER_GPU=0`.
 
+## Étape 7 — le recouvrement processeur / GPU (plan écrit le 2026-12-07, relu trois fois)
+
+**Le gisement.** Le relevé par phase (8.9.1) a montré que le processeur passe **40,9 % du temps à attendre le GPU**
+(32,0 s sur 78,3) et ne fait rien pendant ce temps : les deux calculent l'un après l'autre, jamais ensemble. Un
+recouvrement parfait ramènerait le pas à 46,3 s, soit **×1,69** — plus que tout ce que ce chantier a pris, et sans
+un noyau Metal de plus.
+
+**Ce qui rend un recouvrement possible.** Dans la passe arrière d'une couche, deux sortes de produits cohabitent :
+
+- ceux du **chemin critique** (`ds`, `dxn`, `dsel`) : la couche précédente les attend, il faut donc les attendre ;
+- les **gradients de poids** (`dW_gate`, `dW_up`, `dW_down`, `dE`) : ils s'accumulent dans `d.all` et ne sont lus
+  qu'à la **fin du lot**, par la norme et par AdamW. Rien ne les attend avant. On peut donc les laisser au GPU et
+  continuer à calculer sur le processeur — c'est-à-dire l'attention de la couche, qui est restée sur le processeur.
+
+**Ce que ça peut valoir, calculé d'avance.** Les neuf produits du MLP ont tous le même coût (2·T·D·F chacun), donc
+les trois `dW` valent exactement **un tiers** du temps GPU du MLP ; de même, `dE` vaut un tiers du bloc du
+vocabulaire. En reprenant les vitesses mesurées à l'étape 0 (MLP 3 297 GF/s, vocabulaire 4 604 GF/s sur le GPU) :
+MLP ≈ 20,5 s et vocabulaire ≈ 8,6 s sur dix pas, soit 29,1 s — à comparer aux 32,0 s d'attente mesurées, ce qui
+valide le calcul. Un tiers de chacun fait **9,7 s, soit 12,4 %** du temps total, recouvrables sans toucher au
+pipeline des leçons.
+
+**Pourquoi on mesure quand même avant d'écrire.** L'arithmétique de coin de table s'est trompée **trois fois** dans
+ce chantier — le vocabulaire annoncé à la moitié du temps (il pesait un sixième), AdamW annoncé comme un gisement
+(0,5 %), la remise à zéro des gradients (0,1 %) — et toujours dans le même sens : en annonçant plus gros que la
+réalité. Donc : étape 4 quater d'abord, qui coûte quelques lignes et deux minutes de machine.
+
+### Étape 4 quater — où vont les 32 secondes d'attente
+
+`attendre_gpu()` prend un identifiant de phase, et les six sites d'attente deviennent six phases :
+
+| Site | Ce qu'il attend | Dont hors chemin critique |
+|---|---|---|
+| MLP avant, `g` et `u` | 2 produits | aucun |
+| MLP avant, `down` | 1 produit | aucun |
+| vocabulaire avant | 1 produit | aucun |
+| vocabulaire arrière | `dE` + `dsel` | **`dE`**, la moitié |
+| MLP arrière 1 | `dW_down` + `ds` | **`dW_down`**, la moitié |
+| MLP arrière 2 | `dW_gate`, `dW_up`, `dxn` (×2) | **deux produits sur quatre** |
+
+Les produits d'un même site ayant le même coût, la part hors chemin critique se déduit de la mesure sans avoir à
+encoder séparément. Vérifiable : la somme des six phases retombe sur les 32 s de la phase `attente` actuelle, à la
+dizaine de millisecondes.
+
+## Ce que l'étape 4 quater a établi (2026-12-07, Mac mini M5 Pro)
+
+Dix pas, `ATELIER_PROFIL=1`, charge 2,1 à 5,4. Justesse identique chiffre pour chiffre (1,7901 / 60,80 % / 7,836) :
+le relevé est passif. Les six attentes font **34,194 s, soit 43,8 % du pas**, et la somme des phases retombe à
+100,0 % du temps mural.
+
+| Attente | Secondes | Part du pas | Produits | Hors chemin critique |
+|---|---|---|---|---|
+| `att:mlp ar2` | 7,774 | 10,0 % | `dW_gate`, `dW_up`, `dxn` (×2) | **2 sur 4 → 3,887 s** |
+| `att:mlp g,u` | 7,560 | 9,7 % | passe avant, `g` et `u` | aucun |
+| `att:mlp ar1` | 5,826 | 7,5 % | `dW_down`, `ds` | **1 sur 2 → 2,913 s** |
+| `att:mlp down` | 5,063 | 6,5 % | passe avant, `down` | aucun |
+| `att:voc ar` | 4,913 | 6,3 % | `dE`, `dsel` | **1 sur 2 → 2,457 s** |
+| `att:voc av` | 3,057 | 3,9 % | passe avant, vocabulaire | aucun |
+| **total** | **34,194** | **43,8 %** | | **9,257 s, soit 11,9 %** |
+
+**La prédiction du plan était juste** : 9,7 s et 12,4 % annoncés, 9,26 s et 11,9 % mesurés. C'est la première fois de
+ce chantier qu'un calcul d'avance tombe juste, et la raison vaut d'être notée : il ne reposait pas sur une intuition
+de poids relatif, mais sur une égalité **exacte** entre les coûts (les neuf produits du MLP font tous 2·T·D·F
+opérations) appliquée à des vitesses déjà mesurées. Une arithmétique sur des chiffres mesurés n'est pas une
+arithmétique de coin de table.
+
+**Décision : l'étape 7 est ouverte.** Le seuil d'abandon que le plan s'était fixé — moins de 5 % du temps et l'on
+passe à autre chose — est largement franchi avec 11,9 %. Et le travail processeur nécessaire pour recouvrir est
+disponible : la passe arrière calcule 26,3 s sur le processeur (44,8 s dont 18,5 s d'attente), soit près de trois
+fois ce qu'il y a à recouvrir.
+
+**Ce que le relevé dit aussi, et qui n'était pas demandé.** Les trois attentes de la passe **avant** (`mlp g,u`,
+`mlp down`, `voc av`) font 15,68 s à elles seules, soit 20,1 % du pas, et **aucune** n'est recouvrable par ce
+moyen : tout ce qu'elles calculent est sur le chemin critique de la couche suivante. Pour celles-là, il n'y a que
+le pipeline des leçons — traiter la leçon i + 1 pendant que le GPU finit la leçon i —, qui reste donc le gisement
+d'après, avec ses deux jeux de tableaux et son accumulation concurrente.
+
+### Étape 7 proprement dite, et son vrai obstacle
+
+Le travail n'est pas de « ne pas attendre » : c'est de garantir que le GPU lit encore ce qu'on lui a donné. Les
+tampons que les `dW` lisent (`da_`, `dg_`, `du_`, `s_`, `G.xn2`, `z_`) sont précisément ceux qu'on a mutualisés en
+8.8.1 pour ne plus les réallouer : **le processeur les réécrit à la couche suivante**. Un `dW` encore en vol lirait
+des octets déjà remplacés, et le gradient serait silencieusement faux — aucune assertion, aucun crash, juste un
+modèle qui apprend un peu moins bien. C'est le risque principal de l'étape, et il n'est pas théorique.
+
+Deux parades, à combiner :
+
+1. **Deux jeux alternés** pour les seuls tampons que les `dW` lisent (`da_`, `dg_`, `du_`, `s_`, `xn2`) : la couche
+   paire écrit dans l'un, l'impaire dans l'autre. Coût : ~15 Mo pour T = 400, à comparer aux 1,8 Go de `P`.
+2. **Une attente décalée d'une couche** : avant d'écrire le jeu que la couche c − 2 a employé, on attend la liste
+   des `dW`. Le processeur a donc une couche entière de travail (toute l'attention) pour recouvrir.
+
+**Une seule liste suffit : `flush()` existe déjà** (vérifié dans le code avant d'écrire quoi que ce soit, et c'est
+ce que la vérification préalable devait trouver). Le plan prévoyait deux listes de commandes, parce que `finish()`
+attend tout ce qu'une liste contient. Mais `commands::flush()` (changement 47, écrit pour le moteur) **envoie les
+commandes déjà écrites sans les attendre** et ouvre un nouveau tampon sur la même file. Et la file Metal est
+sérielle : ce qui a été envoyé plus tôt s'exécute plus tôt, et le prochain `finish()` l'attend de toute façon.
+
+D'où une mécanique bien plus simple que celle du plan d'origine, et sans rien de neuf à écrire côté Metal :
+
+1. encoder le chemin critique, puis `finish()` — qui attend du même coup les `dW` de la couche précédente, ce qui
+   **est** l'attente décalée, obtenue gratuitement ;
+2. encoder les `dW`, puis `flush()` — ils partent au GPU et le processeur reprend aussitôt ;
+3. le processeur calcule l'attention de la couche pendant que le GPU fait les `dW`.
+
+**Réponse à la question ouverte** (lecture du code, 2026-12-07) : qui réécrit les tampons que les `dW` liraient en
+différé, et quand par rapport au premier `finish()` de la couche suivante. Le résultat découpe l'étape en deux
+moitiés très inégales en risque :
+
+| Gradient de poids | Ce qu'il lit | Réécrit par la couche suivante… | Double tampon ? | Valeur |
+|---|---|---|---|---|
+| `dW_gate`, `dW_up` | `dg_`, `du_`, `G.xn2` | `dg_` et `du_` **après** le `finish()` de `mlp ar1` ; `G.xn2` jamais (il appartient à la garde de sa couche) | **non** | 3,887 s |
+| `dE` (vocabulaire) | `z_`, `sel_` | à la **leçon** suivante, après 28 couches et autant de `finish()` | **non** | 2,457 s |
+| `dW_down` | `da_`, `s_` | **au tout début** de la couche suivante, avant tout `finish()` | **oui** | 2,913 s |
+
+Donc **6,34 s (8,1 % du pas) se recouvrent sans doubler un seul tampon**, et les 2,91 s restantes demandent de
+dédoubler `da_` et `s_` — 4,9 Mo pour T = 400, à comparer aux 1,8 Go de `P`. Le pas le plus risqué du plan ne porte
+plus que sur un tiers du gain, et il peut être fait en dernier ou pas du tout.
+
+**Deux conséquences sur l'ordre d'encodage**, que le code actuel ne respecte pas :
+
+- le bloc du vocabulaire encode `dE` **avant** `dsel`, et `dsel` est sur le chemin critique. Il faut inverser : les
+  deux produits sont indépendants (cibles différentes, mêmes opérandes en lecture seule), donc l'inversion est sûre ;
+- le groupe `mlp ar2` encode `dW_gate`, `dW_up`, puis les deux `dxn`. Il faut les `dxn` d'abord — et l'ordre entre
+  eux reste imposé (le premier écrit `dxn` avec `beta = 0`, le second accumule).
+
+**Une attente garantie avant la fin du lot.** Aujourd'hui chaque groupe attend le sien : rien n'est en vol à la
+sortie de `arriere()`. Avec `flush()`, il faut une attente explicite à la fin de `arriere()`, sinon un repli sur le
+processeur au groupe suivant laisserait des `dW` en vol, et la norme des gradients lirait un `d.all` incomplet.
+C'est l'erreur exacte que le commentaire de `produit_gpu` signale déjà comme la plus facile à commettre.
+
+Une limite à noter : sous `GULLIVER_GPU_PROFILE`, `flush()` ne fait rien (le relevé par noyau veut un seul tampon).
+Le recouvrement est donc absent de ce relevé-là, comme il l'est déjà pour le moteur.
+
+**Les écritures concurrentes dans `d.all`.** Pendant que le GPU accumule `dW_gate`, le processeur accumule les
+gradients des poids de l'attention — dans le même tampon de 1,4 Go, mais à des décalages différents, chaque tenseur
+occupant sa propre tranche. Des tranches disjointes et alignées ne se marchent pas dessus sur une mémoire unifiée.
+C'est vrai, et c'est à dire explicitement, parce que c'est le genre d'affirmation qui doit être vérifiée et non
+supposée : le contrôle « chiffre pour chiffre » l'attrapera, une accumulation perdue déplaçant la norme des
+gradients bien au-delà du dernier chiffre.
+
+**Ce qui reste hors de cette étape, exprès** : le pipeline des leçons (traiter la leçon i + 1 pendant que le GPU
+finit la leçon i), qui recouvrirait les 32 s entières et non 10, mais demande deux jeux de **tous** les tableaux de
+travail — `z_` pèse 160 Mo à lui seul — et une accumulation de gradients concurrente entre deux leçons. À regarder
+seulement si l'étape 7 réussit et que l'attente restante le justifie.
+
+### Ordre d'exécution, revu par la lecture du code
+
+1. **4 quater** : les six phases d'attente. Passif ; vérifiable par la somme. **Fait**, et il a ouvert l'étape 7.
+2. **Pas de sûreté** : réordonner l'encodage — chemin critique d'abord, `dW` ensuite — en gardant `finish()` au même
+   endroit, et ajouter l'attente garantie à la fin de `arriere()`. Aucun gain attendu. Contrôle : dix pas identiques
+   chiffre pour chiffre. C'est ce pas qui prouve que l'ordre d'encodage ne change pas le résultat, et il isole cette
+   cause de toutes les autres avant qu'on touche aux attentes.
+3. **`flush()` pour les trois `dW` qui n'ont besoin d'aucun double tampon** (`dW_gate`, `dW_up`, `dE`) : 6,34 s,
+   8,1 % visés. Témoin `ATELIER_RECOUVRE=0` dans le même binaire, quatre tours alternés, et la justesse chiffre pour
+   chiffre comme critère d'acceptation.
+4. **Les deux jeux alternés** de `da_` et `s_`, puis `flush()` pour `dW_down` : 2,91 s, 3,7 % de plus. Séparé du pas
+   3 exprès — c'est le seul endroit où une erreur donnerait un gradient silencieusement faux.
+5. Si les deux pas passent : le relevé par phase doit montrer les attentes concernées tomber, et c'est le juge de
+   premier rang, comme pour la norme des gradients.
+
+### Les trois relectures de ce plan
+
+**Première relecture — ce qu'elle a retiré.** Le pipeline des leçons, qui était l'étape 7 dans sa première forme.
+Il recouvre quatre fois plus, mais il demande de dédoubler tous les tableaux de travail et de rendre l'accumulation
+des gradients concurrente entre deux leçons : deux risques nouveaux dans la même étape, dont l'un (la concurrence)
+est le plus difficile à éprouver qui soit. Les `dW` d'abord, qui prennent un tiers du gain pour un dixième du
+risque.
+
+**Deuxième relecture — ce qu'elle a ajouté.** Les deux étapes de sûreté 3 et 4, qui ne gagnent rien. Sans elles, le
+plan changeait trois choses à la fois — l'ordre d'encodage, deux jeux de tampons, une attente décalée — et un écart
+de justesse n'aurait désigné aucun coupable. Ajouté aussi la vérification préalable du côté Metal, avant d'écrire
+quoi que ce soit : découvrir après coup que le mécanisme prévu n'existe pas coûterait tout le travail.
+
+**Ce que la vérification préalable a changé (2026-12-07, avant la première ligne de code).** Le plan demandait deux
+listes de commandes vivantes en même temps. La lecture du code a montré que `commands::flush()` fait exactement ce
+qu'il faut — envoyer sans attendre — et que la file Metal étant sérielle, l'attente décalée vient gratuitement avec.
+L'étape perd sa pièce la plus risquée avant d'avoir été écrite ; c'est précisément à cela que sert d'aller lire le
+code qu'on va employer plutôt que de supposer ce qu'il fait.
+
+**Troisième relecture — ce qu'elle a changé.** Le critère d'abandon, qui manquait. Le plan décrivait comment faire
+l'étape 7 mais ne disait pas à quelle condition **ne pas** la faire ; il dit maintenant qu'en dessous de 5 % du
+temps, elle ne vaut pas son risque. Changé aussi l'ordre d'encodage, qui était écrit « dans l'ordre
+naturel » : c'est faux, il faut le chemin critique en premier, sinon le GPU exécute les `dW` d'abord et l'attente
+est la même qu'aujourd'hui — le gain tiendrait alors à un détail d'ordonnancement non dit, ce qui est la définition
+d'un bogue en attente.
+
 ## Étape 5 — les couches, passe arrière
 
 Le vrai travail : les passes arrière n'existent pas en Metal dans Gulliver. Il faut les écrire — norme RMS, SiLU,

@@ -139,8 +139,19 @@ namespace
         fonctions mesure donc du temps réellement écoulé, et les phases s'additionnent — contrairement aux sites de
         l'attention tête par tête, qui additionnent dix-huit fils.
     */
-    enum phase_id { PH_LOT, PH_AVANT, PH_PERTE, PH_ARRIERE, PH_ZERO, PH_NORME, PH_ADAMW, PH_ATTENTE, PH_N };
-    const char* const noms_phases[PH_N] = { "lot", "avant", "perte", "arriere", "zero", "norme", "adamw", "attente" };
+    enum phase_id
+    {
+        PH_LOT, PH_AVANT, PH_PERTE, PH_ARRIERE, PH_ZERO, PH_NORME, PH_ADAMW,
+        // Les six endroits où l'on attend le GPU (étape 4 quater) : savoir lequel pèse dit ce qu'un recouvrement
+        // pourrait rendre, les produits d'un même envoi ayant tous le même coût.
+        PH_ATT_MLP_GU, PH_ATT_MLP_DOWN, PH_ATT_VOC_AV, PH_ATT_VOC_AR, PH_ATT_MLP_AR1, PH_ATT_MLP_AR2,
+        PH_N
+    };
+    const char* const noms_phases[PH_N] = {
+        "lot", "avant", "perte", "arriere", "zero", "norme", "adamw",
+        "att:mlp g,u", "att:mlp down", "att:voc av", "att:voc ar", "att:mlp ar1", "att:mlp ar2"
+    };
+    constexpr int PH_ATT_PREMIERE = PH_ATT_MLP_GU;   // à partir d'ici, des attentes : comptées en plus, elles sont dedans
     std::atomic<uint64_t> ns_phases[PH_N]{};
 
     struct chrono_phase
@@ -219,15 +230,18 @@ namespace
     */
     void afficher_phases(double mural)
     {
-        uint64_t total = 0;
+        uint64_t total = 0, attentes = 0;
         for (int i = 0; i < PH_N; ++i)
-            if (i != PH_ATTENTE) total += ns_phases[i].load();
+        {
+            if (i < PH_ATT_PREMIERE) total += ns_phases[i].load();
+            else attentes += ns_phases[i].load();
+        }
         if (total == 0) return;
         int ordre[PH_N];
         for (int i = 0; i < PH_N; ++i) ordre[i] = i;
         std::sort(ordre, ordre + PH_N, [](int a, int b) { return ns_phases[a].load() > ns_phases[b].load(); });
         std::printf("\n  les phases d'un pas, de la plus coûteuse à la moins :\n");
-        std::printf("    phase      secondes   part   cumul\n");
+        std::printf("    phase          secondes   part   cumul\n");
         double cumul = 0;
         for (int k = 0; k < PH_N; ++k)
         {
@@ -236,15 +250,19 @@ namespace
             if (ns == 0) continue;
             const double sec = static_cast<double>(ns) / 1e9;
             const double part = 100.0 * static_cast<double>(ns) / static_cast<double>(total);
-            if (i == PH_ATTENTE)
+            if (i >= PH_ATT_PREMIERE)
             {
-                std::printf("    %-10s %9.3f  %5.1f%%    (dans avant et arriere, comptée en plus)\n",
+                std::printf("    %-12s %9.3f  %5.1f%%    (attente du GPU, comptée en plus)\n",
                             noms_phases[i], sec, part);
                 continue;
             }
             cumul += part;
-            std::printf("    %-10s %9.3f  %5.1f%%  %5.1f%%\n", noms_phases[i], sec, part, cumul);
+            std::printf("    %-12s %9.3f  %5.1f%%  %5.1f%%\n", noms_phases[i], sec, part, cumul);
         }
+        if (attentes > 0)
+            std::printf("    attentes du GPU en tout : %.3f s, soit %.1f %% du pas\n",
+                        static_cast<double>(attentes) / 1e9,
+                        100.0 * static_cast<double>(attentes) / static_cast<double>(total));
         std::printf("    total %.3f s de phases", static_cast<double>(total) / 1e9);
         if (mural > 0)
             std::printf(", pour %.3f s d'entraînement (%.1f %% ; le reste est le chargement, la validation et "
@@ -484,10 +502,10 @@ namespace
         }
 
         // Exécute ce qui a été encodé et attend le GPU ; sans effet si rien ne l'a été.
-        void attendre_gpu()
+        void attendre_gpu(phase_id ou)
         {
             if (!cmd_) return;
-            chrono_phase ph(PH_ATTENTE);   // comptée en plus : elle est à l'intérieur d'avant et d'arriere
+            chrono_phase ph(ou);   // comptée en plus : elle est à l'intérieur d'avant et d'arriere
             cmd_->finish();
             cmd_.reset();
         }
@@ -657,7 +675,7 @@ namespace
                 {
                     produit_gpu(false, true, T, F, D, R(1), G.xn2, 0, D, w.all, c.wg, D, R(0), G.g, 0, F);
                     produit_gpu(false, true, T, F, D, R(1), G.xn2, 0, D, w.all, c.wu, D, R(0), G.u, 0, F);
-                    attendre_gpu();
+                    attendre_gpu(PH_ATT_MLP_GU);
                 }
                 else
                 {
@@ -675,7 +693,7 @@ namespace
                 });
                 // La descente du MLP, seule : l'addition qui suit lit a sur le processeur.
                 if (produit_gpu(false, true, T, D, F, R(1), s_, 0, F, w.all, c.wd, F, R(0), a_, 0, D))
-                    attendre_gpu();
+                    attendre_gpu(PH_ATT_MLP_DOWN);
                 else
                     mm(false, true, T, D, F, R(1), s.data(), F, w.p(c.wd), F, R(0), a.data(), D);
                 for (size_t i = 0; i < x_.size(); ++i) x_[i] += rs * a[i];
@@ -693,7 +711,7 @@ namespace
             // l'attente avant de rendre la main.
             const R ls_e = static_cast<R>(1.0 / f.ls);
             if (produit_gpu(false, true, Rn, f.V, D, ls_e, sel_, 0, D, w.all, w.E, D, R(0), z_, 0, f.V))
-                attendre_gpu();
+                attendre_gpu(PH_ATT_VOC_AV);
             else
                 mm(false, true, Rn, f.V, D, ls_e, sel_.data(), D, w.p(w.E), D, R(0), z_.data(), f.V);
         }
@@ -773,7 +791,7 @@ namespace
             */
             const bool e1 = produit_gpu(true, false, f.V, D, Rn, ls, z_, 0, f.V, sel_, 0, D, R(1), d.all, d.E, D);
             const bool e2 = produit_gpu(false, false, Rn, D, f.V, ls, z_, 0, f.V, w.all, w.E, D, R(0), dsel_, 0, D);
-            attendre_gpu();
+            attendre_gpu(PH_ATT_VOC_AR);
             if (!e1) mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel_.data(), D, R(1), d.p(d.E), D);
             if (!e2) mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel_.data(), D);
             std::vector<R> dxf(static_cast<size_t>(T * D), R(0)), dx(static_cast<size_t>(T * D), R(0));
@@ -816,7 +834,7 @@ namespace
                 {
                     produit_gpu(true, false, D, F, T, R(1), da_, 0, D, s_, 0, F, R(1), d.all, cd.wd, F);
                     produit_gpu(false, false, T, F, D, R(1), da_, 0, D, w.all, c.wd, F, R(0), ds_, 0, F);
-                    attendre_gpu();
+                    attendre_gpu(PH_ATT_MLP_AR1);
                 }
                 else
                 {
@@ -846,7 +864,7 @@ namespace
                     produit_gpu(true, false, F, D, T, R(1), du_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wu, D);
                     produit_gpu(false, false, T, D, F, R(1), dg_, 0, F, w.all, c.wg, D, R(0), dxn_, 0, D);
                     produit_gpu(false, false, T, D, F, R(1), du_, 0, F, w.all, c.wu, D, R(1), dxn_, 0, D);
-                    attendre_gpu();
+                    attendre_gpu(PH_ATT_MLP_AR2);
                 }
                 else
                 {
