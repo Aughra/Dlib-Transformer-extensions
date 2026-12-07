@@ -115,6 +115,17 @@ namespace
     */
     std::atomic<uint64_t> mural_tetes[2]{ { 0 }, { 0 } };   // 0 : passe avant, 1 : passe arrière
 
+    /*
+        Le temps où le GPU a **réellement calculé** (chantier X9, étape 11, pas 0).  Metal horodate chaque envoi ;
+        `gpu_milliseconds()` rend l'intervalle du début du premier au bout du dernier d'une passe.  La somme sur
+        toutes les attentes est un **majorant** de l'occupation du GPU : les trous où le GPU attend que le
+        processeur encode la suite d'une même passe y sont comptés.  Un majorant suffit à la décision, et il va
+        dans le bon sens — s'il laisse de la place, le pipeline des leçons a de quoi la prendre ; s'il frôle le
+        temps mural, le GPU est saturé et recouvrir ne déplacerait que l'attente.
+    */
+    std::atomic<uint64_t> gpu_ns{ 0 };       // nanosecondes où le GPU a calculé, toutes passes confondues
+    std::atomic<uint64_t> gpu_passes{ 0 };   // le nombre de passes attendues
+
     struct chrono_mural
     {
         int lequel;
@@ -184,6 +195,8 @@ namespace
         for (site_mm& s : sites_mm) { s.ns = 0; s.appels = 0; s.termes = 0; }   // la ligne reste : le site est le même
         mural_tetes[0] = 0;
         mural_tetes[1] = 0;
+        gpu_ns = 0;
+        gpu_passes = 0;
         for (std::atomic<uint64_t>& n : ns_phases) n = 0;
     }
 
@@ -227,6 +240,19 @@ namespace
             if (mural > 0) std::printf(" (%.1f %% de l'entraînement)", 100.0 * (av + ar) / mural);
             std::printf("\n  (leurs sites ci-dessus additionnent les fils : leurs secondes ne sont pas comparables"
                         " aux autres, leurs GFLOP/s le sont)\n");
+        }
+        /*
+            L'occupation du GPU (étape 11, pas 0).  C'est le chiffre qui dit si porter **plus** de calcul sur le
+            GPU a encore un sens, ou si le sujet est devenu de remplir l'attente du processeur.
+        */
+        const double gns = static_cast<double>(gpu_ns.load()) / 1e9;
+        if (gns > 0 && mural > 0)
+        {
+            std::printf("  le GPU a calculé %.3f s sur %.3f s de pas, soit %.1f %% (majorant : les trous d'une"
+                        " même passe y sont comptés), en %llu passes de %.3f ms en moyenne\n",
+                        gns, mural, 100.0 * gns / mural,
+                        static_cast<unsigned long long>(gpu_passes.load()),
+                        gpu_passes.load() ? 1e3 * gns / static_cast<double>(gpu_passes.load()) : 0.0);
         }
         afficher_phases(mural);
     }
@@ -604,6 +630,13 @@ namespace
             if (!cmd_) return;
             chrono_phase ph(ou);   // comptée en plus : elle est à l'intérieur d'avant et d'arriere
             cmd_->finish();
+            // Ce que le GPU a passé à calculer cette passe (étape 11, pas 0) ; sous le relevé seulement, pour ne
+            // pas ajouter un appel par attente aux mesures de vitesse.
+            if (profil_mm)
+            {
+                gpu_ns += static_cast<uint64_t>(cmd_->gpu_milliseconds() * 1e6);
+                ++gpu_passes;
+            }
             cmd_.reset();
         }
 

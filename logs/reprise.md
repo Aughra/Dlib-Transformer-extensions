@@ -4,6 +4,19 @@
 
 ## État actuel
 
+- **2026-12-07 : Gulliver 8.9.9, étape 11 pas 0 — le GPU n'est occupé qu'à 54,6 %, et le chantier change de
+  nature.** L'instrument manquait depuis le début du chantier : Metal horodate chaque envoi, et l'atelier en
+  additionne les durées (`ATELIER_PROFIL=1`). **Le GPU calcule 32,361 s sur 59,288 s, soit 54,6 %, et c'est un
+  majorant** (les trous d'une même passe y sont comptés), en 18 400 passes de 1,759 ms ; le processeur **attend
+  23,949 s, 40,4 % du pas**, et travaille donc 35,3 s. Si les deux se recouvraient, le pas prendrait 35,3 s au lieu
+  de 59,3 : **×1,68**, la borne de l'espoir. **Ce que ça ferme** : porter davantage de calcul sur le GPU n'est plus
+  le sujet, et l'attention tête par tête (17,5 %) n'est plus la cible qu'elle paraissait. **Ce que ça ouvre** : le
+  pas 1, le pipeline des leçons — recouvrir la passe avant de la leçon suivante avec la passe arrière de la
+  courante, les 16 leçons d'un lot n'ayant aucune dépendance entre elles. Justesse identique chiffre pour chiffre
+  (`verifier` : 6,97e-07, 1,1e-05, 0, 1,26e-12 ; dix pas : `loss 1.7901, agreement 60.80 %, gradient norm 7.836`) ;
+  l'instrument ne coûte rien (1 042 tokens/s avec lui). **Suite immédiate : le pas 1.** Mesure refaite à faire
+  aussi pour la 8.9.8, machine maintenant calme (`bash build/x9/mesure10.sh`).
+
 - **2026-12-07 : plan de l'étape 11 du chantier X9 écrit, le pipeline des leçons** (`logs/plan-x9-entraineur-gpu.md`,
   relu trois fois). Écrit **sans compiler ni mesurer** : l'agent hebdomadaire tourne depuis 8 h (`bench_hebdo.sh`,
   6 modèles sur 56 à 10 h 45, donc jusqu'au milieu de la nuit), et toute compilation fausserait son classement de

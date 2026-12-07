@@ -1776,13 +1776,24 @@ et ne ferait que **retarder** ceux de la passe arrière de *i*, qui sont sur le 
 l'attente, pas supprimée. L'étape 9 s'est trompée exactement comme cela, en estimant au lieu de mesurer.
 
 Metal donne la réponse directement : un `MTLCommandBuffer` achevé expose `GPUStartTime` et `GPUEndTime`. Leur
-différence est le temps où le GPU a **réellement calculé** cet envoi. Donc :
+différence est le temps où le GPU a **réellement calculé** cet envoi.
 
-1. Dans `metal_device.swift`, lire ces deux horodatages dans le gestionnaire de complétion de chaque envoi et les
-   accumuler dans un compteur atomique ; une fonction C (`@_cdecl`) le rend.
-2. Dans `eleve.cpp`, l'afficher à la fin du relevé : « le GPU a calculé X s sur Y s de pas, soit Z % ».
-3. Précaution : ne rien chronométrer dans une région parallèle (règle du chantier) ; le gestionnaire de complétion
-   tourne sur une file de Metal, donc le compteur doit être atomique, et lui seul.
+**Ce que la lecture du code a changé, avant d'écrire une ligne** : le pont existe **déjà**. `gpu_milliseconds()`
+(`metal_device.h` l. 353, `gulliver_mtl_gpu_milliseconds` en Swift l. 431) rend l'intervalle du début du premier
+envoi au bout du dernier d'une passe, en millisecondes. **Aucune ligne de Swift n'est à écrire** : le pas 0 se
+réduit à trois insertions dans `eleve.cpp`. Et `attendre_gpu()` fait `cmd_.reset()` après `finish()` (l. 607),
+donc un objet de commandes ne sert qu'à **une** passe : pas de double comptage à craindre.
+
+1. Deux compteurs atomiques à côté de `mural_tetes`, remis à zéro par `oublier_profil_mm()` comme les autres.
+2. Dans `attendre_gpu()`, après `finish()` : `gpu_ns += gpu_milliseconds() · 10⁶`, sous `profil_mm` seulement —
+   un appel par attente (≈ 17 900 par pas) ne doit pas entrer dans les mesures de vitesse.
+3. L'affichage à la fin du relevé, à côté du temps mural des têtes.
+
+**Réserve à écrire d'avance** : l'intervalle du premier début à la dernière fin **compte les trous** d'une même
+passe, ceux où le GPU attend que le processeur encode la suite. Le chiffre obtenu est donc un **majorant** de
+l'occupation — et c'est le bon sens pour décider : si même ce majorant laisse de la place, elle est réelle.
+Précaution de chantier : `attendre_gpu()` n'est appelé que depuis les parties séquentielles de `avant` et
+`arriere`, jamais d'une région parallèle, donc rien n'est chronométré là où ce serait faux.
 
 **Ce que la mesure décide** :
 
@@ -1876,6 +1887,41 @@ inutile.
   devenue un tableau à trois branches, dont une **referme l'étape** : un plan qui n'a pas de branche d'abandon
   n'est pas un plan, c'est une intention.
 
+
+## Ce que l'étape 11 a donné, pas 0 (2026-12-07)
+
+**Le GPU n'est occupé qu'à 54,6 % du temps, et c'est un majorant.** Relevé sur dix pas, machine calme (charge 1,75
+au départ, 2,82 à la fin, agent hebdomadaire terminé à 13 h 14) :
+
+| Ce que le relevé dit | Secondes | Part du pas |
+|---|---|---|
+| **Le GPU a calculé** (majorant : les trous d'une même passe y sont comptés) | **32,361** | **54,6 %** |
+| Le processeur a **attendu** le GPU | 23,949 | 40,4 % |
+| …donc le processeur a **travaillé** | 35,339 | 59,6 % |
+| L'attention tête par tête, temps mural | 10,354 | 17,5 % |
+| Le travail élémentaire restant | 3,403 | 5,7 % |
+| Le pas, temps mural | 59,288 | 100 % |
+
+18 400 passes attendues, de **1,759 ms** en moyenne.
+
+**La décision est donc le pas 1**, dans la branche « 50 à 90 % » du tableau écrit d'avance : il y a de la place sur
+le GPU, et elle est large. Le calcul qui borne l'espoir : si le travail du processeur (35,3 s) et celui du GPU
+(32,4 s) se recouvraient parfaitement, le pas prendrait **35,3 s au lieu de 59,3** — ×1,68. Les dépendances à
+l'intérieur d'une leçon l'interdisent, et c'est précisément ce que le pipeline des leçons contourne : les 16
+leçons d'un lot n'ont aucune dépendance entre elles.
+
+**Ce que ce chiffre dit aussi, et qu'il faut écrire** : porter *davantage* de calcul sur le GPU n'est plus le
+sujet. Le GPU est libre 45 % du temps et le processeur bloqué 40 % : le chantier a changé de nature à cette étape,
+et l'attention tête par tête (17,5 %) n'est plus la cible qu'elle paraissait être au relevé de la 8.9.8.
+
+**Vérifications** : `verifier` rend les mêmes écarts (dur 6,97e-07, doux 1,1e-05, mélange 0 et 1,26e-12) ; les dix
+premiers pas donnent `loss 1.7901, agreement 60.80 %, gradient norm 7.836`, identiques chiffre pour chiffre. Le
+relevé ne coûte rien de mesurable : 1 042 tokens/s **avec** l'instrument.
+
+**Ce que la lecture du code a épargné** : le plan prévoyait d'écrire le compteur en Swift. Le pont existait déjà
+(`gpu_milliseconds()`), et `cmd_.reset()` garantissait l'absence de double comptage : le pas 0 a tenu en trois
+insertions dans `eleve.cpp`, dont aucune hors du relevé (`profil_mm`). Une étape de ce chantier sur deux aurait été
+plus courte en lisant le code avant d'écrire le plan.
 
 ## Ce que l'étape 9 a donné : un résultat négatif, et trois mesures qui l'expliquent (2026-12-07)
 

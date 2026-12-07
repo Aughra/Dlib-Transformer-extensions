@@ -2,6 +2,18 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.9.9 — 7 décembre 2026
+
+### Atelier
+
+- **Le relevé dit maintenant combien le GPU travaille vraiment.** Metal horodate chaque envoi ; l'atelier en
+  additionne les durées et les rapporte au temps du pas (`ATELIER_PROFIL=1`). Résultat sur le Mac mini M5 Pro :
+  l'entraînement de l'apprenti **n'occupe le GPU qu'à 54,6 %**, pendant que le processeur attend 40,4 % de son
+  temps. Les deux calculateurs se relaient au lieu de travailler ensemble, et c'est ce chiffre — jamais mesuré
+  jusqu'ici — qui désigne le prochain gain à chercher. L'instrument ne coûte rien de mesurable.
+
+---
+
 ## 8.9.8 — 7 décembre 2026
 
 ### Atelier

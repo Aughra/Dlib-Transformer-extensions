@@ -1,3 +1,28 @@
+## 2026-12-07 — Mesurer l'occupation réelle du GPU : 54,6 %, et le chantier change de nature (Gulliver 8.9.9)
+
+- **Quoi** : pas 0 de l'étape 11. Trois insertions dans l'entraîneur relèvent le temps où le GPU a réellement
+  calculé (Metal horodate chaque envoi ; `gpu_milliseconds()` existait déjà, aucune ligne de Swift écrite) et
+  l'affichent en part du pas, sous `ATELIER_PROFIL=1` seulement. **Résultat : le GPU calcule 32,361 s sur 59,288 s,
+  soit 54,6 % — et c'est un majorant** (les trous d'une même passe y sont comptés), en 18 400 passes de 1,759 ms.
+  Le processeur, lui, **attend 23,949 s, 40,4 % du pas**. Les deux calculateurs se relaient au lieu de travailler
+  ensemble : si leurs 35,3 s et 32,4 s se recouvraient, le pas prendrait 35,3 s au lieu de 59,3, soit ×1,68. Ce
+  chiffre **ferme une porte et en ouvre une autre** : porter davantage de calcul sur le GPU n'est plus le sujet
+  (il est libre 45 % du temps), et l'attention tête par tête (17,5 %) n'est plus la cible qu'elle paraissait être.
+  La décision est le pas 1, le pipeline des leçons, dans la branche « 50 à 90 % » du tableau écrit d'avance.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `gulliver/common/version.h`, `gulliver/CMakeLists.txt`,
+  `gulliver/web/openapi.json`, `gulliver/anonymisation/web/openapi.json`, `gulliver/web/changelog.md`,
+  `logs/plan-x9-entraineur-gpu.md`, `logs/reprise.md`, `logs/sujets-ouverts-2026-12-06.md`, `build/x9/occupation.sh`.
+- **Pourquoi** : le plan de l'étape 11 reposait sur l'hypothèse qu'il reste de la place sur le GPU. L'étape 9 s'est
+  trompée en estimant au lieu de mesurer ; le pas 0 était donc écrit pour pouvoir **refermer** l'étape. Il ne la
+  referme pas : il la justifie, et avec une borne chiffrée.
+- **Étapes** : attente de la fin de l'agent hebdomadaire (13 h 14 — compiler pendant ses mesures aurait faussé le
+  classement de la semaine) ; compilation ; relevé sur dix pas, machine calme (charge 1,75) ; `verifier` rend les
+  mêmes écarts (6,97e-07, 1,1e-05, 0, 1,26e-12) et les dix pas les mêmes chiffres (`loss 1.7901, agreement
+  60.80 %, gradient norm 7.836`) ; 1 042 tokens/s **avec** l'instrument ; version, notes de version, journal,
+  reprise ; commit et push. Noté au passage dans les sujets ouverts (1.9) : **la perplexité des modèles Gemma 4
+  est aberrante** dans le conseil de la semaine (3 022 pour gemma-4-26B contre 8,7 à 28,6 pour les autres), et
+  llama.cpp donne 2 881 sur le même modèle — ce n'est donc pas un défaut de Gulliver.
+
 ## 2026-12-07 — Planifier l'étape 11 du chantier X9 : le pipeline des leçons
 
 - **Quoi** : le plan de codage de l'étape 11, écrit et relu trois fois, **sans compiler ni mesurer** — l'agent
