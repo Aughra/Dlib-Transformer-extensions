@@ -38,6 +38,9 @@ extern "C"
     void gulliver_mtl_gemm(void* commands, void* x, long x_offset, long rows, long inner, long x_stride, void* w,
         long w_offset, long cols, long w_stride, void* y, long y_offset, long y_stride, float alpha, float beta,
         bool ta, bool tb, bool half);
+    void gulliver_mtl_gemm_batch(void* commands, void* x, long x_offset, long rows, long inner, long x_stride,
+        long x_matrix, void* w, long w_offset, long cols, long w_stride, long w_matrix, void* y, long y_offset,
+        long y_stride, long y_matrix, float alpha, float beta, bool ta, bool tb, long batch);
     void gulliver_mtl_flush(void* commands);
     char* gulliver_mtl_finish(void* commands, long* size);
     double gulliver_mtl_gpu_milliseconds(void* commands);
@@ -519,6 +522,16 @@ namespace gulliver
         gulliver_mtl_gemm(impl_->cmds, X.buffer->impl_->buffer, static_cast<long>(X.offset), rows, inner, x_stride,
             Wf.buffer->impl_->buffer, static_cast<long>(Wf.offset), cols, w_stride, Y.buffer->impl_->buffer,
             static_cast<long>(Y.offset), y_stride, alpha, beta, ta, tb, false);
+    }
+
+    void metal_device::commands::gemm_batch(metal_view X, unsigned rows, unsigned inner, unsigned x_stride,
+        unsigned x_matrix, metal_view Wf, unsigned cols, unsigned w_stride, unsigned w_matrix, metal_view Y,
+        unsigned y_stride, unsigned y_matrix, float alpha, float beta, bool ta, bool tb, unsigned batch)
+    {
+        if (rows == 0 || cols == 0 || batch == 0) return;
+        gulliver_mtl_gemm_batch(impl_->cmds, X.buffer->impl_->buffer, static_cast<long>(X.offset), rows, inner,
+            x_stride, x_matrix, Wf.buffer->impl_->buffer, static_cast<long>(Wf.offset), cols, w_stride, w_matrix,
+            Y.buffer->impl_->buffer, static_cast<long>(Y.offset), y_stride, y_matrix, alpha, beta, ta, tb, batch);
     }
 
     void metal_device::commands::gemm_half(metal_view X, unsigned rows, unsigned inner, unsigned x_stride, metal_view Wh,

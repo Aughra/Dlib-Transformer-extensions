@@ -1,3 +1,24 @@
+## 2026-12-08 — Le produit par lots débloque l'attention sur le GPU (9.0.4)
+
+- **Quoi** : `gemm_batch()` ajouté au pont Metal — un produit répété sur un lot de matrices espacées dans les mêmes
+  tampons, que MPS encode en **un seul noyau** au lieu d'un par matrice. Le banc de l'atelier mesure maintenant les
+  trois chemins côte à côte (processeur, seize envois à la file, un lot). Le lot multiplie le débit du GPU par
+  presque trois sur les produits de l'attention et le porte à égalité ou au-dessus du processeur sur les quatre
+  configurations, résultats identiques au bit, deux passages concordants.
+- **Fichiers** : `gulliver/engine/metal_device.swift`, `.cpp` et `.h` (la fonction et son pont),
+  `gulliver/atelier/eleve.cpp` (la mesure du lot dans le banc), `logs/plan-x9-attention-gpu.md`,
+  `gulliver/web/changelog.md`, `logs/reprise.md`, la version (9.0.4).
+- **Pourquoi** : le pas 0 soupçonnait que le mauvais chiffre du GPU mesurait l'outil et non la machine. Le vérifier
+  coûtait trente lignes de Swift, contre un noyau d'attention complet — aller, retour, softmax causal — si l'on
+  s'était fié au soupçon sans le mesurer.
+- **Étapes** : plan court déclaré (ajout d'une fonction, aucune existante modifiée) ; fonction Swift, pont C++,
+  en-tête ; mesure dans la même boucle que les deux autres chemins ; premier passage sous charge 5,19, second sur
+  machine calme (2,33) après attente ; construction complète 0 erreur ; `test_metal` tous contrôles passés ;
+  `atelier_eleve verifier` inchangé ; consignation des deux réserves (le pas n'est pas mesuré ; le gain sera
+  partiel, le softmax restant au processeur).
+
+---
+
 ## 2026-12-08 — Pas 0 de l'attention sur le GPU : mesurer avant d'écrire un noyau (9.0.3)
 
 - **Quoi** : le banc des formes (`atelier_eleve gemm`) mesure désormais l'attention tête par tête — les deux

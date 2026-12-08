@@ -1724,8 +1724,8 @@ namespace
             de grandeur.
         */
         std::printf("\n  l'attention tête par tête, H = %ld têtes groupées en un seul envoi :\n", f.H);
-        std::printf("  configuration              T    hd      processeur       GPU    rapport   par couche"
-                    "   écart relatif\n");
+        std::printf("  configuration              T    hd      processeur   GPU (à la file)   GPU (un lot)"
+                    "   rapport   par couche   écart relatif\n");
         struct cas_tete { const char* quoi; long T; bool scores; };
         const cas_tete tetes[] = {
             { "scores Q.K^T", 400, true },
@@ -1751,7 +1751,7 @@ namespace
             for (size_t i = 0; i < na * static_cast<size_t>(H); ++i) a[i] = u(rng);
             for (size_t i = 0; i < nb * static_cast<size_t>(H); ++i) b[i] = u(rng);
             std::vector<float> ref(nc * static_cast<size_t>(H), 0.0f);
-            double tc = 1e30, tg = 1e30;
+            double tc = 1e30, tg = 1e30, tl = 1e30;   // processeur, GPU têtes à la file, GPU en un lot
             for (long e = 0; e < essais; ++e)
             {
                 auto t0 = clock_type::now();
@@ -1771,6 +1771,18 @@ namespace
                               static_cast<unsigned>(N), 1.0f, 0.0f, false, true);
                 cmd->finish();
                 tg = std::min(tg, std::chrono::duration<double>(clock_type::now() - t0).count());
+                // Le même calcul en **un seul** produit par lots : MPS n'encode alors qu'un noyau pour les H
+                // têtes, au lieu de H noyaux qui s'exécutent l'un après l'autre.
+                std::fill_n(cg, nc * static_cast<size_t>(H), 0.0f);
+                t0 = clock_type::now();
+                auto lot = gpu->begin();
+                lot->gemm_batch(metal_view(A), static_cast<unsigned>(M), static_cast<unsigned>(K),
+                                static_cast<unsigned>(K), static_cast<unsigned>(na), metal_view(B),
+                                static_cast<unsigned>(N), static_cast<unsigned>(K), static_cast<unsigned>(nb),
+                                metal_view(C), static_cast<unsigned>(N), static_cast<unsigned>(nc),
+                                1.0f, 0.0f, false, true, static_cast<unsigned>(H));
+                lot->finish();
+                tl = std::min(tl, std::chrono::duration<double>(clock_type::now() - t0).count());
             }
             double worst = 0, echelle = 0;
             for (size_t i = 0; i < nc * static_cast<size_t>(H); ++i)
@@ -1780,9 +1792,11 @@ namespace
             }
             const double flops = 2.0 * static_cast<double>(M) * N * K * static_cast<double>(H);
             // Le temps par couche est le chiffre qui se compare au relevé : 9,3 s de trou sur 8 pas, 28 couches.
-            std::printf("  %-22s %5ld %5ld  %6.0f GF/s %6.0f GF/s  ×%5.2f  %6.2f ms  %8.1e  (échelle %.3f)\n",
-                        c.quoi, c.T, c.scores ? f.hd : c.T, 1e-9 * flops / tc, 1e-9 * flops / tg, tc / tg,
-                        1e3 * std::min(tc, tg), echelle > 0 ? worst / echelle : -1.0, echelle);
+            std::printf("  %-22s %5ld %5ld  %6.0f GF/s %6.0f GF/s %6.0f GF/s  ×%5.2f  %6.2f ms  %8.1e"
+                        "  (échelle %.3f)\n",
+                        c.quoi, c.T, c.scores ? f.hd : c.T, 1e-9 * flops / tc, 1e-9 * flops / tg,
+                        1e-9 * flops / tl, tc / std::min(tg, tl), 1e3 * std::min(tc, std::min(tg, tl)),
+                        echelle > 0 ? worst / echelle : -1.0, echelle);
             std::fflush(stdout);
         }
 

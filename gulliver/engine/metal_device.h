@@ -143,6 +143,17 @@ namespace gulliver
                 unsigned w_stride, metal_view Y, unsigned y_stride, float alpha = 1.0f, float beta = 0.0f,
                 bool ta = false, bool tb = true);
 
+            /*!
+                ensures
+                    - Le même produit répété sur un lot de batch matrices régulièrement espacées dans les mêmes
+                      tampons ; les pas x_matrix, w_matrix et y_matrix sont en éléments.
+                    - MPS n'encode qu'un noyau pour tout le lot, au lieu d'un par matrice.
+            !*/
+            void gemm_batch(metal_view X, unsigned rows, unsigned inner, unsigned x_stride, unsigned x_matrix,
+                metal_view Wf, unsigned cols, unsigned w_stride, unsigned w_matrix, metal_view Y,
+                unsigned y_stride, unsigned y_matrix, float alpha, float beta, bool ta, bool tb, unsigned batch);
+
+
             // y[r] = x[r] * gamma / sqrt(moyenne de x[r]^2 + eps), des lignes de width valeurs (x peut être y).
             void rms_norm(metal_view x, metal_view gamma, metal_view y, unsigned rows, unsigned width,
                 unsigned x_stride, unsigned y_stride, float eps);

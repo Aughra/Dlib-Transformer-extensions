@@ -4,6 +4,29 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.0.4 — le produit par lots débloque l'attention sur le GPU, sans un noyau Metal.** Le
+  pas 0 avait montré MPS deux à trois fois plus lent que le processeur sur les produits de l'attention, et
+  soupçonné la cause : seize petits noyaux à la file ne remplissent pas la puce. **Vérifié, et c'était bien ça.**
+  `gemm_batch()` ajouté au pont Metal (`MPSMatrixDescriptor(matrices:matrixBytes:)` et `batchSize`, une trentaine
+  de lignes de Swift ; aucune fonction existante touchée) fait décrire les opérandes comme des lots de matrices
+  espacées dans les mêmes tampons, et MPS n'encode plus **qu'un noyau** pour les seize têtes. **Deux passages
+  concordants** (charges 5,19 puis 2,33), résultats identiques au bit, le banc mesurant les trois chemins dans la
+  même boucle : le débit du GPU passe de **536 à 1 565 GF/s** sur les scores et de **495 à 1 558** sur la sortie
+  (T = 400, hd = 64, H = 16), soit **égalité** avec le processeur sur les scores (×0,97 et ×1,03) et **+62 %** sur
+  la sortie ; à T = 1 024, le lot fait **plus du double** (4 295 et 4 164 contre 1 928 et 1 713, ×2,23 et ×2,43).
+  Le lot bat les seize envois à la file dans les huit cas des deux passages, sans exception. **La voie est donc
+  ouverte**, et ce qui reste n'est plus de la recherche mais du portage : l'aller (`S = Q·Kᵀ` en un lot, attendre,
+  softmax causal sur le processeur, `O = P·V` en un lot), puis le retour (quatre produits, la dérivée du softmax
+  entre eux) ; la mémoire étant unifiée, un aller-retour coûte une attente, pas une copie — 0,015 ms, soit 1,7 ms
+  par leçon pour les 112 attentes de plus d'un modèle à 28 couches, contre 4 s que l'attention coûte par passe.
+  **Deux réserves à garder** : le banc dit qu'un produit va plus vite, **non que le pas raccourcit** — seule une
+  mesure alternée avec témoin en jugera, et ce chantier a déjà renversé trois de ses conclusions ; et le gain sera
+  **partiel par construction**, les parties élémentaires (softmax et sa dérivée) restant au processeur et n'étant
+  pas chiffrées à part aujourd'hui. **Prochain pas** : ajouter au relevé la séparation « produits / softmax » à
+  l'intérieur des deux régions parallèles de l'attention — sans elle, on ne saurait pas, après le portage, si le
+  gain manquant vient du softmax resté au processeur ou du portage lui-même. Plan et mesures :
+  `logs/plan-x9-attention-gpu.md`.
+
 - **2026-12-08 : Gulliver 9.0.3 — pas 0 de l'attention sur le GPU : MPS perd, mais ce n'est pas le GPU qui est en
   cause.** Avant d'écrire un softmax causal en Metal, le banc des formes mesure ce que le GPU donnerait sur les
   produits de l'attention tête par tête — petits et nombreux, contrairement à tous ceux déjà portés (20 MFLOP à

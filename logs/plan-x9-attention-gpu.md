@@ -154,3 +154,57 @@ arrière. Mais il prouve que le mauvais chiffre ci-dessus mesure l'outil, non la
 
 Le gain visé reste le même, et il est chiffré des deux côtés : **31,9 %** du temps du processeur, dans un trou de
 **30,5 %** du pas qui a la place de le recevoir.
+
+---
+
+## Le pas 1, point 1 (2026-12-08) : le produit par lots suffit — la voie est ouverte
+
+`gemm_batch()` ajouté au pont Metal (`MPSMatrixDescriptor(matrices:matrixBytes:)` et `batchSize`, une trentaine
+de lignes de Swift ; aucune fonction existante touchée), et mesuré dans le banc **à côté** des seize envois à la
+file, dans la même boucle, sur les mêmes tampons :
+
+| Forme, H = 16 têtes | Processeur | GPU, 16 noyaux à la file | GPU, **un seul lot** | Lot / processeur |
+|---|---|---|---|---|
+| scores `Q·Kᵀ`, T = 400 | 1 444 GF/s | 557 GF/s | **1 490 GF/s** | **×1,03** |
+| sortie `P·V`, T = 400 | 942 GF/s | 489 GF/s | **1 456 GF/s** | **×1,55** |
+| scores `Q·Kᵀ`, T = 1 024 | 2 026 GF/s | 2 140 GF/s | **4 239 GF/s** | **×2,09** |
+| sortie `P·V`, T = 1 024 | 1 655 GF/s | 1 038 GF/s | **1 710 GF/s** | **×1,03** |
+
+Résultats identiques au bit (écart relatif 0,0e+00). **Confirmé sur machine calme** (charge 2,33 contre 5,19 au
+premier passage), et le lot y fait encore mieux :
+
+| Forme, H = 16 têtes | Processeur | GPU à la file | GPU en un lot | Lot / processeur |
+|---|---|---|---|---|
+| scores `Q·Kᵀ`, T = 400 | 1 606 GF/s | 536 GF/s | 1 565 GF/s | ×0,97 |
+| sortie `P·V`, T = 400 | 963 GF/s | 495 GF/s | **1 558 GF/s** | **×1,62** |
+| scores `Q·Kᵀ`, T = 1 024 | 1 928 GF/s | 2 165 GF/s | **4 295 GF/s** | **×2,23** |
+| sortie `P·V`, T = 1 024 | 1 713 GF/s | 1 902 GF/s | **4 164 GF/s** | **×2,43** |
+
+Les deux passages concordent : égalité sur les scores à T = 400, **+60 %** sur la sortie, et **le double** aux
+deux formes longues. Le lot bat les seize envois à la file dans les huit cas des deux passages, sans exception.
+
+**Le lot multiplie le débit du GPU par 2,7 à 3 sur les petites formes** (557 → 1 490, 489 → 1 456) et il égale ou
+dépasse le processeur sur les quatre configurations. Le diagnostic du pas 0 est donc confirmé dans son détail : ce
+n'était pas la puce, c'était seize noyaux qui s'exécutaient l'un après l'autre sans jamais la remplir. Aucun noyau
+Metal n'a été écrit.
+
+**Ce qui reste à faire, et qui n'est plus de la recherche mais du portage** :
+
+1. L'**aller** : `S = Q·Kᵀ` en un lot, attendre, le **softmax causal** sur le processeur (parallélisé par tête,
+   comme aujourd'hui), `O = P·V` en un lot, attendre. La mémoire étant unifiée, il n'y a aucun transfert : le coût
+   d'un aller-retour est une attente, pas une copie.
+2. Le **retour** : les quatre produits du même tableau, en lots, avec la dérivée du softmax entre eux.
+3. Le softmax ne passe sur le GPU que si la mesure le réclame : chaque attente de plus coûte 0,015 ms, soit
+   1,7 ms par leçon pour les 112 attentes supplémentaires d'un modèle à 28 couches — négligeable devant les 4 s
+   que l'attention coûte aujourd'hui par passe.
+
+Le gain visé est chiffré des deux côtés : **31,9 %** du temps du processeur, dans un trou de **30,5 %** du pas.
+Mais il ne sera acquis que mesuré en alternance, avec témoin, comme les onze étapes précédentes : le banc dit
+qu'un produit isolé va plus vite, non que le pas raccourcit.
+
+**Et il sera partiel, par construction** : dans l'attention tête par tête, les produits ne sont pas tout le
+travail. L'aller fait un produit, le **softmax causal**, un produit ; le retour fait deux produits, la **dérivée
+du softmax**, deux produits. Les parties élémentaires resteraient sur le processeur au pas 1, et elles ne sont pas
+chiffrées à part aujourd'hui — le relevé ne sépare pas les produits du softmax à l'intérieur des deux régions
+parallèles. **Le pas 1 commence donc par ajouter cette séparation au relevé** : sans elle, on ne saurait pas, après
+le portage, si le gain manquant vient du softmax resté au processeur ou du portage lui-même.

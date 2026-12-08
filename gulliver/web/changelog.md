@@ -2,6 +2,24 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.0.4 — 8 décembre 2026
+
+### Performances
+
+- **Le pont Metal sait répéter un produit sur un lot de matrices.** `gemm_batch()` décrit les opérandes comme des
+  lots de matrices régulièrement espacées dans les mêmes tampons et laisse MPS n'encoder **qu'un noyau** pour tout
+  le lot, au lieu d'un par matrice. Aucune fonction existante n'est modifiée ; le moteur continue d'employer le
+  produit simple.
+- **Sur les produits de l'attention tête par tête, le lot multiplie le débit du GPU par presque trois** : 536
+  → 1 565 GF/s sur les scores et 495 → 1 558 GF/s sur la sortie, pour seize têtes de 64 valeurs et des leçons de
+  400 positions. Le GPU passe ainsi d'un facteur 0,34 contre le processeur à l'égalité sur les scores et à
+  **+62 %** sur la sortie ; sur des leçons de 1 024 positions, il fait **plus du double** (4 295 et 4 164 GF/s
+  contre 1 928 et 1 713). Résultats identiques au bit, deux passages concordants.
+- Le banc de l'atelier (`atelier_eleve gemm`) mesure les trois chemins côte à côte — processeur, seize envois à la
+  file, un seul lot — dans la même boucle et sur les mêmes données.
+
+---
+
 ## 9.0.3 — 8 décembre 2026
 
 ### Mesures

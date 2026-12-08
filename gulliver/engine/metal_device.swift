@@ -422,6 +422,37 @@ public func gulliverMtlGemm(_ c: UnsafeMutableRawPointer, _ x: UnsafeMutableRawP
     }
 }
 
+// Le même produit répété sur un **lot** de matrices régulièrement espacées dans les mêmes tampons : MPS n'encode
+// alors qu'un noyau au lieu d'un par matrice.  Écrit pour les têtes de l'attention de l'atelier (chantier X9), où
+// seize produits de 400 x 400 x 64 à la file ne donnent au GPU que le quart de son débit : mesurer d'abord si le
+// lot suffit, avant d'écrire un noyau d'attention.  Les pas entre deux matrices d'un lot sont en éléments.
+@_cdecl("gulliver_mtl_gemm_batch")
+public func gulliverMtlGemmBatch(_ c: UnsafeMutableRawPointer, _ x: UnsafeMutableRawPointer, _ xOffset: Int,
+    _ rows: Int, _ inner: Int, _ xStride: Int, _ xMatrix: Int, _ w: UnsafeMutableRawPointer, _ wOffset: Int,
+    _ cols: Int, _ wStride: Int, _ wMatrix: Int, _ y: UnsafeMutableRawPointer, _ yOffset: Int, _ yStride: Int,
+    _ yMatrix: Int, _ alpha: Float, _ beta: Float, _ ta: Bool, _ tb: Bool, _ batch: Int)
+{
+    let cmds = commands(c)
+    cmds.close()
+    autoreleasepool {
+        func matrix(_ b: UnsafeMutableRawPointer, _ offset: Int, _ r: Int, _ cl: Int, _ stride: Int,
+            _ matrixElements: Int) -> MPSMatrix
+        {
+            MPSMatrix(buffer: buffer(b), offset: offset,
+                descriptor: MPSMatrixDescriptor(rows: r, columns: cl, matrices: batch, rowBytes: stride * 4,
+                    matrixBytes: matrixElements * 4, dataType: .float32))
+        }
+        let mm = MPSMatrixMultiplication(device: cmds.gpu.device, transposeLeft: ta, transposeRight: tb,
+            resultRows: rows, resultColumns: cols, interiorColumns: inner, alpha: Double(alpha),
+            beta: Double(beta))
+        mm.batchSize = batch
+        mm.encode(commandBuffer: cmds.buffer,
+            leftMatrix: matrix(x, xOffset, ta ? inner : rows, ta ? rows : inner, xStride, xMatrix),
+            rightMatrix: matrix(w, wOffset, tb ? cols : inner, tb ? inner : cols, wStride, wMatrix),
+            resultMatrix: matrix(y, yOffset, rows, cols, yStride, yMatrix))
+    }
+}
+
 // Envoie les commandes encodées et en ouvre de nouvelles (rien pendant le relevé par noyau, qui lit ses horodatages
 // dans un seul tampon).
 @_cdecl("gulliver_mtl_flush")
