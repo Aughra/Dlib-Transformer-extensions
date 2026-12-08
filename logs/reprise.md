@@ -4,6 +4,24 @@
 
 ## État actuel
 
+- **2026-12-08 : chantier X9, le relevé qui renverse l'étape suivante — le GPU est devenu le goulot.** Avant
+  d'écrire une ligne pour l'attention tête par tête (ce que la feuille de route donnait comme prochaine étape),
+  un relevé a été pris sur huit pas, machine calme (charge 1,4), dans les deux modes. **L'attention tête par tête
+  pèse 31,9 % du pas** avec le pipeline actif (4,592 s à l'aller, 5,387 s au retour sur 31,23 s), et non les
+  « ~13 % » de la feuille de route : le chiffre datait d'avant le pipeline, qui a rogné tout le reste et l'a
+  laissée en place. Elle est donc bien le plus gros poste du processeur. **Mais le GPU calcule déjà 91,7 % du
+  temps** (28,65 s sur 31,23 s, 14 720 passes de 1,946 ms ; un **majorant**, les trous d'une même passe y étant
+  comptés) : lui confier l'attention allongerait la file de celui qui est devenu le goulot, et la règle de
+  l'étape 8 — « un calcul va au calculateur libre, pas au plus rapide » — désigne maintenant le **processeur**
+  comme le libre. **Ordre révisé** (consigné dans la feuille de route) : (1) la **demi-précision**, qui réduit le
+  travail du GPU au lieu de lui en donner, par un pas 0 qui mesure le gain `__fp16`/`bfloat16` sur les formes
+  réelles et ce que la justesse coûte ; (2) l'**occupation réelle du GPU**, à chiffrer par un **minorant** avant
+  de conclure à la saturation — tout l'ordre en dépend, et l'étape 11 avait déjà prévu cette mesure comme
+  pouvant refermer un plan ; (3) l'attention tête par tête, conditionnée au point 2 ; (4) le travail élémentaire
+  restant (2,70 s, 5,6 %) en dernier. **Prochain pas** : le minorant de l'occupation du GPU (point 2), qui décide
+  des points 1 et 3 ; sans lui, la demi-précision se justifierait par un majorant, ce qui est la faute même que
+  les étapes 0 et 8 ont payée deux fois.
+
 - **2026-12-08 : Gulliver 9.0.0 — retour à « Pseudalis », étape 7 sur 7 : le chantier est clos.** Le module
   d'anonymisation de documents a repris son nom, rendu partout : code, fichiers, routes, en-têtes, page, sels,
   dossier de données, documents, commentaires. Cette dernière étape a ramassé les résidus des six premières —

@@ -483,6 +483,40 @@ déplacer l'attente, et l'étape s'arrêterait là comme la 9. L'attention tête
 quelques centaines de GF/s) passe en pas 2, conditionné : elle demande un softmax causal en Metal, qui n'existe
 nulle part et dont l'`exp` ne rendra pas le dernier bit de `std::exp`.
 
+**Relevé du 2026-12-08, après les étapes 10 et 11 : la prochaine étape n'est pas celle qu'on croyait.** Le
+chiffre « l'attention tête par tête, ~13 % » datait d'avant le pipeline des leçons. Deux relevés pris sur huit
+pas, machine calme (charge 1,4), sur l'apprenti Granite 350M et les leçons mixtes :
+
+| | Sans pipeline (`ATELIER_PIPELINE=0`) | Avec pipeline (le mode réel) |
+|---|---|---|
+| Durée de huit pas | 47,95 s | 31,23 s |
+| Attention tête par tête, temps mural | 3,950 s + 4,393 s = **17,4 %** | 4,592 s + 5,387 s = **31,9 %** |
+| Attentes du GPU | 19,65 s (41,0 %) | 20,94 s (37,9 %) |
+| Travail élémentaire restant | 2,70 s (5,6 %) | 2,58 s (4,7 %) |
+| **Temps où le GPU calcule** | 26,09 s sur 47,95 s = **54,4 %** | 28,65 s sur 31,23 s = **91,7 %** |
+
+L'attention tête par tête est donc **le plus gros poste du processeur**, deux fois et demie ce que la feuille de
+route annonçait : le pipeline a rogné tout le reste, et elle est restée. Mais la dernière ligne interdit l'étape
+qu'on allait écrire : **le GPU calcule déjà 91,7 % du temps** (un majorant : les trous d'une même passe y sont
+comptés). Lui confier l'attention allongerait la file de celui qui est devenu le goulot, et la règle tirée de
+l'étape 8 — « un calcul va au calculateur libre, pas au plus rapide » — dit alors que c'est le processeur qui est
+libre, pas le GPU. Porter l'attention sur Metal se ferait, au mieux, pour rien.
+
+**Ce que la mesure désigne à la place** : réduire le travail du GPU, puisque c'est lui qui est saturé. C'est
+exactement ce que fait l'**entraînement en demi-précision** (moitié de bande passante et de FLOP sur les mêmes
+produits), qui passe donc devant l'attention tête par tête. Ordre révisé du reste du chantier :
+
+1. **La demi-précision**, en commençant par un pas 0 qui mesure, sur les formes réelles de l'entraînement, ce que
+   le GPU gagne en `__fp16` ou en `bfloat16` contre `float32`, et ce que la justesse coûte (critère de la
+   validation : perte à 0,0001 et accord à 0,03 point près, treize validations).
+2. **L'occupation réelle du GPU**, à chiffrer par un minorant (somme des durées des noyaux) avant de conclure
+   quoi que ce soit sur la saturation : 91,7 % est un majorant, et tout l'ordre ci-dessus en dépend.
+3. **L'attention tête par tête**, seulement si le point 2 montre que le GPU a de la place, ou après que la
+   demi-précision lui en a rendu.
+4. **Le travail élémentaire restant** (2,70 s, 5,6 %) en dernier, comme déjà décidé : noyaux Metal partagés avec
+   le moteur, et menace sur la justesse.
+
+
 **La validation du chantier (2026-12-08) — ce que onze étapes de contrôles sur dix pas ne pouvaient pas voir.**
 Le deuxième critère du chantier demandait « un entraînement complet » ; seuls les **dix premiers pas** avaient
 été comparés, à chaque étape. L'entraînement complet a donc été refait à l'identique de l'élève 4 (même

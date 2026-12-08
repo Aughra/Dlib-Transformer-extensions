@@ -1,3 +1,21 @@
+## 2026-12-08 — Mesurer avant de porter l'attention sur le GPU, et renverser l'ordre du chantier X9
+
+- **Quoi** : relevé par phase de l'entraîneur sur huit pas, machine calme (charge 1,4), dans les deux modes, avant
+  d'écrire la moindre ligne de l'étape annoncée. Deux résultats. (1) L'**attention tête par tête pèse 31,9 %** du
+  pas avec le pipeline actif, et non les « ~13 % » de la feuille de route, dont le chiffre datait d'avant le
+  pipeline. (2) Le **GPU calcule 91,7 % du temps** (majorant), donc lui confier l'attention allongerait la file du
+  goulot. L'ordre du reste du chantier est révisé : d'abord la demi-précision (qui réduit le travail du GPU), mais
+  seulement après avoir chiffré l'occupation réelle du GPU par un **minorant**, puisque 91,7 % est un majorant.
+- **Fichiers** : `docs/feuille-de-route.md` (section du chantier X9), `logs/reprise.md`.
+- **Pourquoi** : la règle du projet, payée deux fois (étapes 0 et 8 du même chantier), est qu'un relevé périmé ne
+  vaut pas une mesure, et qu'un relevé dit où le temps passe, jamais si un changement gagne. L'étape suivante
+  telle qu'elle était écrite aurait porté un calcul vers le calculateur **saturé**.
+- **Étapes** : deux relevés (`ATELIER_PROFIL=1 ATELIER_PAS=8`, avec et sans `ATELIER_PIPELINE=0`), lecture du code
+  des deux régions parallèles de l'attention, consignation. Aucun changement de programme, donc pas d'incrément
+  de version.
+
+---
+
 ## 2026-12-08 — Rendre à Pseudalis son nom, étape 7 sur 7 : la version, les notes de version, le blog
 
 - **Quoi** : dernière étape du chantier. Les résidus des six premières ramassés : cinq phrases devenues
