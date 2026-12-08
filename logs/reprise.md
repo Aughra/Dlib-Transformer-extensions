@@ -4,6 +4,32 @@
 
 ## État actuel
 
+- **2026-12-08 : retour à « Pseudalis », étape 4 sur 7 — les sels, les signatures et les marques.** Les quatre
+  valeurs qui portaient le nom reprennent leur chaîne au caractère près (`"Pseudalis key derivation 1"`,
+  `"pseudalis.pictures"`, `PSDK1`, `PSDV1`) ; celles qui portaient « dlib », passées à « gulliver.anonymisation »
+  par la 8.1.0, prennent la forme « pseudalis » **et non celle de dlib** (`"pseudalis.v1|"`, `/Pseudalis`,
+  `/PsdF…`, `rIdPseudalis`, propriétés Office) : le fork a retiré dlib du dépôt, nommer une dépendance disparue
+  serait faux — c'est un **choix**, écrit comme tel dans le plan, contestable par la session suivante.
+  **Mon relevé de départ comptait six valeurs ; il y en a vingt-sept** : une note de version (8.1.0) mentionnait
+  les marques écrites dans les documents, que j'avais manquées. **Le plan du chantier se trompait aussi** en
+  disant « rien n'est chiffré, donc rien à ménager » : `load_master_key` n'acceptait qu'une signature, et la clé
+  maîtresse du dossier de l'humain porte `GANK1` — le module ne se serait plus ouvert au démarrage suivant. D'où
+  la lecture **des deux** signatures (clé maîtresse, blobs scellés, catalogue PDF, marques OOXML), l'écriture de
+  la seule nouvelle, et la réécriture d'une clé marquée `GANK1`. **Quatre longueurs en dur**
+  (`compare(0, 22, …)`, `compare(0, 28, …)`) auraient rendu le code **aveugle à sa propre marque** sans erreur de
+  compilation : elles ont disparu dans `privacy_impl::marks`. Le test du coffre, qui n'éprouvait qu'une signature,
+  en éprouve deux. **À signaler** : lancer `test_pseudalis_crypto` sur le vrai dossier de clés a **migré la clé
+  maîtresse** de l'humain vers `PSDK1` — ce que le code doit faire, aucun octet de clé changé, et la preuve de la
+  compatibilité sur la vraie donnée ; aucun service ne tournait. **Vérifié** : construction sans erreur ni
+  avertissement ; **le juge montre 28 fichiers sur 28 qui diffèrent** avant/après (critère **inversé** : un sel
+  qui compte doit changer les sorties, et « 0 différence contre une référence refaite » ne prouvait rien) ; les six
+  tests du module au vert, `test_pseudalis_outils` et `test_pseudalis_modeles` **inchangés** (témoins de
+  non-débordement) ; test complet **0 échec, 136 PASS, 2 SKIP, 41 étapes de module** ; nouvelle référence du juge
+  posée (0 différence), anciennes gardées sous leur époque. **Prochain pas** : étape 5, le dossier de données
+  `anonymisation/` sous `GULLIVER_HOME` → `pseudalis/`, avec sa base et le message de journal qui le nomme. **Elle
+  demande l'accord de l'humain** : il faut arrêter son service, renommer, relancer — et la question 2.3 du plan
+  reste ouverte.
+
 - **2026-12-08 : retour à « Pseudalis », étape 3 sur 7 — les routes, les en-têtes et la page.** Tout ce que le
   module montre à l'extérieur reprend son nom : l'adresse `/pseudalis/` (un seul point la fixe, mais le dossier
   `bin/web/pseudalis` que la construction remplit **fait** cette adresse, la page étant montée à la racine : les

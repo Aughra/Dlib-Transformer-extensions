@@ -23,7 +23,7 @@ namespace gulliver::pseudalis
 {
     namespace
     {
-        const char* const salt = "Gulliver anonymisation key derivation 1";
+        const char* const salt = "Pseudalis key derivation 1";
 
         std::string key_path(const std::string& dir)
         {
@@ -150,7 +150,7 @@ namespace gulliver::pseudalis
         if (!private_folder(keys_dir, error)) return false;
         std::string stored;
         stored = master;
-        const bool ok = write_file_restricted(key_path(keys_dir), "GANK1" + stored);
+        const bool ok = write_file_restricted(key_path(keys_dir), "PSDK1" + stored);
         wipe(stored);
         if (!ok) error = "cannot write " + key_path(keys_dir);
         return ok;
@@ -167,7 +167,11 @@ namespace gulliver::pseudalis
             created = true;
             return save_master_key(keys_dir, master, error);
         }
-        if (!read_file(key_path(keys_dir), data, 64 * 1024) || data.compare(0, 5, "GANK1") != 0)
+        const bool read_ok = read_file(key_path(keys_dir), data, 64 * 1024);
+        // "PSDK1" avant Gulliver 8.0.0 et depuis le retour au nom ; "GANK1" de la 8.0.0 à la 8.11.2.
+        const bool current = read_ok && data.compare(0, 5, "PSDK1") == 0;
+        const bool from_8_0 = read_ok && !current && data.compare(0, 5, "GANK1") == 0;
+        if (!current && !from_8_0)
         {
             error = key_path(keys_dir) + " cannot be read";
             return false;
@@ -181,6 +185,15 @@ namespace gulliver::pseudalis
             wipe(master);
             error = key_path(keys_dir) + " holds no key of 32 bytes";
             return false;
+        }
+        // Lue sous la signature de Gulliver 8.0.0 a 8.11.2 : elle est réécrite sous la sienne, une seule fois.
+        // Un échec d'écriture n'empêche rien : la clé reste lisible, et la réécriture sera retentée au démarrage
+        // suivant.
+        if (from_8_0)
+        {
+            std::string again;
+            if (save_master_key(keys_dir, master, again)) log_info("keys: the master key now carries its own mark");
+            else log_warning("keys: the master key keeps the mark of 8.0.0 (" + again + ")");
         }
         return true;
     }

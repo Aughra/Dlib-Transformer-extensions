@@ -14,7 +14,10 @@ namespace gulliver::pseudalis
 {
     namespace
     {
-        const char magic[] = "GANV1";
+        // Les blobs scellés ne sont plus écrits ; ceux qui restent portent la signature de leur époque :
+        // "PSDV1" avant Gulliver 8.0.0 et depuis le retour au nom, "GANV1" de la 8.0.0 à la 8.11.2.
+        const char magic[] = "PSDV1";
+        const char magic_8_0[] = "GANV1";
     }
 
     vault::vault(const std::string& dir, const std::string& encryption_key, const std::string& authentication_key)
@@ -52,13 +55,14 @@ namespace gulliver::pseudalis
     }
 
     /*
-        Un blob d'une version antérieure est "GANV1", l'IV (16 octets), les données chiffrées et le HMAC (32 octets)
+        Un blob d'une version antérieure est "PSDV1" ou "GANV1", l'IV (16 octets), les données chiffrées et le HMAC (32 octets)
         de l'identifiant et de tout ce qui le précède.  Il est déchiffré sur place, puis déplacé au début du tampon,
         qui devient les données.
     */
     bool vault::open_sealed(const std::string& id, std::string& file, std::string& data) const
     {
-        if (file.size() < 5 + 16 + 32 || file.compare(0, 5, magic, 5) != 0) return false;
+        if (file.size() < 5 + 16 + 32) return false;
+        if (file.compare(0, 5, magic, 5) != 0 && file.compare(0, 5, magic_8_0, 5) != 0) return false;
         const size_t sealed = file.size() - 21 - 32;
         CCHmacContext mac;
         CCHmacInit(&mac, kCCHmacAlgSHA256, mac_.data(), mac_.size());

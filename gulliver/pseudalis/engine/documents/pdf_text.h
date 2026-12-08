@@ -2849,10 +2849,14 @@ namespace psd
             const object* root = doc.resolve_key(doc.trailer, "Root");
             if (!root || !root->is(object::dict_k))
                 throw pdf_error("PDF: missing document catalog");
-            if (const object* mark = root->get("GulliverAnonymisation"))
-                out.produced_by_gulliver = mark->is(object::bool_k) && mark->b;
-            if (const object* mark = root->get("GulliverAnonymisationLayout"))
-                out.rewritten_by_gulliver = mark->is(object::bool_k) && mark->b;
+            // Les marques du catalogue : celles de cette version, ou celles de Gulliver 8.0.0 à 8.11.2, pour
+            // qu'un PDF produit par ces versions reste reconnu comme tel.
+            for (const char* key : { "Pseudalis", "GulliverAnonymisation" })
+                if (const object* mark = root->get(key))
+                    out.produced_by_gulliver = out.produced_by_gulliver || (mark->is(object::bool_k) && mark->b);
+            for (const char* key : { "PseudalisLayout", "GulliverAnonymisationLayout" })
+                if (const object* mark = root->get(key))
+                    out.rewritten_by_gulliver = out.rewritten_by_gulliver || (mark->is(object::bool_k) && mark->b);
             list_features(doc, *root, out);
             const object* pages = doc.resolve_key(*root, "Pages");
             if (!pages || !pages->is(object::dict_k)) throw pdf_error("PDF: missing page tree");
@@ -3375,7 +3379,7 @@ namespace psd
                               std::to_string(content_id) + " 0 R >>");
             page_ids.push_back(static_cast<int>(objects.size()));
         }
-        objects[0] = "<< /Type /Catalog /Pages 2 0 R /GulliverAnonymisation true >>";
+        objects[0] = "<< /Type /Catalog /Pages 2 0 R /Pseudalis true >>";
         std::string kids;
         for (int id : page_ids) kids += std::to_string(id) + " 0 R ";
         objects[1] = "<< /Type /Pages /Kids [" + kids + "] /Count " + std::to_string(page_ids.size()) + " >>";

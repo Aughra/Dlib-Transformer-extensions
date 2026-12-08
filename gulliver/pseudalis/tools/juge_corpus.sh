@@ -7,11 +7,11 @@
 # sociale, SIRET, dates, plaques, adresses IP, liens), écrits par les outils de macOS (textutil pour Word,
 # cupsfilter pour le PDF, tar et zip pour les archives), et quelques PDF de la documentation du système.
 #
-#   bash gulliver/pseudalis/tools/juge_corpus.sh [dossier]     (par défaut build/anonymisation-juge/corpus)
+#   bash gulliver/pseudalis/tools/juge_corpus.sh [dossier]     (par défaut build/pseudalis-juge/corpus)
 
 set -eu
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-OUT=${1:-$ROOT/build/anonymisation-juge/corpus}
+OUT=${1:-$ROOT/build/pseudalis-juge/corpus}
 rm -rf "$OUT"
 mkdir -p "$OUT"
 TMP=$(mktemp -d)

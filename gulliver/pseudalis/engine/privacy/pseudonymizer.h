@@ -70,7 +70,7 @@ namespace psd
         static pseudonymization_key from_passphrase(
             const std::string& passphrase,
             unsigned long iterations = 600000,
-            const std::string& salt = "gulliver.anonymisation.passphrase.v1"
+            const std::string& salt = "pseudalis.passphrase.v1"
         )
         {
             pseudonymization_key k;
@@ -605,7 +605,7 @@ namespace psd
 
         std::string key_fingerprint() const
         {
-            const std::array<unsigned char,32> h = hmac_sha256_digest(check_key_, "gulliver.anonymisation.fingerprint");
+            const std::array<unsigned char,32> h = hmac_sha256_digest(check_key_, "pseudalis.fingerprint");
             return to_hex(h.data(), 6);
         }
 
@@ -943,7 +943,7 @@ namespace psd
         {
             if (!key.is_set())
                 throw crypto_error("pseudonymizer: the key is not set");
-            return hkdf_sha256(key.bytes(), "gulliver.anonymisation.v1|" + options_.context, purpose, 32);
+            return hkdf_sha256(key.bytes(), "pseudalis.v1|" + options_.context, purpose, 32);
         }
 
         std::string check_code(pii_type type, const std::string& original, const std::string& nonce = "") const

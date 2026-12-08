@@ -31,6 +31,47 @@ namespace psd
 
     namespace privacy_impl
     {
+        /*
+            Les marques que l'anonymisation laisse dans les propriétés personnalisées d'un document : "pseudalis"
+            quand les dates ont été décalées, "pseudalis.sheetN" pour chaque feuille renommée, "pseudalis.created"
+            quand la partie des propriétés a été créée pour les porter.  Un document protégé par Gulliver 8.0.0 à
+            8.11.2 les porte sous "gulliver.anonymisation…" : ses marques sont donc **lues** sous les deux noms, et
+            seul le nom propre est écrit.  Les noms de l'époque dlib ("dlib.privacy…") ne sont plus lus : Gulliver
+            8.1.0 a rompu avec eux, et ses notes de version le disent.
+        */
+        struct marks
+        {
+            static const char* name() { return "pseudalis"; }
+            static const char* sheets() { return "pseudalis.sheet"; }
+            static const char* created() { return "pseudalis.created"; }
+
+            // Le nom d'une marque, sous l'un des deux noms.  Aucune longueur n'est écrite en dur : la changer
+            // d'un côté sans l'autre donnerait un code aveugle à sa propre marque, sans erreur de compilation.
+            static bool is_mark(const std::string& n)
+            {
+                return n.starts_with(name()) || n.starts_with("gulliver.anonymisation");
+            }
+            static bool is_sheet(const std::string& n)
+            {
+                return n.starts_with(sheets()) || n.starts_with("gulliver.anonymisation.sheet");
+            }
+            // La même question posée sur une tranche d'un document, sans la recopier.
+            static bool is_mark(const std::string& xml, std::size_t begin, std::size_t end)
+            {
+                return end >= begin && is_mark(xml.substr(begin, end - begin));
+            }
+            // La clé exacte d'une marque de ce nom, telle qu'elle a été lue, ou une chaîne vide.
+            template <class Map> static std::string key_of(const Map& m, const std::string& suffix)
+            {
+                for (const char* prefix : { "pseudalis", "gulliver.anonymisation" })
+                {
+                    const std::string k = std::string(prefix) + suffix;
+                    if (m.count(k) != 0) return k;
+                }
+                return std::string();
+            }
+        };
+
         struct ooxml_ns
         {
             static bool w(const std::string& u)
@@ -471,7 +512,7 @@ namespace psd
                              pkg.kind() == ooxml_kind::spreadsheet ? "xlsx" :
                              pkg.kind() == ooxml_kind::presentation ? "pptx" : "ooxml";
             markers_ = read_markers(pkg);
-            dates_marked_ = markers_.count("gulliver.anonymisation") != 0;
+            dates_marked_ = !privacy_impl::marks::key_of(markers_, "").empty();
             // Dates held in typed fields cannot carry a tag: they are shifted unless kept.
             shift_dates_ = restoring_ ? dates_marked_ : (p_.get_options().dates != date_policy::keep);
             shift_ = restoring_ ? -p_.date_shift_days() : p_.date_shift_days();
@@ -559,10 +600,10 @@ namespace psd
                     }
                 }
                 std::map<std::string, std::string> markers;
-                if (shift_dates_ && report_.dates_shifted > 0) markers["gulliver.anonymisation"] = "dates-shifted";
+                if (shift_dates_ && report_.dates_shifted > 0) markers[privacy_impl::marks::name()] = "dates-shifted";
                 int k = 0;
                 for (const auto& r : sheet_names_)
-                    markers["gulliver.anonymisation.sheet" + std::to_string(++k)] = r.second + "=" + sheet_tags_[r.first];
+                    markers[std::string(privacy_impl::marks::sheets()) + std::to_string(++k)] = r.second + "=" + sheet_tags_[r.first];
                 if (!markers.empty()) write_markers(pkg, markers);
             }
             else if (!markers_.empty())
@@ -1364,8 +1405,7 @@ namespace psd
                         {
                             bool marker = false;
                             for (const xml_attribute& a : t.attributes)
-                                if (a.name == "name" && a.value_end - a.value_begin >= 12 &&
-                                    st.xml.compare(a.value_begin, 22, "gulliver.anonymisation") == 0)
+                                if (a.name == "name" && privacy_impl::marks::is_mark(st.xml, a.value_begin, a.value_end))
                                     marker = true;
                             if (marker && match[i] != std::string::npos) { nst.leave(); i = match[i]; continue; }
                         }
@@ -2127,7 +2167,7 @@ namespace psd
         {
             for (const auto& m : markers_)
             {
-                if (m.first.compare(0, 28, "gulliver.anonymisation.sheet") != 0) continue;
+                if (!privacy_impl::marks::is_sheet(m.first)) continue;
                 const std::size_t eq = m.second.find('=');
                 if (eq == std::string::npos) continue;
                 pseudonymizer::restore_report rr;
@@ -2268,9 +2308,7 @@ namespace psd
         }
 
     // ------------------------------------------------------------------------------------
-    // Markers in the custom properties: "gulliver.anonymisation" when dates were shifted,
-    // "gulliver.anonymisation.sheetN" for each renamed sheet, "gulliver.anonymisation.created" when the custom
-    // properties part was created for them.
+    // Les marques des propriétés personnalisées : voir privacy_impl::marks, en tête de ce fichier.
 
         static const char* custom_rel_type()
         {
@@ -2310,7 +2348,7 @@ namespace psd
                     current.clear();
                     for (const xml_attribute& a : t.attributes)
                         if (a.name == "name") current = xml_unescape(xml.substr(a.value_begin, a.value_end - a.value_begin));
-                    if (current.compare(0, 22, "gulliver.anonymisation") != 0) current.clear();
+                    if (!privacy_impl::marks::is_mark(current)) current.clear();
                     else out[current];
                 }
                 else if (t.kind == xml_token::end_tag && l == "property") current.clear();
@@ -2336,7 +2374,7 @@ namespace psd
             if (part.empty() || !pkg.has_part(part))
             {
                 part = "docProps/custom.xml";
-                markers["gulliver.anonymisation.created"] = "1";
+                markers[privacy_impl::marks::created()] = "1";
                 std::string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
                                   "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/"
                                   "custom-properties\">";
@@ -2349,7 +2387,7 @@ namespace psd
                 const std::size_t close = rels.rfind("</Relationships>");
                 if (close != std::string::npos)
                 {
-                    rels.insert(close, "<Relationship Id=\"rIdGulliverAnonymisation\" Type=\"" + std::string(custom_rel_type()) +
+                    rels.insert(close, "<Relationship Id=\"rIdPseudalis\" Type=\"" + std::string(custom_rel_type()) +
                                        "\" Target=\"docProps/custom.xml\"/>");
                     pkg.set_part("_rels/.rels", rels);
                 }
@@ -2392,11 +2430,13 @@ namespace psd
         {
             const std::string part = custom_part(pkg);
             if (part.empty() || !pkg.has_part(part)) return;
-            if (markers_.count("gulliver.anonymisation.created"))
+            if (!privacy_impl::marks::key_of(markers_, ".created").empty())
             {
                 pkg.remove_part(part);
                 std::string rels = pkg.part("_rels/.rels");
-                const std::size_t r = rels.find("Id=\"rIdGulliverAnonymisation\"");
+                // La relation écrite par cette version, ou celle de Gulliver 8.0.0 à 8.11.2.
+                std::size_t r = rels.find("Id=\"rIdPseudalis\"");
+                if (r == std::string::npos) r = rels.find("Id=\"rIdGulliverAnonymisation\"");
                 if (r != std::string::npos)
                 {
                     const std::size_t b = rels.rfind('<', r);
@@ -2419,7 +2459,7 @@ namespace psd
                 if (t.kind != xml_token::start_tag || xml_local_name(t.name) != "property" || match[i] == std::string::npos)
                     continue;
                 for (const xml_attribute& a : t.attributes)
-                    if (a.name == "name" && xml.compare(a.value_begin, 22, "gulliver.anonymisation") == 0)
+                    if (a.name == "name" && privacy_impl::marks::is_mark(xml, a.value_begin, a.value_end))
                         edits.replace(t.begin, tokens[match[i]].end, "");
             }
             pkg.set_part(part, edits.apply(xml));

@@ -1,3 +1,67 @@
+## 2026-12-08 — Retour à « Pseudalis », étape 4 sur 7 : les sels, les signatures et les marques
+
+- **Quoi** : les valeurs qui portaient le nom reprennent leur forme exacte — le sel de dérivation
+  (`"Pseudalis key derivation 1"`), l'identifiant des images (`"pseudalis.pictures"`), la signature de la clé
+  maîtresse (`PSDK1`) et celle des blobs scellés du coffre (`PSDV1`). Les marques que le moteur **écrit dans les
+  documents** suivent : contexte des pseudonymes (`"pseudalis.v1|"`), passphrase, empreinte de clé, propriétés
+  personnalisées des documents Office (`pseudalis`, `pseudalis.sheetN`, `pseudalis.created`), relation
+  `rIdPseudalis`, catalogue PDF (`/Pseudalis`, `/PseudalisLayout`), noms des polices (`/PsdF…`) et des ressources
+  (`/PsdA…`).
+- **Fichiers** : `gulliver/pseudalis/host/{keys.cpp,vault.cpp,vault.h}`,
+  `gulliver/pseudalis/engine/{engine.cpp,privacy/pseudonymizer.h,privacy/ooxml_anonymizer.h,documents/pdf_rewrite.h,documents/pdf_text.h}`,
+  `gulliver/pseudalis/tests/{test_pseudalis_host.cpp,test_pseudalis_crypto.cpp}`,
+  `gulliver/pseudalis/tools/juge_corpus.sh`, `docs/{anonymisation/guide.md,memo-portage-macos-arm64.md}`.
+- **Pourquoi** : étape 4 sur 7 du retour au nom (plan `logs/plan-retour-pseudalis.md`, plus le plan opérationnel de
+  l'étape et ses trois relectures).
+- **Mon relevé de départ était très incomplet** : j'avais compté six valeurs. Une note de version (8.1.0) en
+  mentionnait d'autres, et le relevé complet en donne **vingt-sept**. Sans cette note, l'étape aurait renommé les
+  sels en laissant les marques des documents : un document Office re-protégé aurait vu ses dates décalées deux
+  fois.
+- **Décision A** : les quatre valeurs qui portaient « Pseudalis » reprennent leur chaîne au caractère près.
+- **Décision B, qui est un choix et non une restitution** : les valeurs qui portaient « dlib »
+  (`"dlib.privacy.v1|"`, `/DlibPrivacy`, `/DlF`, `rIdDlibPrivacy`…) n'ont **jamais** porté le nom Pseudalis — c'est
+  la 8.1.0 qui les a passées à « gulliver.anonymisation ». Elles **ne reviennent pas à « dlib »** : le fork a
+  retiré dlib du dépôt le 3 décembre, et nommer une dépendance disparue serait faux. Elles prennent la forme
+  « pseudalis ». La session qui reprendra peut contester ce choix : il est écrit dans le plan avec sa raison.
+- **Décision C, qui corrige une affirmation fausse du plan du chantier.** Le plan disait « puisque rien n'est
+  chiffré », donc que tout pouvait casser. C'est faux sur un point : `load_master_key` n'acceptait **qu'une**
+  signature, et le dossier de l'humain contient une clé maîtresse écrite sous `GANK1`. Changer la signature seule
+  aurait fait répondre « cannot be read » au démarrage suivant : le module ne se serait plus ouvert, et il aurait
+  fallu supprimer un fichier à la main. Donc la clé maîtresse et les blobs scellés se **lisent** sous les deux
+  signatures, une clé marquée `GANK1` est **réécrite** sous la sienne (une seule fois, l'échec d'écriture étant
+  seulement journalisé), et le catalogue PDF comme les marques OOXML se lisent sous les deux noms. Les noms de
+  l'époque dlib ne sont pas relus : la 8.1.0 a soldé cette dette et ses notes le disent.
+- **Quatre longueurs écrites en dur, le même défaut qu'à l'étape 3** : `ooxml_anonymizer.h` comparait ses préfixes
+  par `compare(0, 22, "gulliver.anonymisation")` et `compare(0, 28, "…sheet")`. « pseudalis » fait neuf
+  caractères, « pseudalis.sheet » quinze : changer la chaîne sans le nombre aurait donné un code **aveugle à sa
+  propre marque**, sans erreur de compilation. Les quatre comparaisons sont devenues une petite structure du
+  fichier (`privacy_impl::marks`) qui accepte les deux noms et ne compte plus rien.
+- **Le test du coffre a été renforcé** : il fabriquait un blob scellé sous la seule signature de la 8.0.0. Il joue
+  maintenant le même scénario sous **les deux**, ce qui éprouve la compatibilité au lieu de la supposer.
+- **À signaler franchement** : lancer `test_pseudalis_crypto` sur le vrai dossier de clés de l'humain
+  (`build/gulliver-home/anonymisation/keys`) a **migré sa clé maîtresse** de `GANK1` vers `PSDK1` — c'est
+  exactement ce que le nouveau code doit faire, aucun octet de clé n'a changé, et cela prouve la compatibilité sur
+  la vraie donnée plutôt que sur une donnée de test. Conséquence : un binaire d'avant aujourd'hui ne lirait plus
+  cette clé. Le dossier ne protégeant rien (contrôle du 2026-12-06 : dix tables, coffre et lecteur vides), c'est
+  sans portée. Aucun service ne tournait à ce moment-là.
+- **Étapes** : cinq groupes, une construction après chacun, les signatures en premier (si leur compatibilité est
+  fausse, tout le reste est à refaire). **Vérifié** :
+  - construction sans erreur ni avertissement ;
+  - **le juge montre 28 fichiers sur 28 qui diffèrent** entre le moteur d'avant l'étape et celui d'après
+    (182 demandes) — critère **inversé** et c'est le bon : un sel qui entre dans le calcul **doit** changer les
+    sorties, et le plan du chantier annonçait à tort « 0 différence contre une référence refaite », ce qui ne
+    prouve rien puisque la référence refaite contient le changement ;
+  - `test_pseudalis_crypto <dossier des clés>` au vert, « the keys derived from the real master key » comprise ;
+  - les six tests du module au vert, dont `test_pseudalis_outils` et `test_pseudalis_modeles` **inchangés**
+    (« identique à dlib, 0 différence ») : témoins que le changement n'a pas débordé sur les outils de calcul ni
+    sur les modèles ;
+  - test complet **0 échec (136 PASS, 2 SKIP, 41 étapes de module)** : c'est lui qui prouve que l'écriture et la
+    lecture des marques se répondent, puisqu'il protège et restaure des documents Word, Excel, PowerPoint, PDF,
+    textes et archives de bout en bout ;
+  - nouvelle référence du juge posée (`build/pseudalis-juge/reference`, **0 différence** contre le moteur du jour),
+    les anciennes gardées sous leur époque (`reference-avant-8.0.0`, `reference-8.0.0-a-8.11.2`), et
+    `build/anonymisation-juge` retiré, ses deux corpus étant identiques.
+
 ## 2026-12-08 — Retour à « Pseudalis », étape 3 sur 7 : les routes, les en-têtes et la page
 
 - **Quoi** : tout ce que le module montre à l'extérieur reprend son nom. L'**adresse servie** passe de

@@ -73,7 +73,7 @@ int main(int argc, char** argv)
         }
         // Les clés dérivées comme avant (HKDF de la clé maîtresse, aux mêmes noms), par le HKDF vérifié ci-dessus.
         const key_set now = derive_keys(master);
-        const char* const salt = "Gulliver anonymisation key derivation 1";
+        const char* const salt = "Pseudalis key derivation 1";
         const bool same = now.pseudonymization == hkdf_sha256(master, salt, "pseudonymization", 32)
             && now.vault_encryption == hkdf_sha256(master, salt, "vault encryption", 32)
             && now.vault_authentication == hkdf_sha256(master, salt, "vault authentication", 32);

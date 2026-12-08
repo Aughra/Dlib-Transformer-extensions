@@ -149,7 +149,7 @@ namespace psd
                 std::string k;
                 for (int id : kids) k += std::to_string(id) + " 0 R ";
                 set(pages, "<< /Type /Pages /Kids [" + k + "] /Count " + std::to_string(kids.size()) + " >>");
-                std::string cat = "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R /GulliverAnonymisationLayout true";
+                std::string cat = "<< /Type /Catalog /Pages " + std::to_string(pages) + " 0 R /PseudalisLayout true";
                 if (root && root->is(object::dict_k))
                 {
                     for (const char* key : { "Lang", "ViewerPreferences", "OCProperties", "PageLayout" })
@@ -379,7 +379,7 @@ namespace psd
                 std::string out = std::string(visible ? " 0 Tr" : "") + " " + format_exact(tz) + " Tz " +
                                   format_exact(r.ts) + " Ts 0 Tc 0 Tw " + pdf_matrix_operands(m) + " Tm";
                 for (const encoded_run& e : runs)
-                    out += " /GulF" + std::to_string(e.font) + " " + format_exact(size) + " Tf " +
+                    out += " /PsdF" + std::to_string(e.font) + " " + format_exact(size) + " Tf " +
                            pdf_hex_string(e.bytes) + " Tj";
                 return out;
             }
@@ -621,7 +621,7 @@ namespace psd
                         for (const item& it : line) if (!it.text.empty()) encode(it.text, k);
                         const pdf_matrix m = pdf_matrix(1, 0, 0, 1, begin, 0) * first.tm;
                         out += std::string(visible ? " 0 Tr" : "") + " " + format_exact(100 * scale) + " Tz " +
-                               format_exact(first.ts) + " Ts 0 Tc 0 Tw " + pdf_matrix_operands(m) + " Tm /GulF" +
+                               format_exact(first.ts) + " Ts 0 Tc 0 Tw " + pdf_matrix_operands(m) + " Tm /PsdF" +
                                std::to_string(k) + " " + format_exact(size) + " Tf [" + array + "] TJ";
                         g0 = g1;
                         continue;
@@ -976,7 +976,7 @@ namespace psd
                     const double x = std::max(margin, (w - helvetica_text_width(l, size)) / 2);
                     out += " 1 0 0 1 " + format_exact(x) + " " + format_exact(y) + " Tm";
                     for (const encoded_run& e : encode(l, 0))
-                        out += " /GulF" + std::to_string(e.font) + " " + format_exact(size) + " Tf " +
+                        out += " /PsdF" + std::to_string(e.font) + " " + format_exact(size) + " Tf " +
                                pdf_hex_string(e.bytes) + " Tj";
                     y -= lead;
                 }
@@ -1174,8 +1174,8 @@ namespace psd
             {
                 std::string s = " /Font <<";
                 for (int k = 0; k < 12; ++k)
-                    s += " /GulF" + std::to_string(k) + " " + std::to_string(font_base_ + k) + " 0 R";
-                if (!extra_chars_.empty()) s += " /GulF12 " + std::to_string(font_base_ + 12) + " 0 R";
+                    s += " /PsdF" + std::to_string(k) + " " + std::to_string(font_base_ + k) + " 0 R";
+                if (!extra_chars_.empty()) s += " /PsdF12 " + std::to_string(font_base_ + 12) + " 0 R";
                 return s + " >>";
             }
 
@@ -1333,7 +1333,7 @@ namespace psd
                 for (const drawn_annotation& a : rec_.annotations)
                 {
                     if (a.page != p) continue;
-                    const std::string name = "GulA" + std::to_string(k++);
+                    const std::string name = "PsdA" + std::to_string(k++);
                     xobjects += " /" + name + " " + std::to_string(copy(a.object)) + " 0 R";
                     content += "q " + pdf_matrix_operands(a.to_rect) + " cm /" + name + " Do Q\n";
                     ++report_.drawn_annotations;

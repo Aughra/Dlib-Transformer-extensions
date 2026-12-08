@@ -96,14 +96,18 @@ int main()
     const std::string id2 = v.put("second");
     CHECK(v.get(id2, back) && back == "second");
     CHECK(v.remove(id2) && !v.exists(id2));
-    // Un blob chiffré d'une version antérieure : lu, puis réécrit en clair ; altéré, il est rendu tel quel.
+    // Un blob chiffré d'une version antérieure : lu, puis réécrit en clair.  Les deux signatures qu'il peut
+    // porter sont éprouvées, "PSDV1" (avant Gulliver 8.0.0 et depuis le retour au nom) et "GANV1" (8.0.0 à
+    // 8.11.2) : un dossier de données de ces versions-là doit rendre ses originaux.
+    for (const char* magic : { "PSDV1", "GANV1" })
     {
-        const std::string old_id(32, 'a'), iv(16, '\3');
-        std::string sealed = "GANV1" + iv + aes256_ctr(keys.vault_encryption, iv, "an earlier original");
+        const std::string old_id(32, magic[1] == 'S' ? 'a' : 'b'), iv(16, '\3');
+        std::string sealed = std::string(magic) + iv + aes256_ctr(keys.vault_encryption, iv, "an earlier original");
         // Le HMAC de l'identifiant puis du blob scellé, comme l'écrivait cette version.
         sealed += hmac_sha256(keys.vault_authentication, old_id + sealed);
-        const std::string old_path = join_path(join_path(join_path(dir, "vault"), "aa"), old_id + ".bin");
-        CHECK(make_dirs(join_path(join_path(dir, "vault"), "aa")) && write_file_atomic(old_path, sealed));
+        const std::string two = old_id.substr(0, 2);
+        const std::string old_path = join_path(join_path(join_path(dir, "vault"), two), old_id + ".bin");
+        CHECK(make_dirs(join_path(join_path(dir, "vault"), two)) && write_file_atomic(old_path, sealed));
         CHECK(v.get(old_id, back) && back == "an earlier original");
         CHECK(v.migrate_to_plain({ old_id }) == 1 && read_file(old_path, file) && file == "an earlier original");
         CHECK(v.migrate_to_plain({ old_id }) == 0 && v.get(old_id, back) && back == "an earlier original");

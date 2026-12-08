@@ -454,3 +454,141 @@ moitié oubliée se voie tout de suite.
   `pseudalis/web/docs/init.js:42,92` annonce le certificat sous le nom `certificates/anonymisation-authority.crt`,
   **qui n'existe pas** — le fichier écrit par `certificates.cpp:537` s'appelle `gulliver-authority.crt` depuis la
   fusion. La page de l'interface donne donc à l'utilisateur un chemin faux. Corrigé au groupe 6.
+
+---
+
+## Plan opérationnel de l'étape 4 — les sels, les signatures et les marques (2026-12-08)
+
+Le plan du chantier dit de l'étape 4 : « Les sels et signatures, qui reprennent leur ancienne forme
+(`"Pseudalis key derivation 1"`, `"pseudalis.pictures"`, `PSDV1`) puisque rien n'est chiffré. » Le relevé montre
+que c'est **beaucoup plus** que trois valeurs : **vingt-sept emplacements**, dont les marques que le moteur écrit
+dans les documents qu'il produit (catalogue PDF, polices, propriétés Office, relation OOXML) et deux textes de
+dérivation de clé que la note de version 8.1.0 mentionne et que mon premier relevé avait manqués.
+
+### Deux décisions de conception, tranchées ici
+
+**Décision A — les valeurs qui portaient « Pseudalis » reprennent leur forme exacte.** Ce sont
+`"Pseudalis key derivation 1"` (sel de dérivation), `"PSDK1"` (clé maîtresse), `"PSDV1"` (coffre) et
+`"pseudalis.pictures"` (identifiant des images). Le retour est littéral : même chaîne, au caractère près.
+
+**Décision B — les valeurs qui portaient « dlib » ne reviennent pas à « dlib ».** `"dlib.privacy.v1|"`,
+`"dlib.privacy.passphrase.v1"`, `"dlib.privacy.fingerprint"`, `/DlibPrivacy`, `/DlibPrivacyLayout`, `/DlF`,
+`/DlA`, `dlib.privacy…` et `rIdDlibPrivacy` **n'ont jamais porté le nom Pseudalis** : c'est la 8.1.0 qui les a
+passés à « gulliver.anonymisation », et le chantier d'aujourd'hui retire le mot « anonymisation ». Revenir à
+« dlib » nommerait une dépendance que le fork a **retirée du dépôt le 3 décembre**, et contredirait la décision
+d'indépendance. Elles prennent donc la forme « pseudalis » : `"pseudalis.v1|"`,
+`"pseudalis.passphrase.v1"`, `"pseudalis.fingerprint"`, `/Pseudalis`, `/PseudalisLayout`, `/PsdF`, `/PsdA`,
+`"pseudalis"` / `"pseudalis.sheetN"` / `"pseudalis.created"`, `rIdPseudalis`. Raison écrite ici parce que c'est un
+choix, non une restitution.
+
+### Décision C — la compatibilité de lecture, qui n'était pas dans le plan du chantier
+
+Le plan disait « puisque rien n'est chiffré », donc tout pouvait casser. **C'est faux sur un point précis** :
+`load_master_key` n'accepte **qu'une** signature, et le dossier de l'humain contient une clé maîtresse écrite sous
+`GANK1`. Changer la signature sans rien d'autre ferait répondre « cannot be read » au prochain démarrage : le
+module ne s'ouvrirait plus, et il faudrait aller supprimer un fichier à la main. Donc :
+
+| Donnée | En lecture | En écriture |
+|---|---|---|
+| Clé maîtresse | `PSDK1` **ou** `GANK1` ; relue sous l'ancienne, elle est **réécrite** sous la nouvelle | `PSDK1` |
+| Blob scellé du coffre | `PSDV1` **ou** `GANV1` | `PSDV1` (le format scellé n'est plus écrit) |
+| Catalogue PDF | `/Pseudalis` **ou** `/GulliverAnonymisation`, idem `…Layout` | `/Pseudalis`, `/PseudalisLayout` |
+| Marques OOXML | préfixe `pseudalis` **ou** `gulliver.anonymisation` | `pseudalis…` |
+
+Les noms de l'époque dlib (`/DlibPrivacy`, `dlib.privacy…`) **ne sont pas relus** : la 8.1.0 a déjà assumé cette
+rupture, et ses notes la disent. Ne pas inventer une dette que le projet a déjà soldée.
+
+**Ce qui n'a aucune compatibilité possible, et c'est assumé** : les sels de dérivation. Un pseudonyme, une clé de
+chiffrement de balise et un identifiant d'image calculés avec les sels du 3 décembre ne se retrouvent pas. Le
+contrôle du 2026-12-06 reste valable : les dix tables, le coffre et le lecteur sont **vides**. À dire dans les
+notes de version.
+
+### Les six groupes, et le piège commun à quatre d'entre eux
+
+1. **Les signatures de format**, avec leur lecture des deux noms (`keys.cpp`, `vault.cpp`, `vault.h`, et
+   `test_pseudalis_host.cpp` qui fabrique un blob scellé à la main).
+2. **Le sel de dérivation des clés** (`keys.cpp`), et le même sel recopié dans `test_pseudalis_crypto.cpp`, qui
+   vérifie que `derive_keys` dérive bien ce qu'il annonce : les deux doivent changer ensemble, sinon le test
+   échoue — et c'est **voulu**, c'est lui qui prouve que le sel est bien celui qui sert.
+3. **Les trois sels du moteur** : images (`engine.cpp`), pseudonymes et passphrase, empreinte de clé
+   (`pseudonymizer.h`).
+4. **Les marques des documents Office** (`ooxml_anonymizer.h`, onze emplacements) : propriétés personnalisées,
+   marque des dates décalées, marque par feuille renommée, marque de création, et la relation `rIdPseudalis`.
+5. **Les marques des PDF** (`pdf_rewrite.h`, `pdf_text.h`) : catalogue, marqueur de mise en page, noms des
+   polices `/PsdF…` et des ressources `/PsdA…`.
+6. **La référence du juge**, refaite, et son dossier `build/anonymisation-juge` renommé `build/pseudalis-juge`.
+
+**Le piège, quatre fois** : `ooxml_anonymizer.h` compare les préfixes avec des **longueurs écrites en dur** —
+`compare(0, 22, "gulliver.anonymisation")` et `compare(0, 28, "gulliver.anonymisation.sheet")`. « pseudalis » fait
+neuf caractères et « pseudalis.sheet » quinze : remplacer la chaîne sans toucher au nombre donnerait un code qui
+**ne reconnaît plus jamais sa propre marque**, sans erreur de compilation. C'est exactement le défaut trouvé à
+l'étape 3 dans `drive_folders.cpp`. Les quatre comparaisons deviennent deux petites fonctions du fichier, qui
+acceptent les deux préfixes : le nombre disparaît, et la compatibilité de lecture arrive au même endroit.
+
+### Critères vérifiables
+
+1. Construction sans erreur ni avertissement, après chaque groupe.
+2. **Le juge doit montrer des différences sur tout le corpus** entre le moteur d'avant et celui d'après. C'est un
+   critère **inversé**, et c'est le bon : un sel qui entre dans le calcul **doit** changer les sorties. S'il n'en
+   changeait aucune, le sel serait mort — un défaut, pas une réussite. La commande et le compte sont notés.
+3. `test_pseudalis_crypto <dossier des clés>` au vert avec le sel mis à jour : il dérive les clés à la main et les
+   compare à `derive_keys`.
+4. Les six tests du module au vert, `test_pseudalis_modeles` et `test_pseudalis_outils` compris : ces deux-là
+   gardent les empreintes des résultats de dlib et **ne doivent pas bouger** — aucun sel n'entre dans les outils
+   de calcul ni dans les modèles. S'ils bougeaient, le changement aurait débordé.
+5. Le test complet du module (41 étapes) : il protège et restaure des documents Word, Excel, PowerPoint, PDF,
+   textes et archives de bout en bout. C'est lui qui prouve que l'écriture et la lecture des marques se répondent
+   **après** le changement.
+6. Une **nouvelle référence** du juge est posée, pour que les chantiers suivants aient un point de comparaison.
+
+### Ce qui pourrait casser ailleurs
+
+- **Le service de l'humain refusant d'ouvrir le module** : traité par la décision C. Sans elle, c'est la
+  conséquence la plus visible de l'étape, et la seule qui demanderait une intervention à la main.
+- **Les quatre longueurs en dur**, vues plus haut.
+- **Les noms de police du PDF** : `/PsdF12` est écrit à un endroit et déclaré à un autre (`pdf_rewrite.h:1177` et
+  `:1178`), et les noms `/PsdA…` sont construits dans une boucle. Un seul oublié donne un PDF dont une ressource
+  est nommée sans être déclarée — un fichier qui s'ouvre mal, ce qu'aucune compilation ne dit. Le test complet
+  produit et relit un PDF : c'est lui qui l'attrape.
+- **La relation OOXML** `rIdPseudalis` est écrite puis **retrouvée par son texte exact** quelques lignes plus
+  bas : les deux chaînes doivent être identiques.
+- **Le juge appelle son corpus et sa référence par des chemins** `build/anonymisation-juge/…`, cités dans son
+  script et dans le guide : les renommer sans renommer le dossier déjà sur le disque donnerait un juge qui ne
+  trouve rien et un code de sortie 2, à ne pas confondre avec « 0 différence ».
+
+### Première relecture
+
+- **Ajouté** : toute la décision C. Le premier jet reprenait « rien n'est chiffré, donc rien à ménager » du plan du
+  chantier, sans vérifier que `load_master_key` n'accepte qu'une signature. Il aurait cassé l'ouverture du module
+  chez l'humain, et je l'aurais découvert à son prochain démarrage, pas au mien.
+- **Ajouté** : le critère 2 **inversé**. Le plan du chantier annonçait « le juge donne 0 différence contre une
+  référence refaite », ce qui ne prouve rien : si on refait la référence après le changement, elle contient le
+  changement. Ce qui prouve quelque chose, c'est que le juge voie des différences **partout** avant/après.
+- **Retiré** : le renommage de `produced_by_gulliver` et `rewritten_by_gulliver`, deux champs du code que j'avais
+  mis dans la liste en les voyant à côté des marqueurs. Ils ne contiennent pas le mot à retirer, et « Gulliver »
+  n'est pas en cause : le module fait partie de Gulliver.
+
+### Deuxième relecture
+
+- **Ajouté** : le critère 4, et la raison qui le rend intéressant. `test_pseudalis_modeles` et
+  `test_pseudalis_outils` gardent les empreintes des résultats de dlib ; ils ne **doivent pas** bouger. Les citer
+  comme « au vert » ne suffisait pas : ce sont des témoins de non-débordement, et c'est à ce titre qu'ils comptent.
+- **Ajouté** : les marques OOXML à la lecture des deux préfixes. Le premier jet n'y mettait la compatibilité que
+  pour le PDF, « parce que c'est le format le plus courant » — un raisonnement de confort. Un document Excel
+  re-protégé verrait ses feuilles renommées deux fois et ses dates décalées deux fois ; et la compatibilité arrive
+  **au même endroit** que la suppression des longueurs en dur, donc elle ne coûte presque rien.
+- **Changé** : l'ordre. Les signatures passaient en dernier, « parce qu'elles touchent aux données » ; elles
+  passent en premier, justement pour cela : si la compatibilité de lecture est fausse, tout le reste est à refaire,
+  et autant le savoir au premier groupe.
+
+### Troisième relecture
+
+- **Changé** : la décision B est **écrite comme une décision**, avec sa raison, et non glissée dans un tableau de
+  correspondances. C'est le seul endroit du chantier où le fork **choisit** un nom au lieu d'en restituer un, et
+  la session qui reprendra doit pouvoir le contester.
+- **Retiré** : la relecture des anciens noms de l'époque dlib (`/DlibPrivacy`, `dlib.privacy…`). Le premier jet les
+  gardait « par prudence ». Mais la 8.1.0 a assumé cette rupture et ses notes la disent : relire ces noms
+  reviendrait à rouvrir une dette soldée, et à porter deux compatibilités là où une suffit.
+- **Ajouté** : le dernier point de « ce qui pourrait casser » — le code de sortie **2** du juge, qui veut dire
+  « erreur d'usage ou de chargement » et non « aucune différence ». Un juge qui ne trouve pas son corpus rend 2,
+  et un 2 lu trop vite ressemble à deux différences.

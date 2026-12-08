@@ -1678,7 +1678,7 @@ namespace gulliver::pseudalis
             secure_wipe(&session[0], session.size());
         }
         p_->dopt.date_order = popt.date_order;
-        p_->picture_key = hkdf_sha256(key, "gulliver.anonymisation.pictures", "identifier", 32);
+        p_->picture_key = hkdf_sha256(key, "pseudalis.pictures", "identifier", 32);
         try
         {
             p_->m = shared_models();

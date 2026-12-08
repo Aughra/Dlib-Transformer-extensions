@@ -107,8 +107,8 @@ build/macos-gulliver/tests/test_pseudalis_unicode          # outils de texte, co
 build/macos-gulliver/tests/test_pseudalis_outils    # SHA-256, HMAC, PBKDF2, AES, FF1, CRC-32, base64 du moteur, comparés à dlib
 build/macos-gulliver/tests/test_pseudalis_modeles [graine]   # les deux modèles : empreinte de dlib (une autre graine : empreinte seule)
 bash gulliver/pseudalis/tools/juge_corpus.sh && cmake --build build/macos-gulliver --target pseudalis-engine-juge pseudalis_juge
-build/macos-gulliver/tools/pseudalis_juge build/anonymisation-juge/reference/libgulliver-pseudalis.dylib \
-  build/macos-gulliver/bin/lib/juge/libgulliver-pseudalis.dylib build/anonymisation-juge/corpus   # phase 2 : 0 différence attendue
+build/macos-gulliver/tools/pseudalis_juge build/pseudalis-juge/reference/libgulliver-pseudalis.dylib \
+  build/macos-gulliver/bin/lib/juge/libgulliver-pseudalis.dylib build/pseudalis-juge/corpus   # phase 2 : 0 différence attendue
 GULLIVER_TEST_PORT=18473 bash gulliver/tools/test_macos_copie.sh   # tout : Gulliver, puis l’anonymisation
 PSEUDALIS_TEST_PORT=18474 bash gulliver/pseudalis/tools/test_macos.sh   # l’anonymisation seule : 41 étapes, par Gulliver
 ```

@@ -18,7 +18,7 @@ namespace gulliver::pseudalis
                 chiffres hexadécimaux aléatoires.  Depuis Pseudalis 2.2.0 (fork pour macOS,
                 décision de l'humain du 2026-11-15), un blob est écrit en clair : ses octets
                 tels quels.  Un blob d'une version antérieure, chiffré avec AES-256-CTR et
-                authentifié avec HMAC-SHA-256 ("GANV1"), se lit encore, et migrate_to_plain()
+                authentifié avec HMAC-SHA-256 ("PSDV1", ou "GANV1" de la 8.0.0 à la 8.11.2), se lit encore, et migrate_to_plain()
                 les réécrit en clair.  Le dossier est privé au compte qui exécute le service.
 
             THREAD SAFETY
