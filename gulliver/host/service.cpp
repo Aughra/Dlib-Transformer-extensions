@@ -514,9 +514,9 @@ namespace gulliver
                 },
                 [this]() { return image_model(); },
                 [this]() { request_restart(); }))
-            log_info("anonymisation: open, data in " + join_path(data_dir(), "anonymisation"));
+            log_info("pseudalis: open, data in " + join_path(data_dir(), "pseudalis"));
         else
-            log_info("anonymisation: not open: " + pseudalis_->reason());
+            log_info("pseudalis: not open: " + pseudalis_->reason());
         // Les textes pseudonymisés du relais passent par elle quand elle est ouverte, sans HTTPS (7.38.0).
         {
             pseudalis_client::direct_access d;

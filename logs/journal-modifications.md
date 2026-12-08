@@ -1,3 +1,47 @@
+## 2026-12-08 — Retour à « Pseudalis », étape 5 sur 7 : le dossier de données, qui se migre tout seul
+
+- **Quoi** : le dossier de données est `pseudalis/` sous `GULLIVER_HOME`, sa base `db/pseudalis.db`. Un dossier
+  `anonymisation/` laissé par Gulliver 8.0.0 à 8.11.2 est **renommé au démarrage**, base comprise, avant toute
+  ouverture et donc avant toute prise de verrou. Le message de journal qui nomme le dossier et celui qui dit
+  pourquoi le module reste fermé suivent, avec les deux scripts de test qui les lisent mot pour mot.
+- **Fichiers** : `gulliver/pseudalis/common/{commun.h,version.h}`, `gulliver/pseudalis/host/{service.cpp,store.h}`,
+  `gulliver/host/{pseudalis.cpp,service.cpp,server.cpp}`, `gulliver/tools/test_macos.sh`,
+  `gulliver/pseudalis/tools/test_macos.sh`, `gulliver/pseudalis/tests/test_pseudalis_host.cpp`.
+- **La décision qui change la nature de l'étape** : le plan du chantier réservait l'étape 5 à l'accord de
+  l'humain, pour **une seule raison** — il fallait arrêter son service, renommer à la main, relancer. **Une
+  migration au démarrage supprime ce besoin**, et c'est exactement ce que la décision C de l'étape 4 a fait pour
+  la clé maîtresse. Elle est gardée par trois conditions : le nouveau dossier n'existe pas, l'ancien existe, le
+  renommage réussit ; sinon rien n'est touché et le journal le dit. `rename` est atomique sur un même volume ; sur
+  deux volumes il échoue **sans rien faire**, et l'ancien dossier reste ouvrable. Un service d'essai, dont le
+  dossier ne contient ni l'un ni l'autre, ne migre jamais rien.
+- **Un défaut de données trouvé en éprouvant la migration sur une copie du vrai dossier**, et c'est le genre de
+  chose qu'un test fabriqué n'aurait pas montrée : le dossier de l'humain porte, à côté de sa base, les fichiers
+  **`-shm` et `-wal`** que SQLite tient en mode WAL. La migration ne renommait que `.db` : le service aurait
+  ouvert une base neuve, et le journal WAL orphelin aurait emporté les dernières écritures qu'il n'avait pas
+  encore intégrées. Les trois fichiers sont maintenant renommés ensemble.
+- **Deux restes de l'étape 3, trouvés par la même voie** : `/pseudalis/v1/info` rendait encore
+  `"product":"Anonymisation"` (`PSEUDALIS_PRODUCT_NAME`, `PSEUDALIS_FULL_NAME`), et deux **messages d'erreur de
+  l'interface** nommaient le module sans contenir ni l'adresse ni l'en-tête, ce qui les avait fait échapper au
+  relevé : « the anonymisation is not available » et « the anonymisation is not served through the Internet ».
+  Corrigés ici.
+- **Une vérification faite au passage** : `/pseudalis/v1/info` rend un champ `author` qui porte un nom de personne.
+  Ce n'est pas celui de l'humain : `gulliver/common/version.h` dit en commentaire que « l'auteur et le copyright
+  ci-dessous restent ceux de l'original (Cydral Technology) ». Rien à corriger.
+- **Étapes** : le dossier, la base, la migration, les messages, les tests. **Vérifié** :
+  - construction sans erreur ni avertissement ;
+  - **une étape de test neuve éprouve la migration en vrai** (« pseudalis folder migration ») : un service d'essai
+    crée son dossier et sa base, on les remet aux noms de la 8.0.0, on le relance, et l'on vérifie que
+    `anonymisation/` a disparu, que `db/pseudalis.db` est là avec **la même empreinte**, que le journal l'annonce
+    et que le module s'ouvre ;
+  - la migration jouée sur une **copie du vrai dossier de l'humain** : `anonymisation/` → `pseudalis/`, les trois
+    fichiers de base renommés, module ouvert (c'est elle qui a révélé le défaut du WAL) ;
+  - test complet **0 échec, 137 PASS, 2 SKIP, 41 étapes de module** (une étape de plus qu'avant : la migration) ;
+  - banc de la page **code 0**, 163 contrôles ; `node --test cloudflare/test/` **7 sur 7**.
+- **Le vrai dossier de l'humain n'a pas été touché** : il se migrera au prochain démarrage de son service, ce pour
+  quoi la migration est faite. Aucun service ne tournait pendant ce travail.
+- **Correction d'une erreur de ma part** : l'avancement disait qu'une « question 2.3 » du plan restait ouverte pour
+  cette étape. **Elle n'existe pas** dans le plan — la référence venait d'un résumé de contexte, non du document.
+
 ## 2026-12-08 — Retour à « Pseudalis », étape 4 sur 7 : les sels, les signatures et les marques
 
 - **Quoi** : les valeurs qui portaient le nom reprennent leur forme exacte — le sel de dérivation

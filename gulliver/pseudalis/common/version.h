@@ -10,8 +10,8 @@
 #include "../../common/version.h"
 
 #define PSEUDALIS_VERSION GULLIVER_VERSION
-#define PSEUDALIS_PRODUCT_NAME "Anonymisation"
-#define PSEUDALIS_FULL_NAME "Anonymisation de Gulliver"
+#define PSEUDALIS_PRODUCT_NAME "Pseudalis"
+#define PSEUDALIS_FULL_NAME "Pseudalis de Gulliver"
 #define PSEUDALIS_EDITION GULLIVER_EDITION
 #define PSEUDALIS_COPYRIGHT GULLIVER_COPYRIGHT
 #define PSEUDALIS_AUTHOR_NAME GULLIVER_AUTHOR_NAME

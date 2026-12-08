@@ -92,7 +92,7 @@ namespace gulliver::pseudalis
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
-                La base de données du service, anonymisation.db dans un dossier privé au compte
+                La base de données du service, pseudalis.db dans un dossier privé au compte
                 qui exécute le service : les fichiers protégés et leurs originaux, les entrées des
                 archives protégées, les images et leurs descriptions, les fichiers protégés
                 dont l'original a été oublié, les fichiers du lecteur et les événements

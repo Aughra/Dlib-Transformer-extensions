@@ -2214,7 +2214,7 @@ namespace gulliver
             {
                 if (is_remote(req))
                 {
-                    send_error(res, 403, "invalid_request_error", "the anonymisation is not served through the Internet",
+                    send_error(res, 403, "invalid_request_error", "Pseudalis is not served through the Internet",
                         "admin_required");
                     return httplib::Server::HandlerResponse::Handled;
                 }

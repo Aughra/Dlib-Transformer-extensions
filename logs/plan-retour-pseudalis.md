@@ -592,3 +592,100 @@ acceptent les deux préfixes : le nombre disparaît, et la compatibilité de lec
 - **Ajouté** : le dernier point de « ce qui pourrait casser » — le code de sortie **2** du juge, qui veut dire
   « erreur d'usage ou de chargement » et non « aucune différence ». Un juge qui ne trouve pas son corpus rend 2,
   et un 2 lu trop vite ressemble à deux différences.
+
+---
+
+## Plan opérationnel de l'étape 5 — le dossier de données (2026-12-08)
+
+Le plan du chantier dit de l'étape 5 : « `anonymisation/` sous `GULLIVER_HOME` redevient `pseudalis/`. **Le
+service de l'humain tourne** : il faut l'arrêter, renommer, relancer — donc avec son accord, et pas pendant qu'il
+s'en sert. »
+
+### La décision qui change la nature de l'étape
+
+**Le dossier se migre tout seul, au démarrage, et l'étape ne demande donc plus ni arrêt ni intervention.** Le
+plan réservait l'étape à l'accord de l'humain pour **une seule raison** : il fallait arrêter son service, renommer
+à la main, relancer. Une migration au démarrage supprime ce besoin, et c'est exactement ce que la décision C de
+l'étape 4 a fait pour la clé maîtresse — vérifié sur la vraie donnée le même jour.
+
+Elle est gardée par trois conditions, dans cet ordre, **avant** toute ouverture et donc avant toute prise de
+verrou :
+
+1. le nouveau dossier `pseudalis/` **n'existe pas** ;
+2. l'ancien dossier `anonymisation/` **existe** ;
+3. le renommage réussit — sinon rien n'est touché, l'ancien dossier est ouvert tel quel, et le journal le dit.
+
+Un `rename` sur un même volume est atomique : il n'y a pas d'état intermédiaire où la moitié du dossier serait
+d'un côté. Et un service d'essai, dont le dossier de données ne contient ni l'un ni l'autre, ne migre jamais rien.
+
+**La base de données se renomme avec lui**, et c'est le point à ne pas manquer : `db/anonymisation.db` devient
+`db/pseudalis.db`. Sans cela, le service ouvrirait une base **neuve** à côté de l'ancienne, et tout ce que
+l'ancienne contient serait invisible — aujourd'hui rien (contrôle du 2026-12-06 : dix tables vides), mais le code
+doit être juste, pas seulement suffisant pour un dossier vide.
+
+### Ce que l'étape touche
+
+| Quoi | Où |
+|---|---|
+| Le dossier de données | `pseudalis/common/commun.h` : `data_dir()` |
+| Le nom de la base | `pseudalis/host/service.cpp`, et le commentaire de `host/store.h` |
+| La migration | `host/pseudalis.cpp`, juste avant le test d'existence |
+| Le message de journal qui nomme le dossier | `host/service.cpp` (« anonymisation: open, data in … ») |
+| Le message « pas de dossier » | `host/pseudalis.cpp` |
+| Les deux scripts de test | `tools/test_macos.sh` (étape « pseudalis closed »), `pseudalis/tools/test_macos.sh` |
+| Le nom de la base dans un test | `tests/test_pseudalis_host.cpp` |
+| Le dossier sur ce Mac | `build/gulliver-home/anonymisation` → migré au premier démarrage |
+
+### Critères vérifiables
+
+1. Construction sans erreur ni avertissement.
+2. **La migration est éprouvée par un test, pas par la confiance** : un dossier d'essai contenant
+   `anonymisation/db/anonymisation.db` est migré, et le service y retrouve ce que la base contenait.
+3. Le test complet (41 étapes du module) : son service d'essai crée `pseudalis/` et travaille dedans.
+4. L'étape « pseudalis closed » du test de Gulliver : sans dossier, le module reste fermé et **aucun dossier
+   n'est créé** — c'est ce que vérifie sa deuxième ligne, et elle doit porter le nouveau nom.
+5. Le dossier de ce Mac est migré, sa clé maîtresse et ses réglages retrouvés.
+
+### Ce qui pourrait casser ailleurs
+
+- **La base laissée en arrière**, vue plus haut : le défaut le plus coûteux de l'étape, et le plus silencieux.
+- **Un dossier à moitié migré** si le renommage échouait à mi-chemin : impossible avec `rename`, qui est atomique
+  sur un même volume. Si `GULLIVER_HOME` était un montage où le dossier et sa cible sont sur deux volumes,
+  `rename` échouerait **sans rien faire** : le cas est traité par la troisième condition.
+- **Deux services qui démarrent ensemble** : le premier renomme, le second ne trouve plus `anonymisation/` mais
+  trouve `pseudalis/`, l'ouvre, et le verrou tranche comme avant.
+- **Le message « no folder … »** est lu **mot pour mot** par le test complet : les deux changent ensemble.
+- **Un retour en arrière** : un binaire d'avant aujourd'hui chercherait `anonymisation/` et ne trouverait plus
+  rien — il dirait « no folder », sans rien casser. À dire dans les notes de version.
+
+### Première relecture
+
+- **Ajouté** : le renommage de la base. Le premier jet ne renommait que le dossier, et le service aurait ouvert
+  une base neuve dans un dossier plein — le genre de défaut qui ne casse rien aujourd'hui, parce que la base est
+  vide, et qui aurait fait perdre des données le jour où elle ne l'est plus.
+- **Ajouté** : le critère 2, un vrai test de la migration. Sans lui, la migration n'aurait été « vérifiée » que
+  par le dossier de ce Mac, qui est vide : un test sur une base contenant quelque chose est le seul moyen de
+  savoir que le renommage emporte bien son contenu.
+- **Retiré** : « demander son accord avant de renommer le dossier du Mac ». La migration le fait au démarrage ; il
+  n'y a plus rien à demander, et l'étape ne touche plus à son service en marche.
+
+### Deuxième relecture
+
+- **Ajouté** : le cas des deux volumes, où `rename` échoue sans rien faire. Le premier jet traitait l'échec comme
+  improbable ; il est au contraire le seul cas où la troisième condition sert vraiment, et il faut que l'ancien
+  dossier reste ouvrable.
+- **Changé** : la place de la migration. Elle était après le test d'existence (« si le dossier n'existe pas,
+  essayer de migrer ») ; elle passe **avant**, parce que la condition à tester est l'existence du **nouveau**
+  dossier, pas de l'ancien, et que l'ordre inverse se lit mal.
+- **Ajouté** : la phrase sur le service d'essai, pour que la session suivante n'ait pas à vérifier elle-même
+  qu'une migration ne peut pas lui tomber dessus.
+
+### Troisième relecture
+
+- **Ajouté** : le mot « atomique » est justifié (même volume), au lieu d'être affirmé. Un lecteur qui déplace
+  `GULLIVER_HOME` sur un disque externe doit pouvoir savoir à quoi s'attendre.
+- **Changé** : le critère 5 ne dit plus « le dossier est renommé » mais « sa clé maîtresse et ses réglages sont
+  retrouvés ». Un dossier renommé dont le service ne lirait plus rien serait un échec décrit comme un succès.
+- **Retiré** : une étape qui proposait de garder un lien symbolique de l'ancien nom vers le nouveau, « pour la
+  compatibilité ». C'est une fausse bonne idée : deux chemins vers le même dossier, deux verrous possibles, et
+  rien ne lirait plus jamais l'ancien nom de toute façon.

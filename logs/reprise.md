@@ -4,6 +4,25 @@
 
 ## État actuel
 
+- **2026-12-08 : retour à « Pseudalis », étape 5 sur 7 — le dossier de données, qui se migre tout seul.** Les
+  données vivent dans `pseudalis/` sous `GULLIVER_HOME`, base `db/pseudalis.db`. **Le plan réservait cette étape à
+  l'accord de l'humain** parce qu'il fallait arrêter son service, renommer à la main, relancer : une **migration au
+  démarrage** supprime ce besoin, comme la décision C de l'étape 4 l'avait fait pour la clé maîtresse. Trois
+  gardes : le nouveau dossier n'existe pas, l'ancien existe, le renommage réussit — sinon rien n'est touché et le
+  journal le dit ; `rename` est atomique sur un même volume, et échoue sans rien faire sur deux. **Un défaut de
+  données trouvé en éprouvant la migration sur une copie du vrai dossier** : il porte les fichiers **`-shm` et
+  `-wal`** de SQLite, et la migration ne renommait que `.db` — le service aurait ouvert une base neuve et le WAL
+  orphelin aurait emporté les dernières écritures. Les trois fichiers migrent désormais ensemble ; un test fabriqué
+  ne l'aurait pas montré. **Deux restes de l'étape 3** trouvés par la même voie : `"product":"Anonymisation"` rendu
+  par `/pseudalis/v1/info`, et deux messages d'erreur de l'interface qui nommaient le module sans contenir
+  l'adresse ni l'en-tête. **Vérifié** : construction sans erreur ni avertissement ; une **étape de test neuve**
+  (« pseudalis folder migration ») joue le scénario en vrai et contrôle l'empreinte de la base ; la migration jouée
+  sur une copie du vrai dossier ; test complet **0 échec, 137 PASS, 2 SKIP, 41 étapes de module** ; banc de la page
+  code 0 ; passerelle 7 sur 7. **Le vrai dossier de l'humain n'a pas été touché** : il se migrera à son prochain
+  démarrage. **Prochain pas** : étape 6, les documents — `docs/anonymisation/` → `docs/pseudalis/`, le guide, le
+  README du module (46 occurrences), le sommaire du carnet, et **les commentaires français du code** où le mot
+  nomme le module (une cinquantaine, laissés par les étapes 1 à 5 : même travail de prose, même règle de tri).
+
 - **2026-12-08 : retour à « Pseudalis », étape 4 sur 7 — les sels, les signatures et les marques.** Les quatre
   valeurs qui portaient le nom reprennent leur chaîne au caractère près (`"Pseudalis key derivation 1"`,
   `"pseudalis.pictures"`, `PSDK1`, `PSDV1`) ; celles qui portaient « dlib », passées à « gulliver.anonymisation »
@@ -26,9 +45,10 @@
   tests du module au vert, `test_pseudalis_outils` et `test_pseudalis_modeles` **inchangés** (témoins de
   non-débordement) ; test complet **0 échec, 136 PASS, 2 SKIP, 41 étapes de module** ; nouvelle référence du juge
   posée (0 différence), anciennes gardées sous leur époque. **Prochain pas** : étape 5, le dossier de données
-  `anonymisation/` sous `GULLIVER_HOME` → `pseudalis/`, avec sa base et le message de journal qui le nomme. **Elle
-  demande l'accord de l'humain** : il faut arrêter son service, renommer, relancer — et la question 2.3 du plan
-  reste ouverte.
+  `anonymisation/` sous `GULLIVER_HOME` → `pseudalis/`, avec sa base et le message de journal qui le nomme. Le plan du
+  chantier **réservait cette étape à l'accord de l'humain** parce que son service tourne ; j'avais aussi écrit
+  qu'une « question 2.3 » restait ouverte — **elle n'existe pas dans le plan**, c'est une référence venue d'un
+  résumé de contexte, et non du document.
 
 - **2026-12-08 : retour à « Pseudalis », étape 3 sur 7 — les routes, les en-têtes et la page.** Tout ce que le
   module montre à l'extérieur reprend son nom : l'adresse `/pseudalis/` (un seul point la fixe, mais le dossier

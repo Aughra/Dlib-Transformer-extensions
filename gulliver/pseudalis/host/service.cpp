@@ -239,7 +239,7 @@ namespace gulliver::pseudalis
         vault_.reset(new vault(join_path(data_dir_, "vault"), keys.vault_encryption, keys.vault_authentication));
         try
         {
-            db_.reset(new store(join_path(join_path(data_dir_, "db"), "anonymisation.db")));
+            db_.reset(new store(join_path(join_path(data_dir_, "db"), "pseudalis.db")));
             /*
                 Les blobs que plus rien ne nomme partent avant que quoi que ce soit soit écrit : une
                 suppression qui a échoué ou a été interrompue, une image gardée deux fois par deux

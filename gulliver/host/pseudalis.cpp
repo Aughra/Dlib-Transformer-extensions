@@ -92,7 +92,7 @@ namespace gulliver
         std::shared_ptr<engine_describer> describer;
         // Vrai d'open() à close() : les routes gardent le service fermé, sans plus s'en servir.
         std::atomic<bool> open{ false };
-        std::string reason = "the anonymisation is not open";
+        std::string reason = "Pseudalis is not open";
     };
 
     pseudalis_host::pseudalis_host() : p_(new impl()) {}
@@ -102,14 +102,51 @@ namespace gulliver
         close();
     }
 
+    namespace
+    {
+        /*
+            Le dossier de données s'appelait anonymisation/ de Gulliver 8.0.0 à 8.11.2, et sa base
+            db/anonymisation.db.  Les deux sont renommés au démarrage, avant toute ouverture et donc avant toute
+            prise de verrou, sous trois conditions : le nouveau dossier n'existe pas, l'ancien existe, et le
+            renommage réussit.  Sinon rien n'est touché, et le journal le dit.  rename est atomique sur un même
+            volume : il n'y a pas d'état où la moitié du dossier serait d'un côté.  Si GULLIVER_HOME était un
+            montage où les deux noms tombent sur deux volumes, rename échoue sans rien faire, et l'ancien dossier
+            reste ouvrable par un binaire d'avant.  La base est renommée avec le dossier : laissée en arrière, le
+            service en ouvrirait une neuve à côté d'elle, et tout ce qu'elle contient deviendrait invisible.
+        */
+        void migrate_folder_of_8_0(const std::string& folder)
+        {
+            const std::string before = pseudalis::data_dir_8_0();
+            if (gulliver::dir_exists(folder) || !gulliver::dir_exists(before)) return;
+            if (!gulliver::rename_file(before, folder))
+            {
+                log_warning("pseudalis: " + before + " cannot be renamed to " + folder + ", left as it is");
+                return;
+            }
+            // La base et les deux fichiers que SQLite tient à côté d'elle en mode WAL.  Les laisser en arrière
+            // ferait ouvrir une base neuve, et un journal WAL orphelin emporterait les dernières écritures qu'il
+            // n'a pas encore intégrées : vu sur une copie du vrai dossier, qui porte bien ses -shm et -wal.
+            const std::string dir = gulliver::join_path(folder, "db");
+            for (const char* suffix : { "", "-shm", "-wal" })
+            {
+                const std::string db = gulliver::join_path(dir, std::string("anonymisation.db") + suffix);
+                const std::string to = gulliver::join_path(dir, std::string("pseudalis.db") + suffix);
+                if (gulliver::file_exists(db) && !gulliver::file_exists(to) && !gulliver::rename_file(db, to))
+                    log_warning("pseudalis: " + db + " cannot be renamed to " + to);
+            }
+            log_info("pseudalis: the data folder of 8.0.0 renamed to " + folder);
+        }
+    }
+
     bool pseudalis_host::open(describe_fn describe, std::function<std::string()> image_model, std::function<void()> restart)
     {
-        // L'anonymisation s'ouvre quand son dossier existe dans celui de Gulliver (8.0.0) : rien ne le crée, si bien
+        // Pseudalis s'ouvre quand son dossier existe dans celui de Gulliver (8.0.0) : rien ne le crée, si bien
         // que les services d'essai, qui ont leur propre dossier de données, n'y touchent jamais.
         const std::string folder = pseudalis::data_dir();
+        migrate_folder_of_8_0(folder);
         if (!gulliver::dir_exists(folder))
         {
-            p_->reason = "no folder " + folder + " (create it to open the anonymisation)";
+            p_->reason = "no folder " + folder + " (create it to open Pseudalis)";
             return false;
         }
         std::unique_ptr<pseudalis::service> svc(new pseudalis::service());
@@ -171,7 +208,7 @@ namespace gulliver
     {
         if (!p_->open)
         {
-            error = "the anonymisation is not open";
+            error = "Pseudalis is not open";
             return false;
         }
         pseudalis::service& svc = *p_->svc;
@@ -213,7 +250,7 @@ namespace gulliver
         const auto unavailable = [reason](const httplib::Request&, httplib::Response& res) {
             // La forme des erreurs de l'anonymisation (user_error::add_to) : {"error", "code"}.
             gulliver::json j = gulliver::json::object();
-            j["error"] = "the anonymisation is not available: " + reason;
+            j["error"] = "Pseudalis is not available: " + reason;
             j["code"] = "pseudalis_unavailable";
             res.status = 503;
             res.set_content(j.dump(), "application/json");

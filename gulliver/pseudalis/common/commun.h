@@ -30,9 +30,12 @@ namespace gulliver::pseudalis
     inline void log_warning(const std::string& m) { journal().write(log_level::warning, m); }
     inline void log_error(const std::string& m) { journal().write(log_level::error, m); }
 
-    // Le dossier de données de l'anonymisation : anonymisation/ dans celui de Gulliver (GULLIVER_HOME), qui l'ouvre
-    // seulement quand ce dossier existe (host/pseudalis.cpp).
-    inline std::string data_dir() { return join_path(::gulliver::data_dir(), "anonymisation"); }
+    // Le dossier de données de Pseudalis : pseudalis/ dans celui de Gulliver (GULLIVER_HOME), qui l'ouvre
+    // seulement quand ce dossier existe (host/pseudalis.cpp).  Un dossier anonymisation/ laissé par Gulliver
+    // 8.0.0 à 8.11.2 est renommé au démarrage, base comprise.
+    inline std::string data_dir() { return join_path(::gulliver::data_dir(), "pseudalis"); }
+    // Le nom que ce dossier portait de Gulliver 8.0.0 à 8.11.2, pour la migration seule.
+    inline std::string data_dir_8_0() { return join_path(::gulliver::data_dir(), "anonymisation"); }
 
 }
 

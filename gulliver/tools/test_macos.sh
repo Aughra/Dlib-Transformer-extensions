@@ -555,7 +555,7 @@ texts_search() {
   echo "the passage found, the other document left, bad body $bad"
 }
 
-# L'anonymisation (7.37.0) : sans son dossier (anonymisation/ dans celui de Gulliver, 8.0.0), le service d'essai
+# Pseudalis (7.37.0) : sans son dossier (pseudalis/ dans celui de Gulliver), le service d'essai
 # ne l'ouvre pas, ne crée aucun dossier,
 # et ses routes disent pourquoi (503) ; sa page est là, et la passerelle (X-Gulliver-Remote) la refuse (403).
 pseudalis_closed() {
@@ -564,9 +564,48 @@ pseudalis_closed() {
   page=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://localhost:$PORT/pseudalis/)
   remote=$(curl -sk --max-time 5 -o /dev/null -w '%{http_code}' -H 'X-Gulliver-Remote: 1' https://localhost:$PORT/pseudalis/)
   printf '%s' "$info" | grep -q '"code":"pseudalis_unavailable"' || { echo "info: $info"; return 1; }
-  grep -q 'anonymisation: not open: no folder .*/anonymisation (create it to open the anonymisation)' "$WORK/service.log" || { echo "no log line"; return 1; }
-  [ -d "$HOME_DIR/anonymisation" ] && { echo "folder created"; return 1; }
+  grep -q 'pseudalis: not open: no folder .*/pseudalis (create it to open Pseudalis)' "$WORK/service.log" || { echo "no log line"; return 1; }
+  [ -d "$HOME_DIR/pseudalis" ] && { echo "folder created"; return 1; }
   echo "closed without its folder, page $page, remote $remote"
+}
+
+# La migration du dossier de données (retour au nom « Pseudalis », 2026-12-08) : un dossier anonymisation/ laissé
+# par Gulliver 8.0.0 à 8.11.2, base comprise, est renommé au démarrage.  Le scénario est joué en vrai, sur un
+# service d'essai à lui : on le laisse créer son dossier et sa base, on les remet aux noms de la 8.0.0, et on
+# vérifie qu'il les retrouve avec leur contenu.
+pseudalis_migration() {
+  local home="$WORK/migration" port=$((PORT + 5)) pid before after info
+  mkdir -p "$home/pseudalis" || return 1
+  echo "{\"port\": $port, \"offline\": true, \"default_model\": false}" > "$home/settings.json"
+  # Premier démarrage : le service ouvre Pseudalis et crée sa base.
+  env -u PSEUDALIS_HOME GULLIVER_HOME="$home" "$SERVICE" --console > "$WORK/migration-1.log" 2>&1 &
+  pid=$!
+  for i in $(seq 1 300); do
+    curl -sk --max-time 1 "https://localhost:$port/gulliver/v1/status" -o /dev/null && break
+    sleep 0.1
+  done
+  kill $pid 2> /dev/null; wait $pid 2> /dev/null
+  [ -f "$home/pseudalis/db/pseudalis.db" ] || { echo "no database after the first start"; return 1; }
+  before=$(/sbin/md5 -q "$home/pseudalis/db/pseudalis.db")
+  # Le dossier remis aux noms de Gulliver 8.0.0 à 8.11.2.
+  mv "$home/pseudalis/db/pseudalis.db" "$home/pseudalis/db/anonymisation.db" || return 1
+  mv "$home/pseudalis" "$home/anonymisation" || return 1
+  # Deuxième démarrage : la migration.
+  env -u PSEUDALIS_HOME GULLIVER_HOME="$home" "$SERVICE" --console > "$WORK/migration-2.log" 2>&1 &
+  pid=$!
+  for i in $(seq 1 300); do
+    curl -sk --max-time 1 "https://localhost:$port/gulliver/v1/status" -o /dev/null && break
+    sleep 0.1
+  done
+  info=$(curl -sk --max-time 5 "https://localhost:$port/pseudalis/v1/info")
+  kill $pid 2> /dev/null; wait $pid 2> /dev/null
+  [ -d "$home/anonymisation" ] && { echo "the folder of 8.0.0 is still there"; return 1; }
+  [ -f "$home/pseudalis/db/pseudalis.db" ] || { echo "the database was left behind"; return 1; }
+  after=$(/sbin/md5 -q "$home/pseudalis/db/pseudalis.db")
+  [ "$before" = "$after" ] || { echo "the database changed: $before then $after"; return 1; }
+  grep -q 'the data folder of 8.0.0 renamed' "$WORK/migration-2.log" || { echo "no log line"; return 1; }
+  printf '%s' "$info" | grep -q '"code":"pseudalis_unavailable"' && { echo "still closed: $info"; return 1; }
+  echo "folder and database renamed, base intact, Pseudalis open"
 }
 
 # Le contrôle d'entrée du texte d'une page web (7.28.0) : caractères invisibles retirés, signes d'injection donnés,
@@ -631,7 +670,7 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
   /usr/bin/openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/catalog-key.pem" 2> /dev/null
   /usr/bin/openssl ec -in "$WORK/catalog-key.pem" -pubout -out "$WORK/catalog-key.pub" 2> /dev/null
   chmod 600 "$WORK/catalog-key.pem"
-  # Le service d'essai a son propre dossier de données, sans anonymisation/ : il ne touche jamais aux vraies données.
+  # Le service d'essai a son propre dossier de données, sans pseudalis/ : il ne touche jamais aux vraies données.
   env -u PSEUDALIS_HOME GULLIVER_TEST_CATALOG_KEY=$WORK/catalog-key.pub GULLIVER_HOME=$HOME_DIR "$SERVICE" --console \
     > "$WORK/service.log" 2>&1 &
   PID=$!
@@ -653,6 +692,7 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
     step "service texts search" "the passage found, the other document left, bad body 400" texts_search
     step "relay settings from anywhere on the Wi-Fi" 'web 200, lan 200, test 200, mac 200' relay_guard
     step "pseudalis closed" 'closed without its folder, page 200, remote 403' pseudalis_closed
+    step "pseudalis folder migration" 'folder and database renamed, base intact, Pseudalis open' pseudalis_migration
     # Un modèle de l'utilisateur n'est pas lu par son chemin : l'application web l'envoie.
     step "service import refusal" '"code":"import_use_upload"' curl -sk --max-time 30 -X POST \
       -H "Content-Type: application/json" -d "{\"path\": \"$MODEL\"}" \

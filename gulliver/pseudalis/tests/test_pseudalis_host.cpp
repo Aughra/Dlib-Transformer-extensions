@@ -284,7 +284,7 @@ int main()
 
     // La base de données : les fiches, les images et l'arborescence du lecteur.
     {
-        store db(join_path(dir, "anonymisation.db"));
+        store db(join_path(dir, "pseudalis.db"));
         file_record r;
         r.source = "shell";
         r.original_name = "CV Jean Dupont.docx";

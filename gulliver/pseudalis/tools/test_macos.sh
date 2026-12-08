@@ -10,7 +10,7 @@
 #
 # Dossier de build par défaut : build/macos-gulliver à la racine du dépôt, la construction unique de Gulliver, dont
 # Anonymisation fait partie depuis 4.0.11.  Les tests du moteur et de l'hôte passent d'abord ;
-# un service d'essai de Gulliver tourne ensuite, avec un dossier de données de l'anonymisation à lui, sur le port
+# un service d'essai de Gulliver tourne ensuite, avec un dossier de données de Pseudalis à lui, sur le port
 # 18444 (PSEUDALIS_TEST_PORT), anonymise et restaure par son interface un texte, un fichier CSV, un
 # nom et l'archive d'un dossier telle que l'application web l'envoie, puis des fichiers et un dossier
 # par son lecteur, dont les originaux reviennent par l'interface, une archive extraite sur le
@@ -71,15 +71,15 @@ step "unicode fingerprint" "all checks passed" "$BUILD/tests/test_pseudalis_unic
 # Les petits travaux du test (JSON, adresses, archives ZIP), en C++ depuis Pseudalis 3.4.0 : tools/pseudalis_essai.cpp.
 ESSAI=$BUILD/tools/pseudalis_essai
 
-# L'anonymisation garde ses données dans anonymisation/, sous le dossier de Gulliver, qui l'ouvre parce que ce
+# Pseudalis garde ses données dans pseudalis/, sous le dossier de Gulliver, qui l'ouvre parce que ce
 # dossier existe (8.0.0).
 GULLIVER_DIR=$WORK/gulliver-home
-HOME_DIR=$GULLIVER_DIR/anonymisation
+HOME_DIR=$GULLIVER_DIR/pseudalis
 mkdir -p "$HOME_DIR"
 cat > "$HOME_DIR/settings.json" <<EOF
 {"port": $PORT, "drive_letter": "A", "gulliver": "off"}
 EOF
-# L'anonymisation ouverte dans le service de Gulliver (Pseudalis 4.0.0) : le service d'essai, hors ligne, a son
+# Pseudalis ouvert dans le service de Gulliver (Pseudalis 4.0.0) : le service d'essai, hors ligne, a son
 # propre dossier de données, et la sert sous /pseudalis.  Son certificat est vérifié par -k : le portier TLS de Gulliver tient
 # son identité dans le trousseau, pas dans un fichier.
 echo "{\"port\": $PORT, \"offline\": true, \"default_model\": false}" > "$GULLIVER_DIR/settings.json"
