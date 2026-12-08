@@ -1,3 +1,27 @@
+## 2026-12-08 — Convertir les quatre tableaux de l'attention en tampons du GPU (Gulliver 9.0.6)
+
+- **Quoi** : dans l'atelier d'entraînement, `q`, `k`, `v` et `P` (requêtes, clés, valeurs, scores) sortent de la
+  liste des `std::vector<R>` de `struct garde` et deviennent des `atelier::tampon<R>`, donc de la mémoire visible
+  du GPU. Aucun calcul déplacé : c'est l'étape 1 du pas 1 du portage de l'attention, et un préalable à l'étape 2.
+  `resize` devient `dimensionner` aux trois projections ; `assign` garde sa signature. Le commentaire de l'étape 4a,
+  qui affirmait que `P` « n'a aucune raison de prendre la mémoire du GPU », est réécrit : cette raison existe
+  désormais, et la mémoire étant unifiée, la quantité ne change pas.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `gulliver/common/version.h`, `gulliver/CMakeLists.txt`,
+  `gulliver/web/openapi.json`, `gulliver/pseudalis/web/openapi.json`, `gulliver/web/changelog.md`,
+  `logs/plan-x9-attention-gpu.md`, `logs/reprise.md`.
+- **Pourquoi** : les six produits de l'attention ne peuvent partir au GPU que si leurs opérandes y sont. Le faire
+  à part, sans rien porter, permet de le vérifier au chiffre près — ce que l'étape 2 ne permettra plus, MPS ne
+  sommant pas dans l'ordre d'Accelerate.
+- **Étapes** : plan de codage relu trois fois (surface relevée par `grep` : onze sites d'appel, aucun itérateur,
+  aucune copie) ; construction 0 erreur ; `verifier` inchangé (6,97e-07 / 1,1e-05 / 0 / 1,26e-12) ; **dix pas
+  identiques chiffre pour chiffre** contre `atelier_eleve_ref`, le binaire 8.6.1 d'avant tout le chantier, aux
+  quatre tours ; aucun message de repli du tampon, donc les 28 tampons de `P` sont bien sur le GPU ;
+  `test_atelier_tampon`, `test_metal` et `test_openapi gulliver` passés ; mesure alternée à quatre tours contre un
+  binaire 9.0.5 recompilé pour l'occasion — 65,5 s contre 65,0 s, recouvrement complet, donc inchangée. La
+  première série alternée comparait par erreur au 8.6.1 (64 s contre 142 s, soit le gain du chantier entier et non
+  celui de la conversion) : témoin refait avant de rien conclure. Plan de codage de l'étape 2 écrit, relu trois
+  fois, avec l'épreuve des descripteurs MPS en tête.
+
 ## 2026-12-08 — Séparer les produits du softmax dans le relevé de l'attention (9.0.5)
 
 - **Quoi** : les deux régions parallèles de l'attention étaient chronométrées en bloc. Des compteurs partagent

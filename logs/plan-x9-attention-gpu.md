@@ -284,3 +284,203 @@ Ordre du pas 1, et ce qui se vérifie à chaque étape :
 
 Le pas 1 ne se mesure pas sur une machine qui vient d'enchaîner des relevés : la charge était à 6,8 après ceux de
 cette séance, et une mesure alternée dans ces conditions ne vaut rien.
+
+---
+
+# Pas 1, étape 1 : convertir `q`, `k`, `v` et `P` en tampons (plan de codage, 2026-12-08)
+
+Aucun calcul ne change : seul l'allocateur de quatre tableaux change. C'est un préalable au portage, pas un
+portage, et il se vérifie donc au chiffre près.
+
+## Ce que le relevé du code donne comme surface exacte
+
+Un seul fichier touché : `gulliver/atelier/eleve.cpp`. Onze sites d'appel, tous relevés par `grep` :
+
+| Site | Ligne | Ce qui change |
+|---|---|---|
+| `struct garde` | 662 | `q, k, v, P` sortent de la liste des `std::vector<R>` |
+| commentaire de l'étape 4a | 673-675 | la phrase sur `P` devient fausse : à réécrire |
+| `G.q/k/v.resize(…)` | 938-940 | `resize` → `dimensionner` |
+| `G.P.assign(H·T·T, 0)` | 946 | inchangé : `tampon::assign(n, v)` a la même signature |
+| sept `.data()` | 941-944, 951, 953, 967, 1258, 1260, 1273, 1274 | inchangés |
+
+Aucun autre usage : ni itérateur, ni `size()`, ni copie, ni passage par valeur. C'est ce qui rend l'étape sûre.
+
+## L'ordre, et ce qui se vérifie à chaque arrêt
+
+1. **Déplacer les quatre membres** dans un bloc `atelier::tampon<R> q, k, v, P;` précédé de son commentaire.
+2. **Réécrire le commentaire de l'étape 4a** : il affirme que `P` « n'a aucune raison de prendre la mémoire du
+   GPU », ce que cette étape contredit. Dire ce qui a changé (les produits de l'attention y vont) et ce qui
+   reste vrai (la mémoire est unifiée, donc la quantité ne change pas).
+3. **`resize` → `dimensionner`** aux trois lignes de `q`, `k`, `v`.
+4. **Construire.** *Critère* : 0 erreur.
+5. **`atelier_eleve verifier`.** *Critère* : 6,97·10⁻⁷ / 1,1·10⁻⁵ / 0 / 1,26·10⁻¹², inchangés.
+6. **Dix pas**, binaire neuf contre `atelier_eleve_ref` gardé exprès. *Critère* : perte, accord et norme des
+   gradients **identiques chiffre pour chiffre** sur les dix lignes.
+7. **Mesure alternée** du temps du pas, quatre tours A/B dans la même séance, charge relevée. *Critère* : pas
+   d'écart hors du bruit. Une conversion qui coûterait du temps serait un défaut à comprendre avant d'aller plus
+   loin, et non une étape à garder.
+
+## Ce qui pourrait casser ailleurs, et pourquoi ce ne sera probablement pas le cas
+
+- **Le repli silencieux.** `tampon` se replie sur la mémoire ordinaire quand le GPU refuse l'allocation, et le dit
+  une fois. Il faut donc **lire la sortie** du pas 6, pas seulement ses chiffres : un repli rendrait l'étape 2
+  inopérante sans rien casser. Vingt-huit tampons `P` de 10,2 Mo (T = 400) ou 67,1 Mo (T = 1 024) sont loin de
+  `max_buffer_bytes()` sur 64 Go, mais c'est à la sortie de le dire.
+- **La copie interdite.** `tampon` n'est pas copiable. `garde` en contient déjà six depuis l'étape 4a, donc elle
+  est déjà non copiable et déplaçable, et `g_.resize(f.L)` s'en contente déjà : rien ne change de ce côté.
+- **`assign` ne remplit pas une mémoire neuve de zéros**, là où `std::vector::assign` fait toujours son `memset`.
+  Le comportement observable est identique — une page neuve est à zéro —, et c'est au mieux un `memset` de 10 Mo
+  économisé à la première leçon. Cela ne peut donc pas changer un chiffre, mais c'est la seule différence de
+  sémantique de l'étape, et elle méritait d'être nommée.
+
+## Relecture 1 — ce qu'elle retire
+
+Le plan prévoyait de convertir **aussi** `dP`, `dq`, `dk` et `dv`, les tableaux du retour. **Retiré.** `dP` est
+déclaré **à l'intérieur** du lambda de `pour(f.KVH, …)` : c'est un tableau par fil, et un tampon GPU par fil est
+une autre question — celle que l'étape 3 devra trancher. Les mélanger ici ferait d'une conversion vérifiable au
+bit un changement de structure. `dq`, `dk` et `dv` sont déjà des tampons depuis l'étape 8.
+
+Retiré aussi un relevé de la mémoire GPU totale avant et après : la mémoire est unifiée, l'étape 2 du chantier
+l'a déjà établi en y mettant les poids, et un relevé qui ne peut rien réfuter n'est pas une vérification.
+
+## Relecture 2 — ce qu'elle ajoute
+
+- **Le pas 6 compare à un binaire, pas à un journal.** `atelier_eleve_ref` existe dans `build/macos-gulliver/bin/`
+  et c'est lui qu'il faut lancer dans la même séance : comparer les dix pas d'aujourd'hui à un journal d'avant-hier
+  ne compare rien, le corpus étant lu dans le même ordre mais la machine n'étant pas la même. C'est la leçon
+  écrite au plan de l'étape 2 du chantier.
+- **Le nom du modèle de sortie.** Les dix pas écrivent un GGUF ; il doit porter un nom neuf
+  (`…-pas1-etape1.gguf`), jamais `granite-4.0-350m-eleve4.gguf`, que l'humain n'a pas encore installé et dont il
+  n'existe qu'un exemplaire.
+- **Le pas 7 ne se mesure que sur une machine calme** : charge relevée avant, et sous 2,5.
+
+## Relecture 3 — ce qu'elle change
+
+L'ordre des pas 5 et 6 était inversé : `verifier` contrôle les gradients sur un modèle minuscule en quelques
+secondes, les dix pas demandent plusieurs minutes. Un `verifier` qui échoue épargne donc les dix pas, et il passe
+devant — c'est l'ordre ci-dessus.
+
+Et le critère du pas 7 était écrit « durée inchangée », ce qui n'est pas mesurable : deux mesures ne sont jamais
+égales. Il devient « pas d'écart hors du bruit », le bruit étant celui que les quatre tours montrent eux-mêmes.
+Une conversion d'allocateur ne peut de toute façon gagner ou perdre que ce que l'allocation coûte, et
+`dimensionner` ne réalloue pas d'une leçon à l'autre : l'attente est l'égalité, et c'est elle qu'on vérifie.
+
+---
+
+# Pas 1, étape 2 : les deux produits de l'aller en lots (plan de codage, 2026-12-08)
+
+## Ce que le pas 0 n'a pas mesuré, et qui décide de tout
+
+Le banc du pas 0 range « une tête après l'autre dans le même tampon » : ses matrices sont **contiguës**,
+`matrixBytes = rows · rowBytes`. Le vrai code ne ressemble pas à cela, et c'est le relevé qui le dit :
+
+| Opérande | Dans le vrai code | Descripteur du lot |
+|---|---|---|
+| `q` | tête `h` à `q + h·hd`, lignes de `Dq` | `x_stride = Dq`, `x_matrix = hd` → **matrices qui se chevauchent** |
+| `k`, `v` | tête de clés `kg = h/grp`, partagée par `grp` têtes | `w_matrix = 0` → **la même matrice répétée** |
+| `P` | tête `h` à `h·T·T`, lignes de `T` | contigu, comme au banc |
+| `O` | tête `h` à `h·hd`, lignes de `Dq` | chevauchant, comme `q` |
+
+Deux descripteurs que MPS n'a jamais vus de nous : `matrixBytes` plus petit que `rows · rowBytes`, et
+`matrixBytes = 0`. Rien ne dit qu'il les accepte, et un refus ou un résultat faux ici n'est pas un détail : c'est
+l'étape entière. **Donc l'étape 2 commence par une épreuve, pas par un portage** — comme l'étape 3b, qui avait
+éprouvé dans un test que MPS accepte un résultat de 100 352 lignes avant de s'engager sur 3d.
+
+## L'ordre
+
+1. **2a — éprouver les deux descripteurs** dans `test_atelier_tampon` : un lot de `H` produits aux formes de
+   l'attention, opérande gauche entrelacé (`x_matrix = hd < rows · x_stride`) et opérande droit répété
+   (`w_matrix = 0`), comparé au même calcul fait tête par tête par Accelerate. *Critère* : écart relatif nul ou de
+   l'ordre de 10⁻⁷, et aucun message de MPS. Si MPS refuse, la parade est nommée d'avance (ci-dessous) et le plan
+   continue sans elle.
+2. **2b — `produit_gpu_lot()`** dans `calcul`, à côté de `produit_gpu()` : même rôle, `gemm_batch` au lieu de
+   `gemm`, même `cmd_`, donc même `attendre_gpu()` et même `envoyer_gpu()`. Rien de neuf dans le pont Metal :
+   `gemm_batch` y est depuis la 9.0.4.
+3. **2c — sortir de la région parallèle.** Aujourd'hui `pour(H, …)` contient produit, softmax, produit. Après :
+   un lot pour les scores, une attente, `pour(H, softmax)`, un lot pour la sortie, une attente. C'est bien parce
+   qu'une liste de commandes Metal ne se partage pas entre fils qu'on en sort : le portage ne contourne pas le
+   risque 6 du plan de l'étape 4, il le résout.
+4. **2d — le témoin.** `ATELIER_ATTN_GPU=0` rend les deux produits au processeur **dans le même binaire**, comme
+   les onze étapes précédentes. Sans témoin, une mesure alternée compare deux binaires, c'est-à-dire deux
+   compilations, et non un changement.
+5. **2e — vérifier**, dans cet ordre : `verifier`, puis dix pas témoin contre dix pas GPU, puis la mesure alternée
+   à quatre tours. *Critères* : la perte à 0,0001 près et l'accord à 0,03 point, le bit n'étant plus tenable dès
+   que MPS somme (critère du chantier depuis le 2026-12-08) ; et un écart de vitesse sans chevauchement.
+
+## La parade, si MPS refuse un descripteur
+
+Dupliquer `k` et `v` en « une copie par tête de requête » dans deux tampons de travail de `T · Dq` : les
+descripteurs redeviennent réguliers et distincts. Coût : `2 · T · Dq` flottants copiés par couche, 3,3 Mo à
+T = 400, soit 92 Mo par passe pour 28 couches — de l'ordre du centième de seconde, contre les 9,85 s que
+l'attention coûte. C'est une parade chère en lignes de code, pas en temps.
+
+## Ce qui pourrait casser ailleurs
+
+- **Le pipeline des leçons.** Sous l'étape 11, deux `calcul<float>` vivent en parallèle sur deux fils, chacun avec
+  **son** `cmd_` : relevé et vérifié dans le code (`c` et `c2`, `cmd_` membre de `calcul`). Les lots de
+  l'attention s'y rangent comme les produits déjà portés, et il n'y a pas de liste partagée à craindre.
+- **Le repli.** `gpu_possible()` répond pour un produit ; il faudra qu'il réponde pour **le lot entier**, et selon
+  la règle « tous ou aucun » de l'étape 4b : un repli partiel sur des produits qui accumulent (`dv`, `dk` au
+  retour) compterait deux fois un gradient. À l'aller, `S` et `O` s'écrivent avec `beta = 0` et ne courent pas ce
+  risque — mais la fonction doit être écrite pour le retour dès maintenant.
+- **Le seuil `ATELIER_GPU_MIN`.** Un produit de l'attention fait 20 MFLOP, loin sous les 100 millions de termes du
+  garde-fou ; le lot en fait `H` fois plus. C'est le lot qu'il faut comparer au seuil, pas le produit, sinon
+  l'étape ne s'allumera jamais.
+
+## Relecture 1 — ce qu'elle retire
+
+Le plan portait les deux produits de l'aller **et** ceux du retour d'un seul tenant, pour « n'avoir qu'une mesure
+à faire ». **Retiré** : le retour écrit dans `dP`, qui est un tableau **par fil** déclaré dans le lambda, et le
+sortir de la région parallèle demande un `dP` par tête (H · T · T, autant que `P`) ou une réorganisation. C'est
+une décision à prendre sur une mesure, pas sur un pressentiment, et l'aller la donnera.
+
+Retirée aussi une « mesure du coût de l'attente » : l'étape 9 l'a déjà chiffrée à 0,015 ms, et le plan de la 9.0.4
+en a tiré 1,7 ms par leçon pour 112 attentes. La remesurer ne réfuterait rien.
+
+## Relecture 2 — ce qu'elle ajoute
+
+- **Le pas 2a est un test, pas un banc** : il doit vivre dans `test_atelier_tampon` et donc dans le test complet,
+  parce qu'un descripteur que MPS accepte aujourd'hui est un descripteur qu'une version de macOS peut refuser
+  demain, et le portage en dépend entièrement.
+- **Le relevé « produits / softmax » de la 9.0.5 doit continuer de fonctionner après le portage.** Les
+  `chrono_part` de l'aller enveloppent les produits tête par tête ; après le lot, il n'y a plus de produit dans la
+  région parallèle. Les compteurs sont à déplacer avec le code, sinon le relevé mentira — et c'est précisément lui
+  qui dira si le gain manquant vient du softmax resté au processeur.
+- **Le nom du témoin se lit une fois.** Comme `pipeline`, par une lambda `const bool` à l'ouverture du fichier,
+  jamais `getenv` dans la boucle.
+
+## Relecture 3 — ce qu'elle change
+
+L'ordre des pas 2c et 2d était inversé : le témoin venait après le portage. **Changé** : le témoin s'écrit
+**avec** le portage, dans le même commit, parce que le code qui reste au processeur est celui qu'on déplace — le
+garder sous un `if` est le seul moyen de ne pas l'écrire deux fois, et c'est ainsi que les onze étapes l'ont fait.
+
+Et le critère de 2e disait « perte identique ». **Changé** en « 0,0001 de perte et 0,03 point d'accord », qui est
+le critère du chantier depuis que MPS somme : écrire « identique » aurait fait échouer une étape juste.
+
+## Résultat de l'étape 1 (Gulliver 9.0.6, 2026-12-08)
+
+Fait tel que le plan l'écrivait, sans écart. `q`, `k`, `v` et `P` sont des `atelier::tampon<R>` ; `resize` est
+devenu `dimensionner` aux trois projections ; `assign` n'a pas changé de signature ; les sept `.data()` sont
+intacts ; le commentaire de l'étape 4a est réécrit.
+
+| Contrôle | Résultat |
+|---|---|
+| Construction | 0 erreur |
+| `atelier_eleve verifier` | 6,97·10⁻⁷ / 1,1·10⁻⁵ / 0 / 1,26·10⁻¹², inchangés |
+| Dix pas contre `atelier_eleve_ref` (8.6.1, **avant tout le chantier**) | **identiques chiffre pour chiffre**, et les quatre tours identiques entre eux |
+| Message de repli du tampon | **absent** : les 28 tampons de `P` sont bien sur le GPU |
+| `test_atelier_tampon`, `test_metal`, `test_openapi gulliver` | tous les contrôles passés |
+
+**Vitesse, quatre tours alternés contre le binaire 9.0.5 fabriqué pour l'occasion** (charges 3,8 à 7,9, dix pas
+chacun) : 9.0.5 **64 / 67 / 65 / 66 s** (65,5), conversion **65 / 65 / 65 / 65 s** (65,0). Recouvrement complet,
+donc **aucun écart hors du bruit** — ce que le critère demandait, et ce qu'un changement d'allocateur devait
+donner, `dimensionner` ne réallouant pas d'une leçon à l'autre.
+
+**Une faute de méthode rattrapée en cours de route** : la première série alternée comparait le binaire neuf à
+`atelier_eleve_ref`, qui est le **8.6.1**, c'est-à-dire d'avant tout le chantier — 64 s contre 142 s. Cet écart
+mesure les onze étapes du chantier, pas la conversion, et l'annoncer comme un gain aurait été une erreur grossière.
+Le bon témoin a donc été recompilé (`git stash` sur le seul fichier touché), et c'est lui qui donne le chiffre
+ci-dessus. La première série garde son utilité, et elle est même le contrôle le plus fort du lot : c'est elle qui
+dit que les dix pas sont identiques à ceux d'avant le chantier.

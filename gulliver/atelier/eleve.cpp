@@ -659,7 +659,7 @@ namespace
         // Ce que la passe avant garde, par couche.
         struct garde
         {
-            std::vector<R> x, r1, q, k, v, P, xm, r2;
+            std::vector<R> x, r1, xm, r2;
             /*
                 xn et O deviennent des tampons à l'étape 8 : ce sont les opérandes des quatre gradients de poids de
                 l'attention (dW_q, dW_k, dW_v lisent xn, dW_o lit O), que cette étape confie au GPU.  Ils
@@ -670,11 +670,20 @@ namespace
             /*
                 Les trois tableaux du MLP (chantier X9, étape 4a) : la norme d'entrée, et les deux projections que
                 la porte SiLU combine.  Ce sont des tampons parce qu'ils sont opérandes des neuf produits du MLP,
-                que l'étape 4b porte sur le GPU.  Les autres tableaux de la garde ne servent qu'à l'attention, qui
-                reste sur le processeur — et P, qui pèse H · T · T flottants, soit 1,8 Go pour les 28 couches, n'a
-                aucune raison de prendre la mémoire du GPU.
+                que l'étape 4b porte sur le GPU.
             */
             atelier::tampon<R> xn2, g, u;
+            /*
+                Les quatre tableaux de l'attention (chantier X9, pas 1) : les requêtes, les clés, les valeurs et
+                les scores.  Ils étaient de la mémoire ordinaire tant que l'attention restait sur le processeur, et
+                un commentaire de l'étape 4a disait même que P, qui pèse H · T · T flottants — 0,29 Go pour les 28
+                couches à T = 400, 1,88 Go à T = 1 024 —, n'avait aucune raison de prendre la mémoire du GPU.  Le
+                pas 1 y porte les six produits de l'attention, et cette raison existe donc.  Ce n'est pas un
+                surcoût : la mémoire de cette machine est unifiée, un tampon Metal est la même mémoire qu'un
+                std::vector occuperait, et le softmax continue de lire et d'écrire P sur le processeur sans aucune
+                copie, entre deux produits que le GPU fait sur le même tableau.
+            */
+            atelier::tampon<R> q, k, v, P;
             /*
                 s = silu(g)·u, **gardé** depuis l'étape 10 au lieu d'être refait à la passe arrière : le relevé du
                 pas 0 donnait 1,724 s au recalcul contre 0,726 s au même calcul à l'aller, parce qu'au retour g et
@@ -935,9 +944,9 @@ namespace
                 G.r1.resize(static_cast<size_t>(T));
                 G.xn.dimensionner(static_cast<size_t>(T * D));
                 rmsnorm(x_.data(), w.p(c.an), G.xn.data(), G.r1.data(), T);
-                G.q.resize(static_cast<size_t>(T * Dq));
-                G.k.resize(static_cast<size_t>(T * Dkv));
-                G.v.resize(static_cast<size_t>(T * Dkv));
+                G.q.dimensionner(static_cast<size_t>(T * Dq));
+                G.k.dimensionner(static_cast<size_t>(T * Dkv));
+                G.v.dimensionner(static_cast<size_t>(T * Dkv));
                 mm(false, true, T, Dq, D, R(1), G.xn.data(), D, w.p(c.wq), D, R(0), G.q.data(), Dq);
                 mm(false, true, T, Dkv, D, R(1), G.xn.data(), D, w.p(c.wk), D, R(0), G.k.data(), Dkv);
                 mm(false, true, T, Dkv, D, R(1), G.xn.data(), D, w.p(c.wv), D, R(0), G.v.data(), Dkv);

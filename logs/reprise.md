@@ -4,6 +4,26 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.0.6 — les quatre tableaux de l'attention prennent leur mémoire au GPU.** Étape 1 du
+  pas 1 du portage : `q`, `k`, `v` et `P` deviennent des `atelier::tampon<R>` dans `struct garde`, **sans qu'un
+  seul calcul soit déplacé**. Fait à part exprès, parce que c'est la dernière étape du portage qui puisse se
+  vérifier **au chiffre près** : dès l'étape 2, MPS sommera, et le critère retombera à 0,0001 de perte. **Dix pas
+  identiques chiffre pour chiffre** contre `atelier_eleve_ref`, le binaire **8.6.1 d'avant tout le chantier**, aux
+  quatre tours, et les quatre tours identiques entre eux ; `verifier` inchangé ;
+  `test_atelier_tampon`/`test_metal`/`test_openapi` passés. **Aucun repli** : le message « le GPU refuse un tampon
+  de … Mio » est absent, donc les 28 tampons de `P` (0,29 Go à T = 400, 1,88 Go à T = 1 024) sont bien sur le GPU
+  — et ce n'est pas un surcoût, la mémoire étant unifiée : l'allocateur change, pas la quantité, comme l'étape 2
+  du chantier l'avait établi pour les poids. **Vitesse inchangée**, ce que le critère demandait : quatre tours
+  alternés contre un binaire 9.0.5 recompilé pour l'occasion, 64/67/65/66 s contre 65/65/65/65 s, recouvrement
+  complet. **Une faute de méthode rattrapée** : la première série comparait au `_ref` 8.6.1 (64 s contre 142 s) —
+  cet écart mesure les onze étapes du chantier, pas la conversion ; le bon témoin a été recompilé avant de rien
+  conclure. **Prochain pas : l'étape 2**, les deux produits de l'aller en lots — et son plan commence par une
+  **épreuve**, pas par un portage : le banc du pas 0 rangeait les têtes côte à côte, alors que le vrai code
+  entrelace `q` (matrices qui se chevauchent, `x_matrix = hd`) et partage `k`/`v` par groupe (`w_matrix = 0`).
+  Rien ne dit que MPS accepte ces deux descripteurs, et un test doit le dire avant qu'une ligne de portage
+  s'écrive ; la parade, si MPS refuse, est nommée d'avance (dupliquer `k` et `v` par tête de requête, 92 Mo par
+  passe, de l'ordre du centième de seconde). Plans, mesures et réserves : `logs/plan-x9-attention-gpu.md`.
+
 - **2026-12-08 : Gulliver 9.0.5 — ce que le portage de l'attention peut au mieux déplacer : 24 % du pas.** Le
   relevé sépare maintenant, dans les deux régions parallèles de l'attention, les **produits de matrices** du
   **softmax** (causal à l'aller, sa dérivée au retour). Compteurs qui additionnent les fils, comme le relevé par
