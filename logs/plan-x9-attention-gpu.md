@@ -208,3 +208,37 @@ du softmax**, deux produits. Les parties élémentaires resteraient sur le proce
 chiffrées à part aujourd'hui — le relevé ne sépare pas les produits du softmax à l'intérieur des deux régions
 parallèles. **Le pas 1 commence donc par ajouter cette séparation au relevé** : sans elle, on ne saurait pas, après
 le portage, si le gain manquant vient du softmax resté au processeur ou du portage lui-même.
+
+---
+
+## Ce que le portage peut au mieux déplacer (2026-12-08) : 7,5 s sur 9,85, soit 24 % du pas
+
+Le relevé sépare maintenant, dans les deux régions parallèles de l'attention, ce qui est un produit de matrices et
+ce qui n'en est pas. Les compteurs additionnent les fils, comme le relevé par site : seul leur rapport a un sens, et
+le temps mural de la région le ramène en secondes réelles. **Deux passages, proportions identiques au dixième de
+point** (charges 5,43 et 6,82 ; une proportion est peu sensible à la charge, contrairement à un débit) :
+
+| Région | Produits | Softmax | Mural |
+|---|---|---|---|
+| Aller | **66,2 % / 66,4 %** — 3,00 et 3,09 s | 33,8 % / 33,6 % — 1,54 et 1,56 s | 4,54 et 4,65 s |
+| Retour | **84,7 % / 84,7 %** — 4,50 et 4,57 s | 15,3 % / 15,3 % — 0,81 et 0,83 s | 5,31 et 5,40 s |
+
+**Le travail déplaçable est donc de 7,50 à 7,66 s sur les 9,85 s de l'attention, soit environ 24 % du pas** ; le
+softmax et sa dérivée en garderaient 2,35 s (7,5 % du pas). Les produits dominent, et d'autant plus au retour,
+où ils sont quatre contre deux à l'aller.
+
+**Mais 24 % est un plafond de travail déplaçable, et non un gain attendu.** La différence est celle qui a renversé
+l'étape 0 puis l'étape 8, et elle doit être écrite avant le portage :
+
+- L'attention est sur le **chemin critique** : le softmax attend les scores, la sortie attend le softmax. Confier
+  les produits au GPU n'y « libère » donc pas le processeur comme à l'étape 8 — il attend le résultat. À ce
+  compte, le gain ne serait que la différence de débit, soit **l'égalité sur les scores** (×0,97) et **+62 % sur la
+  sortie** aux longueurs réelles : peu de chose.
+- **Sauf que le pipeline des leçons change la question.** Depuis l'étape 11, un second fil prépare la leçon
+  suivante pendant que le fil principal fait la passe arrière. Les cœurs que l'attention du fil principal occupe
+  aujourd'hui sont donc des cœurs que le second fil n'a pas. Les rendre peut valoir davantage que la différence de
+  débit — ou rien, si la mémoire ou l'ordonnancement devient le facteur limitant.
+
+Aucun des deux raisonnements ne décide : **seule une mesure alternée avec témoin le fera**, sur le pas entier, avec
+un `ATELIER_ATTN_GPU=0` qui rende les produits au processeur dans le même binaire. C'est la règle que les onze
+étapes du chantier ont suivie, et la seule qui ait jamais tranché juste ici.

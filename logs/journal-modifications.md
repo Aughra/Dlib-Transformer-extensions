@@ -1,3 +1,19 @@
+## 2026-12-08 — Séparer les produits du softmax dans le relevé de l'attention (9.0.5)
+
+- **Quoi** : les deux régions parallèles de l'attention étaient chronométrées en bloc. Des compteurs partagent
+  maintenant chaque région entre ses produits de matrices et son travail élémentaire, et le relevé en donne les
+  parts et les secondes réelles. Résultat, sur deux passages aux proportions identiques au dixième de point : les
+  produits font **66,3 %** de l'aller et **84,7 %** du retour, soit **7,5 s sur 9,85**, environ **24 % du pas**.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `logs/plan-x9-attention-gpu.md`, `gulliver/web/changelog.md`,
+  `logs/reprise.md`, la version (9.0.5).
+- **Pourquoi** : sans ce partage, un portage des produits sur le GPU laisserait ignorer si un gain manquant vient
+  du softmax resté au processeur ou du portage lui-même. La réserve est consignée dans le plan : 24 % est un
+  plafond de travail déplaçable, non un gain attendu, l'attention étant sur le chemin critique.
+- **Étapes** : plan court déclaré (ajout d'instrument sous relevé seulement) ; compteurs et affichage ; deux
+  passages ; construction 0 erreur ; `test_openapi gulliver` passé ; `atelier_eleve verifier` inchangé.
+
+---
+
 ## 2026-12-08 — Le produit par lots débloque l'attention sur le GPU (9.0.4)
 
 - **Quoi** : `gemm_batch()` ajouté au pont Metal — un produit répété sur un lot de matrices espacées dans les mêmes

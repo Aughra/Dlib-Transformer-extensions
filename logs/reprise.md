@@ -4,6 +4,25 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.0.5 — ce que le portage de l'attention peut au mieux déplacer : 24 % du pas.** Le
+  relevé sépare maintenant, dans les deux régions parallèles de l'attention, les **produits de matrices** du
+  **softmax** (causal à l'aller, sa dérivée au retour). Compteurs qui additionnent les fils, comme le relevé par
+  site : seul leur rapport a un sens, le temps mural de la région le ramenant en secondes. **Deux passages,
+  proportions identiques au dixième de point** : produits **66,2 / 66,4 %** à l'aller (3,00 et 3,09 s réelles) et
+  **84,7 / 84,7 %** au retour (4,50 et 4,57 s) — les produits y sont quatre contre deux à l'aller. **Travail
+  déplaçable : 7,50 à 7,66 s sur les 9,85 s de l'attention, soit ~24 % du pas** ; le softmax en garderait 2,35 s
+  (7,5 %). **Réserve écrite avant le portage, et c'est la plus importante** : 24 % est un plafond de travail
+  déplaçable, **pas un gain attendu**. L'attention est sur le **chemin critique** (le softmax attend les scores,
+  la sortie attend le softmax), donc porter les produits n'y « libère » pas le processeur comme à l'étape 8 : à ce
+  compte, le gain ne serait que la différence de débit, soit l'**égalité** sur les scores et **+62 %** sur la
+  sortie aux longueurs réelles. **Mais le pipeline des leçons change la question** : depuis l'étape 11, un second
+  fil prépare la leçon suivante, et les cœurs que l'attention occupe sont des cœurs qu'il n'a pas ; les rendre peut
+  valoir plus que la différence de débit — ou rien, si la mémoire devient limitante. **Aucun des deux
+  raisonnements ne décide** : il faudra une mesure alternée sur le pas entier, avec un témoin `ATELIER_ATTN_GPU=0`
+  dans le même binaire, comme les onze étapes précédentes. **Prochain pas** : le portage de l'aller (`S = Q·Kᵀ` en
+  un lot, attendre, softmax sur le processeur, `O = P·V` en un lot), avec son témoin, puis sa mesure alternée ; si
+  elle gagne, le retour et ses quatre produits. Plan, mesures et réserves : `logs/plan-x9-attention-gpu.md`.
+
 - **2026-12-08 : Gulliver 9.0.4 — le produit par lots débloque l'attention sur le GPU, sans un noyau Metal.** Le
   pas 0 avait montré MPS deux à trois fois plus lent que le processeur sur les produits de l'attention, et
   soupçonné la cause : seize petits noyaux à la file ne remplissent pas la puce. **Vérifié, et c'était bien ça.**

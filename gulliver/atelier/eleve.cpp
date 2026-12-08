@@ -170,6 +170,30 @@ namespace
     std::atomic<int64_t> trous_perdus_ns{ 0 };     // les trous qu'aucun site ne réclame (contrôle d'intégrité)
     std::atomic<int64_t> chevauchements_ns{ 0 };   // la part négative, pour information
 
+    /*
+        Dans les deux régions de l'attention, ce qui est un produit de matrices et ce qui n'en est pas (le softmax
+        causal à l'aller, sa dérivée au retour).  Ces compteurs **additionnent les fils**, comme le relevé par site :
+        seul leur rapport a un sens, et le temps mural de la région le ramène en secondes réelles.  Sans cette
+        séparation, un portage des produits sur le GPU laisserait ignorer si le gain manquant vient du softmax resté
+        au processeur ou du portage lui-même.
+    */
+    std::atomic<uint64_t> attn_prod_ns[2]{ { 0 }, { 0 } };   // 0 : passe avant, 1 : passe arrière
+    std::atomic<uint64_t> attn_soft_ns[2]{ { 0 }, { 0 } };
+
+    struct chrono_part
+    {
+        std::atomic<uint64_t>* ou;
+        clock_type::time_point t0;
+        explicit chrono_part(std::atomic<uint64_t>& a)
+            : ou(profil_mm ? &a : nullptr), t0(profil_mm ? clock_type::now() : clock_type::time_point{}) {}
+        ~chrono_part()
+        {
+            if (ou)
+                *ou += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    clock_type::now() - t0).count());
+        }
+    };
+
     struct chrono_mural
     {
         int lequel;
@@ -239,6 +263,7 @@ namespace
         for (site_mm& s : sites_mm) { s.ns = 0; s.appels = 0; s.termes = 0; }   // la ligne reste : le site est le même
         mural_tetes[0] = 0;
         mural_tetes[1] = 0;
+        for (int i = 0; i < 2; ++i) { attn_prod_ns[i] = 0; attn_soft_ns[i] = 0; }
         gpu_ns = 0;
         gpu_passes = 0;
         gpu_noyaux = 0;
@@ -290,6 +315,25 @@ namespace
             if (mural > 0) std::printf(" (%.1f %% de l'entraînement)", 100.0 * (av + ar) / mural);
             std::printf("\n  (leurs sites ci-dessus additionnent les fils : leurs secondes ne sont pas comparables"
                         " aux autres, leurs GFLOP/s le sont)\n");
+            /*
+                Ce qui, dans ces deux régions, est un produit de matrices et ce qui n'en est pas.  Les deux
+                compteurs additionnent les fils : seul leur rapport a un sens, et le temps mural de la région le
+                ramène en secondes réelles.  C'est ce partage qui dit ce qu'un portage des produits sur le GPU
+                peut au mieux rendre au processeur, et ce que le softmax garderait.
+            */
+            const char* const quand[2] = { "aller", "retour" };
+            const double murals[2] = { av, ar };
+            for (int i = 0; i < 2; ++i)
+            {
+                const double pr = static_cast<double>(attn_prod_ns[i].load());
+                const double so = static_cast<double>(attn_soft_ns[i].load());
+                if (pr + so <= 0 || murals[i] <= 0) continue;
+                const double part = pr / (pr + so);
+                std::printf("    %-7s produits %.1f %% (%.3f s réelles), softmax %.1f %% (%.3f s) :"
+                            " un portage des produits rendrait au mieux %.3f s\n",
+                            quand[i], 100.0 * part, murals[i] * part, 100.0 * (1.0 - part),
+                            murals[i] * (1.0 - part), murals[i] * part);
+            }
         }
         /*
             L'occupation du GPU (étape 11, pas 0).  C'est le chiffre qui dit si porter **plus** de calcul sur le
@@ -905,7 +949,9 @@ namespace
                 pour(H, [&](long h) {
                     const long kg = h / grp;
                     R* P = G.P.data() + static_cast<size_t>(h * T * T);
-                    mm(false, true, T, T, hd, as, G.q.data() + h * hd, Dq, G.k.data() + kg * hd, Dkv, R(0), P, T);
+                    { chrono_part pp(attn_prod_ns[0]);
+                    mm(false, true, T, T, hd, as, G.q.data() + h * hd, Dq, G.k.data() + kg * hd, Dkv, R(0), P, T); }
+                    { chrono_part ps(attn_soft_ns[0]);
                     for (long i = 0; i < T; ++i)
                     {
                         R* row = P + i * T;
@@ -916,8 +962,9 @@ namespace
                         const R inv = R(1) / sum;
                         for (long j = 0; j <= i; ++j) row[j] *= inv;
                         for (long j = i + 1; j < T; ++j) row[j] = 0;
-                    }
-                    mm(false, false, T, hd, T, R(1), P, T, G.v.data() + kg * hd, Dkv, R(0), G.O.data() + h * hd, Dq);
+                    } }
+                    { chrono_part pp(attn_prod_ns[0]);
+                    mm(false, false, T, hd, T, R(1), P, T, G.v.data() + kg * hd, Dkv, R(0), G.O.data() + h * hd, Dq); }
                 }); }
                 a_.dimensionner(static_cast<size_t>(T * D));
                 atelier::tampon<R>& a = a_;
@@ -1209,8 +1256,10 @@ namespace
                     for (long h = kg * grp; h < (kg + 1) * grp; ++h)
                     {
                         const R* P = G.P.data() + static_cast<size_t>(h * T * T);
+                        { chrono_part pp(attn_prod_ns[1]);
                         mm(false, true, T, T, hd, R(1), dO.data() + h * hd, Dq, G.v.data() + kg * hd, Dkv, R(0), dP.data(), T);
-                        mm(true, false, T, hd, T, R(1), P, T, dO.data() + h * hd, Dq, R(1), dv.data() + kg * hd, Dkv);
+                        mm(true, false, T, hd, T, R(1), P, T, dO.data() + h * hd, Dq, R(1), dv.data() + kg * hd, Dkv); }
+                        { chrono_part ps(attn_soft_ns[1]);
                         for (long i = 0; i < T; ++i)
                         {
                             R* dr = dP.data() + i * T;
@@ -1219,9 +1268,10 @@ namespace
                             for (long j = 0; j <= i; ++j) dot += dr[j] * pr[j];
                             for (long j = 0; j <= i; ++j) dr[j] = pr[j] * (dr[j] - dot) * as;
                             for (long j = i + 1; j < T; ++j) dr[j] = 0;
-                        }
+                        } }
+                        { chrono_part pp(attn_prod_ns[1]);
                         mm(false, false, T, hd, T, R(1), dP.data(), T, G.k.data() + kg * hd, Dkv, R(0), dq.data() + h * hd, Dq);
-                        mm(true, false, T, hd, T, R(1), dP.data(), T, G.q.data() + h * hd, Dq, R(1), dk.data() + kg * hd, Dkv);
+                        mm(true, false, T, hd, T, R(1), dP.data(), T, G.q.data() + h * hd, Dq, R(1), dk.data() + kg * hd, Dkv); }
                     }
                 }); }
                 rope(dq.data(), T, H, true);

@@ -2,6 +2,21 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.0.5 — 8 décembre 2026
+
+### Mesures
+
+- **Le relevé de l'atelier sépare, dans l'attention tête par tête, les produits de matrices du softmax.** Les deux
+  régions parallèles de l'attention étaient chronométrées en bloc : on savait qu'elles coûtent 31,9 % du pas, pas
+  ce qui s'y passe. Les compteurs ajoutés partagent chaque région entre ses produits et son travail élémentaire (le
+  softmax causal à l'aller, sa dérivée au retour), et le relevé en donne les parts et les secondes réelles.
+- **Résultat** : les produits font **66,3 %** de l'aller et **84,7 %** du retour, soit environ 7,5 s sur les 9,85 s
+  de l'attention (deux passages, proportions identiques au dixième de point). C'est la mesure qui dira, après un
+  portage des produits sur le GPU, si un gain manquant vient du softmax resté au processeur ou du portage lui-même.
+- Ces compteurs ne tournent que sous le relevé : la mesure de vitesse n'appelle rien de plus.
+
+---
+
 ## 9.0.4 — 8 décembre 2026
 
 ### Performances
