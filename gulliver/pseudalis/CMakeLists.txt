@@ -15,7 +15,7 @@
 # (<build>/tests/test_pseudalis_*) et ses outils (<build>/tools/pseudalis_*).
 
 if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-   message(FATAL_ERROR "Anonymisation is part of the build of Gulliver: cmake -S gulliver")
+   message(FATAL_ERROR "Pseudalis is part of the build of Gulliver: cmake -S gulliver")
 endif()
 
 # Pseudalis porte la version de Gulliver depuis 8.0.0 (common/version.h) : plus de project() à elle.

@@ -4,8 +4,8 @@
 #define PSEUDALIS_COMMON_VERSION_H_
 
 /*
-    Pseudalis de Gulliver (ex-Pseudalis, dont le fork numérotait les versions à part jusqu'à 4.1.1) porte la
-    version de Gulliver depuis 8.0.0 : une seule application, un seul numéro.
+    Pseudalis, dont le fork numérotait les versions à part jusqu'à 4.1.1, porte la version de
+    Gulliver depuis 8.0.0 : une seule application, un seul numéro.
 */
 #include "../../common/version.h"
 

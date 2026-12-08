@@ -2,6 +2,85 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.0.0 — 8 décembre 2026
+
+### Nom
+
+- **Le module d'anonymisation de documents reprend son nom, « Pseudalis ».** Il s'appelait « l'anonymisation
+  de Gulliver » depuis la 8.0.0 (3 décembre). Ce renommage n'avait pas été demandé : la demande portait sur les
+  variables du code, qui devaient prendre le nom de Gulliver, et non sur le nom du module. Le nom « Pseudalis »
+  est rétabli partout : dossier du code, espace de noms, page, interface de programmation, en-têtes, dossier de
+  données, sels de chiffrement, titres et textes affichés. Pseudalis reste une partie de Gulliver, sans version
+  ni service propres, et porte la version de Gulliver.
+
+### Accès et documents
+
+- **Adresses changées.** La page du module est servie sous `/pseudalis/` et son interface sous `/pseudalis/v1/…`
+  (auparavant `/anonymisation/` et `/anonymisation/v1/…`). Un signet enregistré entre le 3 et le 8 décembre doit
+  être repris ; l'ancienne adresse ne répond plus.
+- **En-têtes de réponse renommés** : `X-Pseudalis-Name` et `X-Pseudalis-Report` remplacent `X-Anonymisation-Name`
+  et `X-Anonymisation-Report`. Un programme extérieur qui les lisait doit être adapté.
+- **État du service** : la réponse de `/gulliver/v1/status` porte le champ `pseudalis` au lieu de
+  `anonymisation`, et le code d'erreur du module indisponible est `pseudalis_unavailable`. La route
+  d'administration est `/gulliver/v1/pseudalis`.
+- **Description de l'interface** : les deux fichiers `web/openapi.json` décrivent les nouvelles routes et les
+  nouveaux en-têtes. La passerelle d'Internet classe `/pseudalis` et `/pseudalis/…` comme réservés au Mac et au
+  réseau de la maison, comme avant elle le faisait pour les anciennes adresses.
+
+### Données
+
+- **Le dossier de données se renomme tout seul au démarrage.** `anonymisation/` sous le dossier de Gulliver
+  devient `pseudalis/`, et sa base `anonymisation.db` devient `pseudalis.db`, avec les deux fichiers que SQLite
+  tient à côté d'elle (`-shm` et `-wal`). Le renommage n'a lieu que si le nouveau dossier n'existe pas encore et
+  que l'ancien existe ; s'il échoue, le service le dit dans son journal et laisse le dossier intact plutôt que
+  d'en créer un neuf.
+- **La clé maîtresse se relit sous ses deux marques.** Une clé écrite entre le 3 et le 8 décembre porte la
+  marque `GANK1` ; le module l'accepte, puis la réécrit une seule fois sous la marque `PSDK1`. Aucun octet de la
+  clé elle-même n'est touché.
+- **Le coffre des originaux** accepte de même les deux signatures (`PSDV1` et `GANV1`) et n'écrit plus que la
+  première.
+- **Les marques laissées dans les documents** (dans les propriétés des fichiers Office, dans le catalogue des
+  PDF et dans les relations d'un classeur) sont reconnues sous les deux noms, et écrites sous le nouveau : un
+  document protégé entre le 3 et le 8 décembre est reconnu comme tel, et une seconde protection ne décale pas
+  ses dates deux fois.
+
+### Ce qui est perdu
+
+- **Un pseudonyme calculé entre le 3 et le 8 décembre n'est pas retrouvable depuis cette version.** Les sels de
+  dérivation reprennent leur forme d'avant le 3 décembre (`"Pseudalis key derivation 1"`, `pseudalis.v1|`,
+  `pseudalis.pictures`, `pseudalis.passphrase.v1`), donc la même donnée personnelle ne donne plus le même
+  pseudonyme qu'entre ces deux dates. Vérifié sans conséquence ici : les dix tables de la base et le coffre
+  étaient vides.
+- **Le retour en arrière se fait par le dossier, pas par le programme.** Une version antérieure au 8 décembre,
+  relancée sur un dossier déjà migré, n'y trouverait ni le dossier `anonymisation/` ni une clé maîtresse qu'elle
+  sache lire, et ouvrirait un dossier neuf. Pour revenir en arrière, il faut remettre au dossier et à sa base
+  leurs anciens noms.
+
+### Corrections
+
+- **Le choix de thème de la page du module était perdu.** Il s'enregistre sous une clé que deux fichiers de la
+  page lisent ; le renommage du 3 décembre n'en avait changé qu'un, et la page écrivait sous un nom pour relire
+  sous l'autre. Le thème choisi est de nouveau retenu d'une visite à l'autre.
+- **Les pages d'interface annonçaient un certificat qui n'existe pas.** La page de documentation du module
+  proposait de télécharger `anonymisation-authority.crt` ; le fichier que le service produit s'appelle
+  `gulliver-authority.crt`.
+- **Trois textes nommaient encore l'ancien nom là où le programme attend le nouveau** : le motif que le test
+  complet cherche dans le journal, le préfixe d'une ligne de journal du service, et deux messages d'erreur
+  rendus par l'interface.
+- **Le README du module décrivait le programme Windows de l'original sous un nom qui n'est pas le sien.**
+  Chez l'éditeur de l'original, le module s'appelle Pseudalis et n'a jamais changé de nom : ses chemins, les
+  noms de ses programmes, ses en-têtes, son dossier de données et son nom de produit sont rétablis (54
+  mentions). Un commentaire de construction annonçait de même des cibles qui ne portent plus ce nom.
+
+### Sécurité
+
+- **Aucune route n'a quitté le classement de la passerelle.** Chaque route du module est classée comme
+  réservée ; une route absente de ce classement serait prise pour un fichier de page et servie depuis Internet.
+  Le test du classement (sept contrôles) vérifie les nouvelles adresses et refuse toujours une adresse qui leur
+  ressemble sans en être une.
+
+---
+
 ## 8.11.2 — 8 décembre 2026
 
 ### Corrections

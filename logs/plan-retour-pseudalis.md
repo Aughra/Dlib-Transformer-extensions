@@ -781,3 +781,168 @@ chantier ne nommait pas : les **commentaires du code**.
   `docs/pseudalis/fusion-plan.md` **et** de réécrire son contenu pour qu'il parle de Pseudalis. Le plan de fusion
   décrit un travail **fait** en décembre, sous le nom qu'il portait alors : il suit son dossier, mais son contenu
   est de l'histoire, comme le journal.
+
+---
+
+## Plan de l'étape 7 sur 7 — la version, les notes de version, le blog
+
+Dernière étape. Elle ne change aucun calcul : elle date le chantier, le raconte, et ramasse ce que les six
+premières ont laissé tomber. Relu trois fois ; ce que chaque passe a changé est dit à la fin.
+
+### A. Les résidus des étapes 1 à 6 (avant le numéro de version, pour que la version livrée soit propre)
+
+Le relevé a été fait par `grep -rn "ex-Pseudalis\|Pseudalis (ex" --include=*.md --include=*.h` et par la relecture
+des 21 fichiers où le mot « anonymisation » subsiste hors de `logs/` et de `blog/`.
+
+1. **Cinq parenthèses devenues absurdes.** Avant l'étape 6, cinq phrases disaient « l'anonymisation
+   (ex-Pseudalis) » ; mon remplacement a réécrit le premier mot et laissé la parenthèse, qui dit maintenant
+   « Pseudalis (ex-Pseudalis) ». À reformuler, chacune selon ce qu'elle veut dire :
+   `docs/differences-mac-windows.md:10`, `docs/securite-anssi-pa-119.md:108` et `:149`,
+   `docs/pseudalis/guide.md:3`, `gulliver/pseudalis/common/version.h:7`.
+2. **Une phrase du même tonneau** : `docs/pseudalis/differences-mac-windows.md:5` annonce « dans le fork,
+   Pseudalis est Pseudalis de Gulliver depuis la 8.0.0 ». Dire ce qui est vrai : il fait partie de Gulliver
+   depuis la 7.46.2 et porte sa version depuis la 8.0.0.
+3. **La dernière ligne de `blog/README.md`** : « clos à son épisode 8, quand il est devenu l'anonymisation de
+   Gulliver ». Le fait est exact pour le 3 décembre, mais le sommaire est un document vivant, pas un épisode
+   clos : il doit nommer le module par son nom. « clos à son épisode 8, quand il a été fusionné dans Gulliver ».
+4. **Trois fois « Anonymisation » avec une majuscule, qui nomme le module** et que l'étape 6 n'a pas vues parce
+   qu'elles sont en anglais, dans des messages de construction : `gulliver/CMakeLists.txt:209`
+   (`COMMENT "Copying the page of Anonymisation"`), `gulliver/pseudalis/CMakeLists.txt:18`
+   (`FATAL_ERROR "Anonymisation is part of the build of Gulliver"`),
+   `gulliver/pseudalis/tools/juge_corpus.sh:5` (« que lit Anonymisation »).
+5. **Ce qui reste et doit rester** (relu une à une) : `Readme.md:3` « son anonymisation de documents »,
+   `docs/manuel-gulliver.md:56` « Pseudalis, l'anonymisation des documents »,
+   `gulliver/host/pseudonyms.h:25` « le service d'anonymisation de l'ordinateur »,
+   `gulliver/pseudalis/CMakeLists.txt:4`, `gulliver/pseudalis/tools/pseudalis_essai.cpp:10` « une réponse
+   d'anonymisation » — tous noms communs ; et les mentions de compatibilité
+   (`cloudflare/lib/routes.js:41`, `commun.h`, `pdf_text.h`, `ooxml_anonymizer.h`, `pseudalis.cpp`, les deux
+   `test_macos.sh`, le mémo, le guide, l'ANSSI, `fusion-plan.md`, les notes de version closes), qui nomment la
+   période 8.0.0 à 8.11.2 et sans lesquelles le code ne saurait plus relire ce qu'il a écrit.
+
+*Critère* : plus aucun « ex-Pseudalis », plus aucun « Anonymisation » majuscule hors mention historique ; la liste
+du point 5 inchangée.
+
+### B. Le numéro de version : **majeur**, 8.11.2 → 9.0.0
+
+`build/macos-gulliver/tools/bump_version major`, qui touche `common/version.h`, le `project()` du
+`CMakeLists.txt` et la version des deux `web/openapi.json` (celui de Gulliver et celui de Pseudalis, que la
+construction compare au `version.h`).
+
+Pourquoi majeur, et non mineur : la gestion sémantique réserve le majeur à une rupture, et il y en a cinq, toutes
+visibles de l'extérieur du programme.
+
+| Ce qui rompt | Avant (8.0.0 à 8.11.2) | Après (9.0.0) |
+|---|---|---|
+| Adresse de la page et de l'interface | `/anonymisation/`, `/anonymisation/v1/…` | `/pseudalis/`, `/pseudalis/v1/…` |
+| En-têtes de réponse | `X-Anonymisation-Name`, `X-Anonymisation-Report` | `X-Pseudalis-*` |
+| Champ d'état et code d'erreur | `"anonymisation"`, `anonymisation_unavailable` | `"pseudalis"`, `pseudalis_unavailable` |
+| Dossier de données | `anonymisation/` sous `GULLIVER_HOME` | `pseudalis/`, migré au démarrage |
+| Sels des pseudonymes | `"Gulliver anonymisation key derivation 1"`, `gulliver.anonymisation.v1\|` | `"Pseudalis key derivation 1"`, `pseudalis.v1\|` |
+
+*Critère* : `common/version.h` dit `9.0.0`, la construction passe (c'est elle qui compare les deux descriptions
+d'interface au numéro), et `tests/test_openapi gulliver` reste au vert.
+
+### C. Les notes de version : une section `## 9.0.0`
+
+En tête de `gulliver/web/changelog.md`, au ton professionnel qu'elles ont, avec les rubriques qui servent :
+« Nom », « Accès et documents » (les adresses, les en-têtes, le champ d'état), « Données » (la migration du
+dossier, la clé maîtresse relue sous ses deux marques, les marques des documents reconnues sous les deux noms),
+« Sécurité », « Corrections » (le choix de thème de la page du module, oublié le 3 décembre ; le certificat
+annoncé qui n'existait pas), et **ce qu'un utilisateur perd**, dit sans détour :
+
+- un pseudonyme calculé entre le 3 et le 8 décembre n'est **pas** retrouvable depuis cette version, les sels
+  ayant changé — vérifié sans conséquence ici, les dix tables de la base et le coffre étant vides ;
+- un programme d'avant le 8 décembre, relancé sur le dossier migré, n'y trouverait plus ni le dossier
+  `anonymisation/` ni une clé maîtresse qu'il sache lire : le retour en arrière se fait par le dossier, pas par
+  le binaire.
+
+*Critère* : la section porte le numéro de `version.h` ; aucun chiffre qui ne vienne du journal ou d'une sortie
+réelle.
+
+### D. Les documents vivants que le chantier date
+
+1. `docs/differences-mac-windows.md` : une ligne dans la partie « Interface » pour le retour du nom (ce que fait
+   l'original — le module s'appelle Pseudalis chez Cydral —, ce que fait le fork, pourquoi, gain « — », et
+   « v. 9.0.0 ») ; et la ligne « Dernière mise à jour » passée à 9.0.0.
+2. `docs/pseudalis/differences-mac-windows.md` : même ligne de date.
+3. `docs/manuel-gulliver.md` : « Version décrite » à 9.0.0 — l'adresse de la page du module, que le manuel donne,
+   a changé.
+4. `docs/securite-anssi-pa-119.md` : « Version décrite » à 9.0.0 — les routes citées aux recommandations R4 et
+   R23 ont changé.
+
+*Critère* : aucune de ces quatre lignes ne cite un numéro inférieur à celui de `version.h`.
+
+### E. L'épisode 88 du blog
+
+`blog/88-le-nom-quon-avait-decroche.md`, et sa ligne au sommaire. Forme obligatoire : le titre
+`# Dlib Transformer Extensions sur macOS, épisode 88 : …`, la ligne de citation « Repère de vitesse » (inchangée
+depuis l'épisode 84 : rien ici ne touche un calcul), une ouverture qui renvoie à l'épisode 87, des sections `##`,
+une partie « Pour les curieux » avec les commandes et les relevés, une fin « La suite ».
+
+Ce que l'épisode doit dire, et dire franchement :
+
+- **D'où venait l'erreur.** La demande du 3 décembre était de renommer *les variables* nommées pseudalis, temper
+  et dlib *en gulliver*. Le module a été rebaptisé « l'anonymisation », et le nom étendu au dossier, aux routes,
+  à la page, aux sels et au nom affiché. Personne ne l'avait demandé.
+- **Le mot qui désignait deux choses** : « anonymisation » était à la fois le nom à retirer et le nom commun de
+  ce que le module fait. Image : une entreprise de déménagement qui s'appellerait « Déménagement ».
+- **Les longueurs écrites en dur** : `compare(0, 15, ".anonymisation-")`. Changer le texte sans le nombre donne
+  un code aveugle à sa propre marque, et le compilateur ne dit rien. Image : l'étiquette changée sans changer la
+  fente de la boîte.
+- **Les deux moitiés d'un contrat** : l'adresse servie et le dossier qui la fabrique ; la route et son classement
+  dans la passerelle d'Internet — une route oubliée là est prise pour un fichier de page et servie depuis
+  l'extérieur. Celle-là n'est pas un défaut cosmétique.
+- **Les 27 valeurs des marques de documents**, dont mon relevé n'avait vu que 6 ; retrouvées par une ligne des
+  notes de version de la 8.1.0.
+- **La clé chiffrée**, que le plan du chantier croyait sans enjeu : le module n'acceptait qu'une seule marque, et
+  la clé du dossier réel portait l'autre.
+- **La migration et les deux fichiers d'à côté** : SQLite en mode WAL laisse un `-shm` et un `-wal` ; renommer la
+  base seule ouvre une base vide et emporte les dernières écritures. Trouvé en essayant sur une copie du vrai
+  dossier, pas en relisant le code.
+- **Ma propre faute** : `grep -rl` ne préfixe pas ses résultats par `./` sur cette machine, donc l'exclusion de
+  `logs/` n'excluait rien, et une entrée du journal du 3 décembre s'est retrouvée à dire « `docs/pseudalis/` →
+  `docs/pseudalis/` ».
+- **Les trois erreurs du 3 décembre sur des choses qui décrivaient l'original** : chez Cydral, tout s'appelle
+  toujours `pseudalis` ; le README du module avait été réécrit à tort.
+
+*Critère* : le fichier figure au sommaire, commence par son titre et sa ligne de repère, et ne contient ni
+adresse e-mail, ni chemin `/Users/`, ni clé.
+
+### F. Le journal, la reprise
+
+Une entrée en tête de `logs/journal-modifications.md` pour l'étape 7 et pour le chantier entier (les sept
+commits, ce que chaque étape a trouvé) ; l'entrée de reprise qui clôt le chantier et dit ce qui vient après
+(l'étape suivante de la feuille de route).
+
+### G. L'ordre des vérifications
+
+1. Les corrections de prose (A), puis `bump_version major` (B).
+2. `cmake --build build/macos-gulliver -- -k 0` : la construction compare les descriptions d'interface au
+   numéro ; c'est ici qu'un oubli du bump se voit.
+3. `tests/test_openapi gulliver`, `node --test cloudflare/test/`, les six `test_pseudalis_*`.
+4. Les notes de version, les documents, le blog, le journal, la reprise (C à F) : prose seule, rien à compiler.
+5. `GULLIVER_TEST_PORT=18473 bash gulliver/tools/test_macos_copie.sh` (Gulliver et Pseudalis sur la même copie)
+   et `bash gulliver/tools/page_test/page_test.sh`.
+6. Le vérificateur du sommaire du carnet et celui des liens Markdown : le blog gagne un fichier.
+7. Un commit, un push.
+
+### Ce que les trois relectures ont changé
+
+**Première passe — retirer.** J'avais prévu une entrée dans `docs/notes-pour-l-auteur.md` : retirée. Ce document
+recense ce que le portage révèle **sur le code de l'original**, et une optimisation ou un défaut ; le retour d'un
+nom choisi par le fork n'est ni l'un ni l'autre, et l'original n'a jamais cessé d'appeler son module Pseudalis.
+J'avais aussi prévu une mesure de vitesse avant et après : retirée aussi, le chantier ne touchant aucun calcul —
+le repère de l'épisode reprend celui de l'épisode 84, ce que l'épisode doit dire.
+
+**Deuxième passe — ajouter.** Quatre manques, tous du même genre que ceux que les étapes précédentes ont coûté :
+la dernière ligne de `blog/README.md`, qui nomme le module par le nom retiré dans un document vivant (A.3) ; la
+ligne « Version décrite » du manuel et celle de l'ANSSI, que la règle de CLAUDE.md fait suivre la version dès
+qu'un bouton ou une adresse change (D.3, D.4) ; la phrase de `docs/pseudalis/differences-mac-windows.md` (A.2) ;
+et le fait que c'est la **construction**, non un test, qui compare les deux descriptions d'interface au numéro de
+version — donc qu'elle doit tourner juste après le bump et pas à la fin (G.2).
+
+**Troisième passe — ordonner et durcir.** J'avais mis les corrections de prose après le bump : inversé, pour que
+la version 9.0.0 ne soit pas livrée avec cinq phrases absurdes dedans. J'ai remplacé « expliquer pourquoi majeur »
+par le tableau des cinq ruptures, qui se vérifie ligne à ligne au lieu de se croire. Et j'ai ajouté à la section C
+la liste explicite de **ce qu'un utilisateur perd** : une note de version qui ne dit que ce qu'on gagne est une
+note de version qui mentira le jour où quelqu'un cherchera pourquoi son pseudonyme du 5 décembre ne revient pas.

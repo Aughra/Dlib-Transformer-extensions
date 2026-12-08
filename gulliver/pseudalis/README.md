@@ -1,10 +1,10 @@
-# Anonymisation
+# Pseudalis
 
-> **Fork macOS** (papy cyber) : Anonymisation pour les Mac Apple Silicon seulement. Son application web parle
+> **Fork macOS** (papy cyber) : Pseudalis pour les Mac Apple Silicon seulement. Son application web parle
 > anglais et français seulement ; les modèles de reconnaissance de dlib lisent toujours les autres langues
 > citées plus bas. Le reste de ce document décrit l'original, pour Windows.
 
-Anonymisation protège les données personnelles des documents sur un ordinateur Windows, sur cet ordinateur seul.
+Pseudalis protège les données personnelles des documents sur un ordinateur Windows, sur cet ordinateur seul.
 Un service anonymise les fichiers et les dossiers qu'il reçoit par un lecteur, par des commandes de
 l'Explorateur, par une application web et par une interface locale, et garde leurs originaux chiffrés, pour
 que chacun revienne à la demande depuis n'importe quelle copie de son fichier anonymisé, par les mêmes
@@ -12,7 +12,7 @@ commandes, la même application et la même interface. Il repose sur [`dlib/priv
 les modèles de reconnaissance entraînés pour l'exemple
 [`slm_document_anonymizer_ex`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/examples/slm_document_anonymizer_ex.cpp), que ses moteurs embarquent.
 
-Anonymisation Community, l'édition publiée ici, est écrite par Aldric Pierrain, Copyright (C) 2026
+Pseudalis Community, l'édition publiée ici, est écrite par Aldric Pierrain, Copyright (C) 2026
 Cydral Technology, et distribuée sous la Boost Software License 1.0
 ([`resources/license.txt`](resources/license.txt)). Elle n'installe aucun pilote : son lecteur est un dossier
 de son dossier de données, que le service surveille et que Windows montre sous sa lettre. L'installateur de
@@ -110,7 +110,7 @@ taille, qui peut être un fichier renommé.
 
 Tout autre fichier est d'un autre type, et c'est aussi le cas d'un fichier dont le contenu n'est pas du
 type que donne son nom : un document OpenDocument, un document d'un ancien format Office, un programme, un
-texte nommé `.docx`. Son contenu sortirait à moitié protégé, compressé ou encodé tel quel, donc Anonymisation ne
+texte nommé `.docx`. Son contenu sortirait à moitié protégé, compressé ou encodé tel quel, donc Pseudalis ne
 l'écrit jamais dans un endroit anonymisé : le lecteur le déplace ailleurs, les commandes le laissent tel
 quel, une archive ou une copie de dossier anonymisée l'écarte, et l'interface le refuse avec le code
 `unsupported` ou `kind_mismatch`. Une archive ZIP nommée `.zip` est une archive quel que soit son contenu,
@@ -242,7 +242,7 @@ leurs balises selon la case de leur carte, qui part du réglage « Écrire les b
 pose ses questions et donne ses informations dans une fenêtre à elle, par-dessus la page, la touche Échap
 ou un clic à côté annulant. L'interface qu'elle utilise est décrite avec Swagger UI à
 `https://localhost:8444/docs/` (« Documentation de l'interface » dans le menu de l'icône), sans compte : les
-opérations d'administration demandent le jeton du dossier de données dans l'en-tête `X-Anonymisation-Admin`,
+opérations d'administration demandent le jeton du dossier de données dans l'en-tête `X-Pseudalis-Admin`,
 que les pages ouvertes par l'icône reçoivent dans le fragment de leur adresse et utilisent d'elles-mêmes.
 
 | Route | Rôle |
@@ -268,7 +268,7 @@ que les pages ouvertes par l'icône reçoivent dans le fragment de leur adresse 
 L'icône de la zone de notification suit le service : son info-bulle donne la version, le lecteur et le
 nombre d'originaux conservés, et elle notifie les fichiers que le lecteur a anonymisés ou n'a pas traités,
 les résultats des commandes de l'Explorateur, les mises à jour et un service qui cesse de répondre. Elle
-signale à l'Explorateur le lecteur qui apparaît et disparaît. Son menu ouvre Anonymisation (l'application web),
+signale à l'Explorateur le lecteur qui apparaît et disparaît. Son menu ouvre Pseudalis (l'application web),
 le lecteur et le dossier des fichiers non traités de son utilisateur, cherche les mises à jour et les
 installe, gère le service, ouvre la documentation de l'interface et la fenêtre « À propos ». « Gestion du
 service » redémarre le service, et l'arrête pendant qu'il tourne ou le démarre pendant qu'il est arrêté :
@@ -293,7 +293,7 @@ traités ensuite.
 ### Les images et Gulliver
 
 Quand Gulliver, le service d'inférence local, est installé sur le même ordinateur et que l'un de ses modèles
-lit les images, Anonymisation le trouve par son interface (son dossier de données, son port, son autorité
+lit les images, Pseudalis le trouve par son interface (son dossier de données, son port, son autorité
 locale) et lui demande de décrire chaque image, dans la langue de l'installation, sans nommer personne ni
 recopier aucun nom, adresse, numéro ou identifiant que l'image montre. Une description peut tout de même
 nommer ce que montre l'image : le moteur la lit avec le détecteur avant de l'écrire, avec ce que le texte du
@@ -333,8 +333,8 @@ parviennent à l'application web et aux fenêtres sous forme de codes, écrits d
 | `web\` | l'application web et la documentation de l'interface |
 | `licenses\` | les licences des composants |
 
-Les données se trouvent dans `%ProgramData%\Anonymisation`, ou dans le dossier choisi à l'installation,
-enregistré dans `HKLM\Software\Anonymisation` : `settings.json`, `admin.token`, `keys\master.key`, `vault\`,
+Les données se trouvent dans `%ProgramData%\Pseudalis`, ou dans le dossier choisi à l'installation,
+enregistré dans `HKLM\Software\Pseudalis` : `settings.json`, `admin.token`, `keys\master.key`, `vault\`,
 `db\pseudalis.db`, `certificates\`, `logs\`, `updates\`, le dossier du lecteur, `drive\`, et le dossier des
 fichiers non traités, `refused\`.
 
@@ -369,7 +369,7 @@ fichiers non traités, `refused\`.
   encore aucun original. Sans sa clé, un document anonymisé ne peut être restauré nulle part : l'export est
   la sauvegarde de l'installation.
 - L'interface n'écoute que sur l'adresse de bouclage, en HTTPS avec un certificat de l'autorité locale
-  « Anonymisation Local Authority », restreinte par des contraintes de noms aux noms et adresses locaux, dont la
+  « Pseudalis Local Authority », restreinte par des contraintes de noms aux noms et adresses locaux, dont la
   clé n'est jamais écrite et dont la clé de serveur est chiffrée avec DPAPI. Les requêtes dont le `Host`
   n'est pas local, et les requêtes d'une autre origine, sont refusées, pour qu'aucune page web ne lise ni ne
   change quoi que ce soit par l'intermédiaire du navigateur.
@@ -447,7 +447,7 @@ fichiers non traités, `refused\`.
   montrent comme du texte ; son image revient par « Restaurer », l'application web et l'interface.
 - Un fichier d'un autre type n'est jamais écrit dans un endroit anonymisé, puisque son contenu sortirait à
   moitié protégé : le lecteur le déplace ailleurs, en gardant sa place dans l'arborescence, et une archive
-  ou une copie de dossier anonymisée l'écarte et le nomme. Les types sont ceux dont Anonymisation lit tout le
+  ou une copie de dossier anonymisée l'écarte et le nomme. Les types sont ceux dont Pseudalis lit tout le
   contenu.
 - Sur Windows 11, les commandes de l'Explorateur se trouvent sous « Afficher d'autres options » : le premier
   menu de Windows 11 ne prend que les commandes des applications empaquetées.
@@ -594,7 +594,7 @@ l'icône. Leurs messages et leurs journaux ne nomment jamais les emplacements qu
 
 ## Éditions et licences
 
-- Anonymisation Community est un logiciel libre et open source sous la Boost Software License 1.0, comme dlib
+- Pseudalis Community est un logiciel libre et open source sous la Boost Software License 1.0, comme dlib
   et Dlib-Transformer-extensions ; ses composants gardent leurs licences : Mbed TLS (Apache 2.0),
   cpp-httplib (MIT), SQLite (domaine public), zlib (licence zlib), Swagger UI (Apache 2.0).
 - Aucun composant de Pseudalis n'est sous une licence copyleft, puisque le lecteur n'a besoin d'aucun

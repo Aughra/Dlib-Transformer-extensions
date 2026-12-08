@@ -4,6 +4,32 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.0.0 — retour à « Pseudalis », étape 7 sur 7 : le chantier est clos.** Le module
+  d'anonymisation de documents a repris son nom, rendu partout : code, fichiers, routes, en-têtes, page, sels,
+  dossier de données, documents, commentaires. Cette dernière étape a ramassé les résidus des six premières —
+  cinq phrases devenues « Pseudalis (ex-Pseudalis) », la dernière ligne du sommaire du blog, et **quinze
+  « Anonymisation » majuscules en anglais** qu'un tri mené sur la prose française ne pouvait pas voir : deux
+  messages de construction, un commentaire de script, et surtout le README du module, qui décrit le **programme
+  Windows de l'original** (13 mentions du nom du produit ; chez Cydral tout s'appelle Pseudalis, vérifié sur la
+  branche `original` ; avec les 41 de l'étape 6, **54 mentions rendues**, et le fichier compte de nouveau
+  exactement 17 lignes citant Pseudalis, comme avant le 3 décembre). Puis **la version 9.0.0** (`bump_version
+  major`) : le numéro est majeur parce que cinq choses visibles de l'extérieur ont changé — les adresses
+  (`/pseudalis/`), les en-têtes (`X-Pseudalis-*`), le champ d'état et le code d'erreur, le dossier de données,
+  les sels des pseudonymes. Sa section des notes de version dit aussi **ce qui est perdu** : un pseudonyme
+  calculé du 3 au 8 décembre n'est pas retrouvable (sans conséquence ici, base et coffre vides, vérifié), et un
+  retour en arrière se ferait par le dossier, non par le binaire. Documents datés : les deux tableaux de
+  différences (avec une ligne neuve pour le retour du nom), le manuel et l'ANSSI. **Épisode 88 du blog**, « Le
+  nom qu'on avait décroché », qui dit d'où venait l'erreur (la demande portait sur les variables) et ce que le
+  retour a coûté. **Vérifié** : construction 0 erreur ; `test_openapi gulliver` passé ; passerelle 7 sur 7 ;
+  les six `test_pseudalis_*` au vert ; test complet **0 échec (137 PASS, 2 SKIP, 41 étapes de module**, dont
+  `pseudalis folder migration` PASS**)** ; banc de la page **code 0, 163 contrôles** ; sommaire du carnet JSON
+  valide, 0 chemin manquant ; liens des documents touchés vérifiés (2 morts dans le README du module, tous deux
+  préexistants, vers des fichiers de l'original que le fork a retirés). **Prochain pas** : la feuille de route,
+  partie 5, chantier X9 là où il en était — l'**attention tête par tête** (~13 % du temps du pas, 143 GFLOP/s,
+  dans une région parallèle à restructurer) et l'**entraînement en demi-précision** ; le travail élémentaire
+  restant (3,4 s, 5,6 %) demande des noyaux Metal partagés avec le moteur et menace le critère de justesse au
+  bit : à faire en dernier.
+
 - **2026-12-08 : retour à « Pseudalis », étape 6 sur 7 — les documents et les commentaires.**
   `docs/anonymisation/` → `docs/pseudalis/` (`git mv`), et la prose reprend le nom partout où le mot nommait le
   module : **140 occurrences dans 66 fichiers de code**, le README de Pseudalis, CLAUDE.md, le mémo, le manuel,

@@ -93,5 +93,6 @@ Chaque sujet est proposé par l'humain. Le premier jet vient de l'humain, et rel
 85. [Le chiffre juste qui trompait](85-le-chiffre-juste-qui-trompait.md)
 86. [Les quatre pas qui manquaient](86-les-quatre-pas-qui-manquaient.md)
 87. [La corbeille qu'on ne vidait jamais](87-la-corbeille-quon-ne-vidait-jamais.md)
+88. [Le nom qu'on avait décroché](88-le-nom-quon-avait-decroche.md)
 
-Pseudalis a eu son propre carnet, clos à son épisode 8, quand il est devenu l’anonymisation de Gulliver : [le blog de Pseudalis](pseudalis/README.md).
+Pseudalis a eu son propre carnet, clos à son épisode 8, quand il a été fusionné dans Gulliver : [le blog de Pseudalis](pseudalis/README.md).

@@ -2,14 +2,14 @@
 # Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 # License: Boost Software License   See LICENSE.txt for the full license.
 #
-# Construit et teste Anonymisation sur macOS (Apple Silicon), ouvert dans le service de Gulliver (depuis 4.0.0, son
+# Construit et teste Pseudalis sur macOS (Apple Silicon), ouvert dans le service de Gulliver (depuis 4.0.0, son
 # service séparé est retiré), où son lecteur fonctionne comme un dossier sans lettre, et affiche un résumé, une
 # ligne par étape.
 #
 #   bash gulliver/pseudalis/tools/test_macos.sh [build folder]
 #
 # Dossier de build par défaut : build/macos-gulliver à la racine du dépôt, la construction unique de Gulliver, dont
-# Anonymisation fait partie depuis 4.0.11.  Les tests du moteur et de l'hôte passent d'abord ;
+# Pseudalis fait partie depuis 4.0.11.  Les tests du moteur et de l'hôte passent d'abord ;
 # un service d'essai de Gulliver tourne ensuite, avec un dossier de données de Pseudalis à lui, sur le port
 # 18444 (PSEUDALIS_TEST_PORT), anonymise et restaure par son interface un texte, un fichier CSV, un
 # nom et l'archive d'un dossier telle que l'application web l'envoie, puis des fichiers et un dossier

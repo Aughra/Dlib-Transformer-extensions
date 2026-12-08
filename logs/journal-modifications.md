@@ -1,3 +1,40 @@
+## 2026-12-08 — Rendre à Pseudalis son nom, étape 7 sur 7 : la version, les notes de version, le blog
+
+- **Quoi** : dernière étape du chantier. Les résidus des six premières ramassés : cinq phrases devenues
+  « Pseudalis (ex-Pseudalis) » (mon remplacement de l'étape 6 avait réécrit le premier mot et laissé la
+  parenthèse) ; la dernière ligne du sommaire du blog, document vivant qui nommait le module par le nom retiré ;
+  **quinze « Anonymisation » majuscules en anglais**, invisibles au tri français de l'étape 6, dans deux messages
+  de construction, un commentaire de script et surtout le README du module, qui décrit le programme Windows de
+  l'original (13 mentions du nom du produit, rétablies après vérification sur la branche `original` : chez Cydral
+  tout s'appelle Pseudalis ; avec les 41 chemins et noms de programmes de l'étape 6, **54 mentions** rendues, et
+  le fichier compte de nouveau exactement 17 lignes citant Pseudalis, comme avant le 3 décembre). Puis la
+  **version 9.0.0** (`bump_version major`), sa section dans les notes de version, la ligne du tableau des
+  différences, les quatre documents datés, et l'**épisode 88 du blog**.
+- **Fichiers** : `docs/differences-mac-windows.md` (ligne « Nom du module d'anonymisation » + date),
+  `docs/pseudalis/differences-mac-windows.md`, `docs/manuel-gulliver.md` et `docs/securite-anssi-pa-119.md`
+  (« Version décrite » → 9.0.0), `docs/pseudalis/guide.md`, `gulliver/pseudalis/common/version.h`,
+  `gulliver/pseudalis/README.md`, `gulliver/CMakeLists.txt`, `gulliver/pseudalis/CMakeLists.txt`,
+  `gulliver/pseudalis/tools/juge_corpus.sh`, `gulliver/pseudalis/tools/test_macos.sh`,
+  `gulliver/common/version.h`, les deux `web/openapi.json`, `gulliver/web/changelog.md`,
+  `blog/88-le-nom-quon-avait-decroche.md`, `blog/README.md`, `logs/plan-retour-pseudalis.md`.
+- **Pourquoi** : clore le chantier par ce qui le date et le raconte, et livrer une version 9.0.0 qui ne contienne
+  pas cinq phrases absurdes. Le numéro est **majeur** parce que cinq choses visibles de l'extérieur ont changé :
+  les adresses (`/pseudalis/`, `/pseudalis/v1/…`), les en-têtes (`X-Pseudalis-*`), le champ d'état et le code
+  d'erreur, le dossier de données, et les sels des pseudonymes. La section 9.0.0 dit aussi **ce qu'un utilisateur
+  perd** : un pseudonyme calculé du 3 au 8 décembre n'est pas retrouvable (sans conséquence ici, base et coffre
+  vides, vérifié), et le retour en arrière passe par le dossier, non par le binaire.
+- **Étapes** : plan de l'étape écrit et relu trois fois (ajouté à `logs/plan-retour-pseudalis.md` ; la première
+  passe a retiré une entrée prévue dans les notes pour l'auteur — le retour d'un nom choisi par le fork n'est ni
+  un défaut de l'original ni une optimisation — et une mesure de vitesse inutile ; la deuxième a ajouté la ligne
+  du sommaire du blog, les deux lignes « Version décrite », la phrase du tableau de Pseudalis, et le fait que
+  c'est la **construction**, non un test, qui compare les descriptions d'interface au numéro ; la troisième a
+  inversé l'ordre pour corriger la prose avant le bump, remplacé « expliquer pourquoi majeur » par le tableau
+  des cinq ruptures, et ajouté la liste de ce qui est perdu). Puis : corrections, `bump_version major`,
+  construction **0 erreur**, `test_openapi gulliver` **all checks passed**, passerelle **7 sur 7**, notes de
+  version, documents, blog, journal, reprise, test complet et banc de la page.
+
+---
+
 ## 2026-12-08 — Retour à « Pseudalis », étape 6 sur 7 : les documents et les commentaires
 
 - **Quoi** : `docs/anonymisation/` devient `docs/pseudalis/` (par `git mv`, l'historique suit), et la **prose**

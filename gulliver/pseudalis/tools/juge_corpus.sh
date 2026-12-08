@@ -2,7 +2,7 @@
 # Copyright (C) 2026  papy cyber
 # License: Boost Software License   See LICENSE.txt for the full license.
 #
-# Le corpus du juge de la phase 2 (tools/pseudalis_juge.cpp) : des documents de toutes les sortes que lit Anonymisation,
+# Le corpus du juge de la phase 2 (tools/pseudalis_juge.cpp) : des documents de toutes les sortes que lit Pseudalis,
 # pleins de données personnelles inventées (noms, adresses, téléphones, courriels, IBAN, numéros de sécurité
 # sociale, SIRET, dates, plaques, adresses IP, liens), écrits par les outils de macOS (textutil pour Word,
 # cupsfilter pour le PDF, tar et zip pour les archives), et quelques PDF de la documentation du système.
