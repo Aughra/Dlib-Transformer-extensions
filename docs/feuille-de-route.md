@@ -426,7 +426,10 @@ qui en sort : un calcul va au calculateur **libre**, pas au plus rapide ; la com
 cette forme » ne décide qu'une fois qu'on sait si quelqu'un attend. **Reste** : le **pipeline des leçons**, seul
 moyen de recouvrir les 15,7 s d'attente de la passe avant (20,1 % du pas), l'**attention tête par tête** (~13 % à
 143 GFLOP/s) et l'**entraînement en demi-précision**. Toutes les étapes ont gardé la justesse **identique chiffre
-pour chiffre**, et chacune a son témoin dans le même binaire (`ATELIER_GPU=0`, `ATELIER_NORME_SEQ=1`,
+pour chiffre sur les dix premiers pas** — et c'est bien ce qui a été vérifié, ni plus ni moins : la **validation
+par un entraînement complet** (2026-12-08) a montré que les chemins processeur et GPU **divergent dès le pas 14**,
+et que dix pas passaient à quatre pas de le voir (voir « La validation du chantier » ci-dessous) —, et chacune a
+son témoin dans le même binaire (`ATELIER_GPU=0`, `ATELIER_NORME_SEQ=1`,
 `ATELIER_RECOUVRE=0`, `ATELIER_ATTN_DW=0`) — sans quoi trois des gains mesurés auraient été mal jugés.
 
 **L'étape 9 a échoué, et son échec désigne l'étape suivante.** Partager un produit entre les deux calculateurs — les
@@ -479,6 +482,49 @@ du GPU, par `GPUStartTime`/`GPUEndTime` de chaque envoi : si le GPU est déjà s
 déplacer l'attente, et l'étape s'arrêterait là comme la 9. L'attention tête par tête (10,4 s, 17,1 % du pas, à
 quelques centaines de GF/s) passe en pas 2, conditionné : elle demande un softmax causal en Metal, qui n'existe
 nulle part et dont l'`exp` ne rendra pas le dernier bit de `std::exp`.
+
+**La validation du chantier (2026-12-08) — ce que onze étapes de contrôles sur dix pas ne pouvaient pas voir.**
+Le deuxième critère du chantier demandait « un entraînement complet » ; seuls les **dix premiers pas** avaient
+été comparés, à chaque étape. L'entraînement complet a donc été refait à l'identique de l'élève 4 (même
+apprenti, mêmes 4 788 leçons avec distributions, 2 époques, pas 5·10⁻⁵, lots de 16, λ = 1,0) et comparé **pas par
+pas** à la trace de référence `build/atelier/eleve4.log`, produite le 2026-12-06 par le binaire **8.6.0**,
+c'est-à-dire avant toute étape du chantier. Résultat : **les deux trajectoires divergent, et dès le pas 14** —
+les contrôles à dix pas passaient à quatre pas de le voir.
+
+Les témoins du binaire ont nommé la cause sans ambiguïté, sur trente pas chacun :
+
+| Témoin | Résultat contre la référence |
+|---|---|
+| `ATELIER_GPU=0` (tout au processeur) | **trente pas tous identiques** — le chantier n'a pas touché au chemin processeur |
+| `ATELIER_PIPELINE=0` | diverge au pas 14, aux mêmes chiffres — le pipeline des leçons est **innocent** |
+| `ATELIER_NORME_SEQ=1` | diverge au pas 14, aux mêmes chiffres — la norme par blocs de l'étape 4 ter est **innocente** |
+
+Et les trois variantes GPU sont **identiques entre elles** : le chemin GPU est **déterministe**, il n'est
+simplement pas celui du processeur. Mieux : deux entraînements GPU lancés dans **deux séances distinctes**, à 47 minutes d'écart et sous des charges différentes, donnent des chiffres **identiques sur les 251 pas
+comparés** — un entraînement se reproduit donc, ce qui n'allait pas de soi avec un second fil et une file de
+commandes Metal. La cause est donc la seule qui ne se corrige pas : **MPS ne somme pas dans le
+même ordre qu'Accelerate**. Le critère « identique chiffre pour chiffre » était intenable dès l'étape 1, dès
+qu'un produit partait au GPU ; ce qui était vérifié, c'est que l'écart restait sous la quatrième décimale
+affichée pendant treize pas.
+
+**L'ampleur de la divergence, mesurée sur les 570 pas de l'entraînement** (285 par époque, numérotés de 1 à
+570) : **458 pas sur 570 diffèrent**, et l'écart grandit, comme dans tout système qui accumule — au maximum
+**0,0083** sur la perte (pas 392), **0,40 point** sur l'accord (pas 466), **0,88** sur la norme du gradient
+(pas 455, environ 20 % de sa valeur) ; sur les cent premiers pas, 0,0001 et 0,0010 seulement. **Mais le
+résultat, lui, se suit** : aux onze validations intermédiaires comparées, la perte et l'accord ne s'écartent
+jamais de plus de **0,0001** et **0,02 point**, et le dernier pas donne 0,9834 / 78,09 % / 7,105 contre
+0,9838 / 78,14 % / 7,121 à la référence.
+
+**Ce que ce passage apporte en plus, et qui n'était pas son but** : une corroboration indépendante du ×2,82.
+Sur les 570 pas, la vitesse médiane va de **523 tokens/s** à la référence (8.6.0, de 517 à 554) à **1 447** ici
+(8.11.1, de 1 429 à 1 607), soit **×2,77** sur un entraînement entier au lieu de dix pas. Ce n'est **pas une
+mesure** — deux séances différentes, aucune alternance, la règle du projet l'interdit —, mais c'est un ordre de
+grandeur qui tombe à 2 % du chiffre établi par quatre tours alternés, et il porte sur 570 pas plutôt que dix.
+
+**Ce que le chantier doit en retenir** : son critère de justesse n'est pas l'égalité au bit, qui est hors de
+portée dès qu'on calcule sur le GPU, mais la **reproduction du résultat dans une tolérance écrite**. C'est
+d'ailleurs ce que la première rédaction du critère disait (« le même accord à peu de chose près ») ; ce sont les
+comptes rendus d'étape qui ont durci la formule au-delà de ce qu'ils vérifiaient.
 
 **Plan de codage** : [logs/plan-x9-entraineur-gpu.md](../logs/plan-x9-entraineur-gpu.md) (écrit le 2026-12-06, relu
 trois fois). Il ajoute une étape 0 — mesurer la part de chaque produit avant d'écrire du Metal — parce qu'un calcul

@@ -1,9 +1,46 @@
 # Reprise — portage Mac de Dlib-Transformer-extensions
 
-> À lire en premier à chaque session (règle de CLAUDE.md). Dernière mise à jour : 2026-12-07, sur le **Mac mini M5 Pro** (machine actuelle ; le M2 reste joignable par `ssh m2`). Ce fichier va **du plus récent au plus ancien** : l'état actuel, ce qui est en cours et à faire, puis ce qui est fait et les décisions (antéchronologiques), les problèmes ouverts et les commandes. Le détail de chaque étape est dans `logs/journal-modifications.md`.
+> À lire en premier à chaque session (règle de CLAUDE.md). Dernière mise à jour : 2026-12-08, sur le **Mac mini M5 Pro** (machine actuelle ; le M2 reste joignable par `ssh m2`). Ce fichier va **du plus récent au plus ancien** : l'état actuel, ce qui est en cours et à faire, puis ce qui est fait et les décisions (antéchronologiques), les problèmes ouverts et les commandes. Le détail de chaque étape est dans `logs/journal-modifications.md`.
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 8.11.2 — la corbeille du GPU qu'on ne vidait jamais.** Les fonctions de
+  `metal_device.swift` appelées depuis le C++ fabriquaient des objets de Metal et de MPS **sans jamais ouvrir de
+  pool d'autorelease** : ces objets sont relâchés au prochain vidage du pool du fil, et un programme qui part d'un
+  `main()` C++ n'en ouvre aucun. Ils s'empilaient donc jusqu'à la fin. **L'entraîneur perdait 161 Mo par pas**
+  (11 915 Mo au premier, 18 214 au quarantième) : les 570 pas demandaient plus que les 64 Go de la machine, et le
+  système tuait le programme — ce qu'il fait sans laisser de rapport, d'où les **trois morts muettes** attribuées à
+  tort à une cause extérieure. **Et le moteur du service fuyait de même, ce que personne n'avait mesuré** : environ
+  **5 Mo par millier de tokens lus** sur le GPU (1 106 → 1 733 Mo sur une perplexité de 115 000 tokens) ; un
+  service laissé ouvert grossissait sans fin. Correction : le corps des **sept** fonctions `@_cdecl` qui fabriquent
+  un objet est enfermé dans un `autoreleasepool` ; celles qui n'appellent que des méthodes d'un encodeur déjà
+  ouvert (`bind`, `args`, `groups`, `grid`), les plus appelées de tout le moteur, n'en portent pas. **Après** :
+  entraîneur plat (8 790 → 8 979 Mo, stable dès le pas 30), moteur qui revient à 1 035 Mo. **Justesse intacte** :
+  40 pas identiques chiffre pour chiffre, perplexité identique (25,4026 ± 0,3299) en mesures alternées avec le
+  binaire d'avant, reconstruit pour l'occasion. Piste écartée en route : `MetalCommands.sent`, qui n'est jamais
+  vidé mais meurt à chaque `cmd_.reset()`. Plan et relectures : `logs/plan-fuite-autorelease.md`.
+
+- **2026-12-08 : le chantier X9 validé par un entraînement complet, et une affirmation du projet corrigée.** Les
+  onze étapes du chantier avaient comparé **dix pas** ; l'entraînement entier (570 pas, 285 par époque) a été
+  refait à l'identique de l'élève 4 et comparé pas par pas à la trace du binaire **8.6.0** d'avant le chantier.
+  **Les deux trajectoires divergent dès le pas 14** : les contrôles s'arrêtaient quatre pas trop tôt, et 458 pas
+  sur 570 finissent par différer. **Trois témoins ont isolé la cause** : `ATELIER_GPU=0` redonne trente pas
+  **identiques** (le chemin processeur est intact), tandis que `ATELIER_PIPELINE=0` et `ATELIER_NORME_SEQ=1`
+  divergent aux **mêmes** chiffres — le pipeline et la norme par blocs sont **innocents**, et donc **confirmés**
+  « sans déplacer un bit ». Les trois variantes GPU étant identiques entre elles — et deux entraînements lancés à 47 minutes d'écart
+  donnant les mêmes chiffres sur 251 pas —, le GPU est déterministe, même d'une séance à l'autre : la
+  cause est que **MPS ne somme pas dans le même ordre qu'Accelerate**, et le critère « identique chiffre pour
+  chiffre » était intenable dès l'étape 1. **Ce qui tient, et c'est le critère de la feuille de route** : le
+  résultat : onze validations intermédiaires à **0,0001** de perte et **0,02 point** d'accord près, dernier pas
+  0,9834 / 78,09 % contre 0,9838 / 78,14 %. Corrigé en conséquence : feuille de route (section « La validation du
+  chantier »), mémo, notes pour l'auteur (changement 75), tableau des différences (sept formules ramenées à ce
+  qui avait été vérifié). **Corroboration non cherchée** : ×2,77 de vitesse sur 570 pas, à 2 % du ×2,82 annoncé.
+  **La mesure finale sur 239 leçons a manqué trois fois** : les trois passages, après avoir franchi les 570 pas,
+  ont été tués d'un signal muet. On avait conclu « l'arrêt vient de l'extérieur du Mac » faute de rapport de
+  plantage : **c'était faux**, et la cause a été trouvée le 2026-12-08 (fuite de mémoire du chemin Metal, entrée
+  ci-dessus). Un quatrième passage tourne sur le binaire corrigé. **En attente de vérification** : la correction du
+  sujet 1.11 (attente *jusqu'à* la condition au lieu de 2 500 ms fixes dans le scénario `actions`), écrite et non
+  commitée, dont l'épreuve demande la machine.
 - **2026-12-07 : le test de la page rend enfin 0 quand tout passe (1.10 clos).** `page_test.sh` rendait **1** en
   toutes circonstances : Chrome écrit une erreur de page pour **toute** réponse ≥ 400, et trois étapes font
   refuser une requête **exprès** (401 sans session, 401 sur un mot de passe faux, 422 sur un PDF scanné). La

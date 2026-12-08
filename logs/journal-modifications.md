@@ -1,3 +1,105 @@
+## 2026-12-08 — Vider la corbeille du GPU : la fuite qui tuait les entraînements, et faisait enfler le service
+
+- **Quoi** : les fonctions de `metal_device.swift` appelées depuis le C++ fabriquaient des objets de Metal et de
+  MPS sans jamais ouvrir de pool d'autorelease. Ces objets sont relâchés au prochain vidage du pool du fil ; un
+  programme qui part d'un `main()` C++ n'en ouvre aucun, donc ils s'empilaient jusqu'à la fin. Le corps des sept
+  fonctions qui fabriquent quelque chose est maintenant enfermé dans un `autoreleasepool`.
+- **Comment c'est venu** : trois entraînements complets de l'élève sur le GPU étaient morts d'un `SIGKILL` muet
+  entre les pas 550 et 570 sur 570, à quelques minutes de la validation finale. L'entrée du journal de la veille
+  et le changement 75 des notes pour l'auteur avaient conclu « sans rapport avec le Mac ni avec le calcul »,
+  parce qu'il n'y avait ni rapport de plantage ni trace du surveillant. **C'était une erreur de raisonnement** :
+  le manque de mémoire tue précisément sans rien écrire. Un relevé de la mémoire prise, pas après pas, a tranché
+  en quatre minutes.
+- **Mesuré** :
+
+  | | avant | après |
+  |---|---|---|
+  | Entraîneur, 40 pas (`ATELIER_PAS=40`) | 11 915 → 18 214 Mo, soit 161 Mo par pas | 8 790 → 8 979 Mo, plat dès le pas 30 |
+  | Moteur, perplexité de 115 000 tokens sur le GPU | 1 106 → 1 733 Mo, environ 5 Mo par millier de tokens | oscille entre 1 035 et 1 141 Mo, et revient à 1 035 |
+
+  Les 570 pas demandaient donc plus que les 64 Go de la machine. Le socle de départ de l'entraîneur tombe aussi de
+  11 915 à 8 790 Mo : la fuite commençait dès le chargement.
+- **Justesse** : les 40 premiers pas donnent les mêmes perte, accord et norme des gradients, chiffre pour chiffre
+  (comparaison automatique des deux traces) ; la perplexité du moteur sur le GPU est identique
+  (25,4026 ± 0,3299, premier choix 39,46 %), les deux binaires mesurés en alternance dans la même séance. Vitesse :
+  1 614 puis 1 637 tokens/s sur les mêmes 40 pas, charges différentes, écart non revendiqué.
+- **La piste écartée** : `MetalCommands.sent` garde tous les tampons envoyés et n'est jamais vidé — mais
+  `attendre_gpu()` fait `cmd_.reset()` à chaque attente, donc l'objet et sa liste meurent à chaque passe. Ce
+  n'était pas lui.
+- **Fichiers** : `gulliver/engine/metal_device.swift` (le seul du code) ; `logs/plan-fuite-autorelease.md` (le plan
+  et ses trois relectures) ; `gulliver/common/version.h`, `gulliver/CMakeLists.txt`,
+  `gulliver/web/openapi.json`, `gulliver/anonymisation/web/openapi.json` (8.11.2) ;
+  `gulliver/web/changelog.md` ; `docs/notes-pour-l-auteur.md` (changement 76, et rectification du 75) ;
+  `docs/differences-mac-windows.md` ; `logs/reprise.md`.
+- **Pourquoi** : sans ce correctif, aucun entraînement complet n'était possible sur le GPU, et un service laissé
+  ouvert grossissait sans fin jusqu'à être tué de la même façon. Ce second point n'avait jamais été mesuré.
+- **Étapes** : relevé de la mémoire sur 40 pas (preuve) ; plan écrit et relu trois fois ; `autoreleasepool` dans
+  les sept fonctions qui fabriquent ; recompilation complète sans erreur ; relevé de mémoire refait (plat) ;
+  justesse des 40 pas comparée par `diff` ; mémoire et perplexité du moteur mesurées en alternance avec le binaire
+  d'avant (reconstruit pour l'occasion, puis remis) ; entraînement complet relancé.
+
+---
+
+## 2026-12-08 — Valider le chantier X9 par un entraînement complet : dix pas ne prouvaient pas ce qu'on en tirait
+
+- **Quoi** : le deuxième critère du chantier X9 (« un entraînement complet refait l'élève avec le même accord à peu
+  de chose près ») n'avait jamais été éprouvé : les onze étapes avaient comparé les **dix premiers pas**. Le
+  passage complet a été refait à l'identique de l'élève 4 (même apprenti, mêmes 4 788 leçons avec distributions,
+  2 époques, 570 pas, pas 5·10⁻⁵, lots de 16, λ = 1,0) et comparé **pas par pas** à `build/atelier/eleve4.log`,
+  trace produite le 2026-12-06 par le binaire **8.6.0**, avant toute étape du chantier. **Résultat : les deux
+  trajectoires divergent, et dès le pas 14** — les contrôles s'arrêtaient quatre pas trop tôt. 458 pas sur 570
+  finissent par différer.
+- **La cause, isolée par trois témoins de trente pas** : `ATELIER_GPU=0` redonne les **trente pas identiques** à la
+  référence (le chantier n'a pas abîmé le chemin processeur) ; `ATELIER_PIPELINE=0` et `ATELIER_NORME_SEQ=1`
+  divergent au pas 14 **aux mêmes chiffres** que le passage complet, ce qui **innocente** le pipeline des leçons
+  (étape 11) et la norme par blocs (étape 4 ter) — et **confirme** donc ce que les changements 69 et 74
+  affirmaient. Les trois variantes GPU sont **identiques entre elles** : le chemin GPU est déterministe — et il l'est aussi
+  **d'une séance à l'autre**, deux entraînements lancés à 47 minutes d'écart sous des charges différentes
+  donnant les mêmes chiffres sur les 251 pas comparés, second fil et file de commandes Metal compris. La cause
+  est la seule qui ne se corrige pas : **MPS ne somme pas dans le même ordre qu'Accelerate**. Le critère
+  « identique chiffre pour chiffre » était donc intenable dès l'étape 1 ; ce qui était vraiment vérifié, c'est que
+  l'écart restait sous la quatrième décimale affichée pendant treize pas.
+- **L'ampleur** : écart maximal 0,0083 sur la perte (pas 392), 0,40 point sur l'accord (pas 466), 0,88 sur la
+  norme du gradient (pas 455, environ 20 % de sa valeur) ; sur les cent premiers pas, 0,0001 et 0,0010 seulement.
+  **Mais le résultat se suit** : aux onze validations intermédiaires comparées, perte et accord ne s'écartent
+  jamais de plus de **0,0001** et **0,02 point** ; au dernier pas, 0,9834 / 78,09 % / 7,105 contre
+  0,9838 / 78,14 % / 7,121. Les deux entraînements mènent au même modèle, à cela près. **Le critère de la
+  feuille de route est donc atteint ; la formule durcie par les comptes rendus d'étape ne l'était pas.**
+- **Au passage, une corroboration non cherchée** : la vitesse médiane va de 523 tokens/s (référence, 517 à 554) à
+  1 447 (ici, 1 429 à 1 607), soit **×2,77 sur 570 pas** contre ×2,82 établi par quatre tours alternés sur dix
+  pas. Ce n'est pas une mesure (deux séances, aucune alternance), mais un ordre de grandeur à 2 % du chiffre
+  annoncé, et sur 570 pas au lieu de dix.
+- **Fichiers** : `docs/feuille-de-route.md` (section « La validation du chantier », et la généralisation « toutes
+  les étapes » corrigée), `docs/memo-portage-macos-arm64.md` (portée réelle de la comparaison pas à pas),
+  `docs/notes-pour-l-auteur.md` (changement 75, et un double séparateur retiré du tableau du bilan),
+  `docs/differences-mac-windows.md` (ligne du changement 75 ; sept formules ramenées à ce qui avait été
+  vérifié), `gulliver/web/changelog.md` (sept affirmations « le modèle appris est identique » ramenées aux
+  dix premiers pas, et une « identique au bit » jamais vérifiée à ce niveau remplacée par ce que le témoin
+  établit vraiment), `logs/plan-x9-validation-complete.md` (neuf), `blog/86-les-quatre-pas-qui-manquaient.md` (neuf) et
+  `blog/README.md`, `logs/sujets-ouverts-2026-12-06.md`, `logs/reprise.md`, ce journal. **Aucun fichier du programme**, donc pas d'incrément de version.
+- **Pourquoi** : parce qu'un entraînement **accumule**. Une différence au dernier bit du pas 11 ne reste pas
+  invisible 559 pas plus loin, et onze étapes avaient été justifiées par une comparaison qui ne pouvait pas le
+  voir. La doc affirmait donc plus que ce qu'elle avait mesuré : un défaut, au sens de CLAUDE.md, au même titre
+  qu'un test qui mentirait.
+- **Étapes** : plan écrit et relu trois fois (`logs/plan-x9-validation-complete.md`) — sa deuxième relecture a
+  rattrapé un défaut grave, le premier jet écrivant sur `granite-4.0-350m-eleve4.gguf`, ce qui aurait détruit à
+  la fois le modèle que l'humain doit installer et la référence. Binaire reconstruit en 8.11.1 ; entrées
+  vérifiées antérieures à l'élève 4 ; entraînement lancé, trajectoire comparée par programme ; trois témoins
+  joués sur trente pas ; documents corrigés.
+- **Deux maladresses de ma part, dites franchement** : (1) le second passage a été lancé avec **le même nom de
+  journal** que le premier et l'a écrasé ; les chiffres en avaient été extraits, mais la preuve a disparu et le
+  passage complet a dû la refaire. (2) J'ai d'abord cru l'entraînement long de 1 140 pas (570 par époque) et
+  écrit ce chiffre dans deux documents ; il en fait **285 par époque, numérotés 1 à 570 au total**
+  (4 549 leçons ÷ 16). Rectifié.
+- **Ce qui manque, et ce n'est pas le Mac** : la douzième validation intermédiaire et la mesure finale sur
+  239 leçons (référence 1,4014 / 66,22 %). Deux passages ont été **tués par un signal dans leur dernière
+  minute**, après avoir passé les 570 pas : ni jetsam, ni le surveillant (son journal est muet, et
+  `build/macos-gulliver/bin` figure dans sa liste épargnée), ni aucun rapport de plantage — l'arrêt vient de
+  l'extérieur du Mac. Un troisième passage, détaché en nouvelle session et en sortie ligne par ligne, a été
+  lancé pour la capturer.
+
+---
+
 ## 2026-12-07 — Rendre au test de la page un résultat qui veut dire quelque chose (1.10)
 
 - **Quoi** : `page_test.sh` rendait **1** alors qu'aucun contrôle n'échouait. Chrome écrit une erreur de page

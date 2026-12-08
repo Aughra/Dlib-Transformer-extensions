@@ -2,6 +2,28 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 8.11.2 — 8 décembre 2026
+
+### Corrections
+
+- **Fuite de mémoire du chemin Metal.** Les objets de Metal et de MPS créés pour chaque produit de matrices et
+  pour chaque envoi de commandes n'étaient jamais relâchés : appelées depuis du C++, les fonctions de
+  `metal_device.swift` ne vidaient aucun pool d'autorelease, et un programme en ligne de commande n'en ouvre
+  aucun de lui-même. La mémoire prise grandissait sans fin tant que le GPU servait.
+- **Effet sur le service.** La lecture d'un texte sur le GPU perdait environ 5 Mo par millier de tokens
+  (1 106 Mo au début d'une perplexité de 115 000 tokens, 1 733 Mo à la fin) ; la mémoire reste maintenant
+  stable autour de 1 035 Mo, avec des retours réguliers à ce niveau. Un service laissé ouvert longtemps ne
+  grossit plus.
+- **Effet sur l'entraîneur de l'atelier.** L'entraînement de l'élève perdait 161 Mo par pas (11 915 Mo au
+  premier pas, 18 214 au quarantième) ; il dépassait les 64 Go de la machine avant la fin de ses 570 pas et
+  était tué par le système, sans rapport de plantage. Trois entraînements complets ont ainsi été perdus. La
+  mémoire reste maintenant plate (8 790 Mo au premier pas, 8 979 au quarantième).
+- **Justesse inchangée.** Les quarante premiers pas de l'entraînement donnent les mêmes perte, accord et norme
+  des gradients, chiffre pour chiffre ; la perplexité du moteur sur le GPU est identique (25,4026 ± 0,3299,
+  premier choix 39,46 %). La durée de vie des objets ne touche aucun calcul.
+
+---
+
 ## 8.11.1 — 7 décembre 2026
 
 ### Sécurité
@@ -45,7 +67,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
   temps à attendre le GPU, les cœurs inoccupés. La préparation de la leçon suivante se fait désormais **pendant**
   que la précédente attend : 1 040,75 → **1 447,75 jetons par seconde** (quatre tours alternés, le pire tour du
   nouveau mode dépassant encore de 32 % le meilleur de l'ancien).
-- **Le modèle appris est identique au bit.** Seule la passe avant a été avancée, et elle n'écrit rien dans les
+- **Le chevauchement ne change pas un chiffre du résultat** — éprouvé à part le 2026-12-08, avec et sans lui, sur trente pas. Seule la passe avant a été avancée, et elle n'écrit rien dans les
   gradients accumulés : les seize contributions d'un lot s'y ajoutent toujours dans le même ordre. Perte, accord et
   norme des gradients sont identiques chiffre pour chiffre, et les contrôles par différences finies inchangés.
 - Coût : **1,5 Gio de mémoire** de plus (12,5 → 14,1 Gio), le prix d'un second jeu de tableaux de travail.
@@ -76,7 +98,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
 - **La passe arrière ne refait plus un calcul de la passe avant** : `silu(porte) × montée` est gardé par couche au
   lieu d'être recalculé. Le relevé donnait ce recalcul à 1,724 s, soit **2,4 fois le même calcul à l'aller**, parce
   qu'au retour ses données arrivent froides de la mémoire au lieu de sortir du GPU. Coût : 92 Mo par leçon, moins
-  du tiers de ce qu'occupait déjà la matrice d'attention. Le modèle appris reste identique au chiffre près.
+  du tiers de ce qu'occupait déjà la matrice d'attention. Perte, accord et norme des gradients restent identiques au chiffre près sur les dix premiers pas.
   **Gain mesuré : +5,5 %** (quatre tours alternés sur machine au repos, 982,5 contre 1 036,75 jetons par seconde).
 
 ---
@@ -103,7 +125,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
   matrices-là : ce qui a changé, c'est qu'un calcul dont le résultat n'est relu que **plus tard** ne coûte plus le
   temps qu'il prend. Ces gradients de poids sont bien ce que l'entraînement produit — ils corrigent le modèle —
   mais ils s'additionnent pendant les seize leçons d'un paquet et ne sont relus qu'à la fin de celui-ci, par la
-  norme des gradients puis par l'optimiseur. Le modèle appris reste identique au chiffre près.
+  norme des gradients puis par l'optimiseur. Perte, accord et norme des gradients restent identiques au chiffre près sur les dix premiers pas.
 
 ---
 
@@ -115,8 +137,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
   chaque étape (+10,4 %, quatre tours alternés sans chevauchement). Le dernier des quatre gradients de poids part
   maintenant au GPU sans être attendu ; deux tableaux de travail, qu'il lit encore pendant que la couche suivante
   les remplirait, existent en deux exemplaires employés à tour de rôle (4,9 Mo). Depuis le début de ce chantier,
-  l'entraînement est passé de 547 à 814 tokens par seconde, soit **une fois et demie plus vite**. Le modèle appris
-  reste identique au chiffre près.
+  l'entraînement est passé de 547 à 814 tokens par seconde, soit **une fois et demie plus vite**. Perte, accord et norme des gradients restent identiques au chiffre près sur les dix premiers pas.
 
 ---
 
@@ -127,7 +148,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
 - **L'entraînement de l'apprenti gagne 7,7 % de plus** : 749 → 806 tokens par seconde, quatre tours alternés sans
   chevauchement. Le processeur n'attend plus le GPU pour les calculs dont personne n'a besoin tout de suite : les
   gradients des poids du réseau intermédiaire et du vocabulaire partent au GPU, et le processeur enchaîne aussitôt
-  sur l'attention de la couche pendant que le GPU les termine. Le modèle appris est identique au chiffre près.
+  sur l'attention de la couche pendant que le GPU les termine. Perte, accord et norme des gradients sont identiques au chiffre près sur les dix premiers pas.
 
 ---
 
@@ -149,8 +170,8 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
 - **L'entraînement de l'apprenti gagne 2,8 % de plus** : 759 → 781 tokens par seconde, quatre tours alternés sans
   chevauchement. La norme des gradients, qui borne leur taille avant chaque pas de l'optimiseur, était calculée par
   une seule addition à la fois sur un seul cœur ; elle est maintenant sommée par blocs sur tous les cœurs, et
-  l'opération passe de 0,29 à 0,013 seconde par pas. Le résultat ne dépend pas du nombre de cœurs employés, et le
-  modèle appris est identique au chiffre près.
+  l'opération passe de 0,29 à 0,013 seconde par pas. Le résultat ne dépend pas du nombre de cœurs employés, et la somme
+  par blocs ne change pas un chiffre du résultat — éprouvée à part le 2026-12-08, dans les deux positions, sur trente pas.
 
 ---
 
@@ -172,7 +193,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
 
 - Les neuf produits de matrices du réseau intermédiaire (le MLP) sont calculés par le GPU, à l'aller comme au retour, par envois groupés : quatre envois par couche au lieu de neuf. C'est la part la plus lourde de l'entraînement — 43,8 % du temps — et celle où le GPU est le plus à son avantage.
 - **L'entraînement de l'apprenti gagne 28,9 % de plus** : 586 → 755 tokens par seconde, quatre tours alternés sans chevauchement entre les deux séries. Depuis le début de ce chantier, l'entraînement est passé de 547 à 755 tokens par seconde, soit **+38 %**.
-- Le modèle appris est le même : perte, accord et norme des gradients identiques au chiffre près, et vérification des gradients par différences finies inchangée.
+- Perte, accord et norme des gradients identiques au chiffre près sur les dix premiers pas, et vérification des gradients par différences finies inchangée.
 - Les projections de l'attention restent calculées par le processeur : le GPU y est 15 % plus lent, les matrices étant carrées. La valeur par défaut d'`ATELIER_GPU_MIN` passe de 1 000 à 100 millions de termes ; ce réglage n'est plus qu'un garde-fou contre les produits minuscules, le choix des calculs portés venant du code et non de leur taille.
 
 ---
@@ -191,7 +212,7 @@ Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo
 
 - Les deux gradients du bloc du vocabulaire sont calculés par le GPU, et envoyés **ensemble** : une seule attente pour les deux, au lieu d'une par produit. Le bloc du vocabulaire est ainsi entièrement porté.
 - **L'entraînement de l'apprenti va de 547 à 640 tokens par seconde, soit +17 %** par rapport à l'état d'avant ce chantier (apprenti Granite 4.0 350M, 4 788 leçons, dix pas, lots de 16, mesures alternées sur le même programme). Les quatre étapes du gain : la mémoire prise au GPU n'en coûte aucun, un seul jeu de tableaux de travail au lieu d'un par leçon en donne 5,3 % sans aucun calcul déplacé, la projection de l'aller 2,7 %, et les deux gradients du retour portent le total à 11,4 % pour le bloc.
-- Le modèle obtenu est le même : perte, accord et norme des gradients identiques au chiffre près entre le processeur et le GPU, à chaque étape. La vérification des gradients par différences finies, qui calcule en double précision et reste donc sur le processeur, est inchangée, et les logits de l'élève gardent le même écart (0,03403) contre le moteur de Gulliver.
+- Perte, accord et norme des gradients identiques au chiffre près entre le processeur et le GPU, sur les dix premiers pas de chaque étape. La vérification des gradients par différences finies, qui calcule en double précision et reste donc sur le processeur, est inchangée, et les logits de l'élève gardent le même écart (0,03403) contre le moteur de Gulliver.
 
 ---
 

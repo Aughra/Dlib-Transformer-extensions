@@ -278,13 +278,33 @@ public func gulliverMtlNumber(_ g: UnsafeMutableRawPointer, _ which: Int) -> UIn
 }
 
 // Un tampon partagé de bytes octets ; contents reçoit son adresse.
+/*
+    Pourquoi ces fonctions enferment leur corps dans un autoreleasepool.
+
+    Metal et MPS sont de l'Objective-C : leurs fabriques rendent un objet *autoreleased*, c'est-à-dire relâché non
+    pas tout de suite, mais au prochain vidage du pool d'autorelease du fil.  Une application à boucle
+    d'événements en vide un à chaque tour ; un programme qui part d'un main() C++ n'en ouvre jamais, et les objets
+    s'y empilent jusqu'à la fin.  C'est une corbeille qu'on ne vient jamais vider : l'entraîneur de l'atelier y
+    perdait 161 Mo par pas, et trois entraînements complets sont morts tués par le noyau vers le pas 550 (mesuré
+    le 2026-12-08).  Le moteur passe par le même code et fuyait de même.
+
+    Seules les fonctions qui *fabriquent* un objet en portent un.  gulliverMtlBind, gulliverMtlArgs et
+    gulliverMtlGroups n'appellent que des méthodes d'un encodeur déjà ouvert, ne fabriquent rien, et sont les plus
+    appelées de tout le moteur : un pool leur coûterait pour rien.
+
+    Vider le pool ne détruit pas ce qu'on garde : un objet rangé dans une propriété Swift est retenu par ARC en
+    plus du pool, et le vidage ne fait tomber que la référence du pool.  autoreleasepool rend la valeur de son
+    corps, que Swift retient avant le vidage.
+*/
 @_cdecl("gulliver_mtl_allocate")
 public func gulliverMtlAllocate(_ g: UnsafeMutableRawPointer, _ bytes: Int,
     _ contents: UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> UnsafeMutableRawPointer?
 {
-    guard let b = gpu(g).device.makeBuffer(length: bytes, options: .storageModeShared) else { return nil }
-    contents.pointee = b.contents()
-    return Unmanaged.passRetained(MetalBuffer(b)).toOpaque()
+    autoreleasepool {
+        guard let b = gpu(g).device.makeBuffer(length: bytes, options: .storageModeShared) else { return nil }
+        contents.pointee = b.contents()
+        return Unmanaged.passRetained(MetalBuffer(b)).toOpaque()
+    }
 }
 
 // La mémoire donnée (des pages entières), enveloppée sans copie.
@@ -292,10 +312,12 @@ public func gulliverMtlAllocate(_ g: UnsafeMutableRawPointer, _ bytes: Int,
 public func gulliverMtlWrap(_ g: UnsafeMutableRawPointer, _ data: UnsafeMutableRawPointer, _ bytes: Int)
     -> UnsafeMutableRawPointer?
 {
-    guard let b = gpu(g).device.makeBuffer(bytesNoCopy: data, length: bytes, options: .storageModeShared,
-        deallocator: nil)
-    else { return nil }
-    return Unmanaged.passRetained(MetalBuffer(b)).toOpaque()
+    autoreleasepool {
+        guard let b = gpu(g).device.makeBuffer(bytesNoCopy: data, length: bytes, options: .storageModeShared,
+            deallocator: nil)
+        else { return nil }
+        return Unmanaged.passRetained(MetalBuffer(b)).toOpaque()
+    }
 }
 
 @_cdecl("gulliver_mtl_buffer_release")
@@ -305,7 +327,7 @@ public func gulliverMtlBufferRelease(_ b: UnsafeMutableRawPointer) {
 
 @_cdecl("gulliver_mtl_begin")
 public func gulliverMtlBegin(_ g: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer {
-    Unmanaged.passRetained(MetalCommands(gpu(g))).toOpaque()
+    autoreleasepool { Unmanaged.passRetained(MetalCommands(gpu(g))).toOpaque() }
 }
 
 // Les commandes jamais terminées sont abandonnées : leur encodeur se termine avant de disparaître.
@@ -322,7 +344,7 @@ public func gulliverMtlUse(_ c: UnsafeMutableRawPointer, _ k: Int, _ nax: Bool, 
     if profiling {
         cmds.profiledEncoder(String(cString: name))
     } else if cmds.encoder == nil {
-        cmds.encoder = cmds.buffer.makeComputeCommandEncoder()
+        cmds.encoder = autoreleasepool { cmds.buffer.makeComputeCommandEncoder() }
     }
     cmds.encoder!.setComputePipelineState(nax ? cmds.gpu.nax[k] : cmds.gpu.pipelines[k])
 }
@@ -379,20 +401,25 @@ public func gulliverMtlGemm(_ c: UnsafeMutableRawPointer, _ x: UnsafeMutableRawP
 {
     let cmds = commands(c)
     cmds.close()
-    func matrix(_ b: UnsafeMutableRawPointer, _ offset: Int, _ r: Int, _ cl: Int, _ stride: Int, _ t: MPSDataType,
-        _ bytes: Int) -> MPSMatrix
-    {
-        MPSMatrix(buffer: buffer(b), offset: offset,
-            descriptor: MPSMatrixDescriptor(rows: r, columns: cl, rowBytes: stride * bytes, dataType: t))
+    // Les matrices et le produit ne servent plus au retour : encode() a déjà tout écrit dans le tampon de
+    // commandes, qui retient de son côté ce dont le GPU aura besoin.
+    autoreleasepool {
+        func matrix(_ b: UnsafeMutableRawPointer, _ offset: Int, _ r: Int, _ cl: Int, _ stride: Int,
+            _ t: MPSDataType, _ bytes: Int) -> MPSMatrix
+        {
+            MPSMatrix(buffer: buffer(b), offset: offset,
+                descriptor: MPSMatrixDescriptor(rows: r, columns: cl, rowBytes: stride * bytes, dataType: t))
+        }
+        let mm = MPSMatrixMultiplication(device: cmds.gpu.device, transposeLeft: ta, transposeRight: tb,
+            resultRows: rows, resultColumns: cols, interiorColumns: inner, alpha: Double(alpha),
+            beta: Double(beta))
+        let t: MPSDataType = half ? .float16 : .float32
+        let size = half ? 2 : 4
+        mm.encode(commandBuffer: cmds.buffer,
+            leftMatrix: matrix(x, xOffset, ta ? inner : rows, ta ? rows : inner, xStride, t, size),
+            rightMatrix: matrix(w, wOffset, tb ? cols : inner, tb ? inner : cols, wStride, t, size),
+            resultMatrix: matrix(y, yOffset, rows, cols, yStride, .float32, 4))
     }
-    let mm = MPSMatrixMultiplication(device: cmds.gpu.device, transposeLeft: ta, transposeRight: tb,
-        resultRows: rows, resultColumns: cols, interiorColumns: inner, alpha: Double(alpha), beta: Double(beta))
-    let t: MPSDataType = half ? .float16 : .float32
-    let size = half ? 2 : 4
-    mm.encode(commandBuffer: cmds.buffer,
-        leftMatrix: matrix(x, xOffset, ta ? inner : rows, ta ? rows : inner, xStride, t, size),
-        rightMatrix: matrix(w, wOffset, tb ? cols : inner, tb ? inner : cols, wStride, t, size),
-        resultMatrix: matrix(y, yOffset, rows, cols, yStride, .float32, 4))
 }
 
 // Envoie les commandes encodées et en ouvre de nouvelles (rien pendant le relevé par noyau, qui lit ses horodatages
@@ -404,8 +431,11 @@ public func gulliverMtlFlush(_ c: UnsafeMutableRawPointer) {
     cmds.close()
     cmds.buffer.commit()
     cmds.sent.append(cmds.buffer)
-    cmds.buffer = cmds.gpu.queue.makeCommandBuffer()!
-    cmds.encoder = cmds.buffer.makeComputeCommandEncoder()
+    // sent garde le tampon envoyé par ARC : le vidage du pool ne lui prend que sa référence de pool.
+    autoreleasepool {
+        cmds.buffer = cmds.gpu.queue.makeCommandBuffer()!
+        cmds.encoder = cmds.buffer.makeComputeCommandEncoder()
+    }
 }
 
 // Envoie, attend la fin, et rend l'erreur du GPU (un texte, rien sans erreur).
@@ -415,8 +445,10 @@ public func gulliverMtlFinish(_ c: UnsafeMutableRawPointer, _ size: UnsafeMutabl
 {
     let cmds = commands(c)
     cmds.close()
-    cmds.buffer.commit()
-    cmds.buffer.waitUntilCompleted()
+    autoreleasepool {
+        cmds.buffer.commit()
+        cmds.buffer.waitUntilCompleted()
+    }
     if profiling { cmds.reportProfile() }
     // Les tampons envoyés plus tôt se sont exécutés avant le dernier.
     cmds.sent.append(cmds.buffer)

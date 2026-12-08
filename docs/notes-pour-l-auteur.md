@@ -1988,10 +1988,114 @@ Apple Silicon, et parce qu'elle corrige des conclusions que le fork avait publi�
   attend, et les exemples d'un lot n'ont aucune dépendance entre eux. Ce qui est propre au Mac est seulement
   l'ampleur mesurée. Déduit du code pour Windows, non vérifié faute de machine.
 
+### Changement 75 : ce qu'un entraînement complet dit de la justesse d'un entraîneur porté sur le GPU (vérification, 2026-12-08)
+
+Ce n'est pas un gain de vitesse mais une **vérification**, et elle corrige ce que les changements 67 à 74
+laissaient croire. Chacun d'eux annonçait « perte, accord et norme des gradients des **dix premiers pas**
+identiques chiffre pour chiffre ». C'est exact, et c'est insuffisant : un entraînement **accumule**, et dix pas
+ne disent rien du milleème.
+
+- **Ce qui a été fait** : l'entraînement complet de l'apprenti refait à l'identique (même petit modèle de
+  départ, mêmes 4 788 leçons, 2 époques, 570 pas, mêmes hyperparamètres, tirage déterministe) et comparé **pas
+  par pas** à la trace complète d'un entraînement mené **avant** le portage sur le GPU.
+- **Le résultat** : les deux trajectoires divergent, et **dès le pas 14** — les contrôles s'arrêtaient au
+  dixième. **458 pas sur 570** finissent par différer.
+- **La cause, isolée par trois témoins de trente pas chacun** : en forçant tout le calcul sur le processeur, les
+  trente pas redeviennent **identiques** à la référence — le portage n'a donc pas abîmé le chemin processeur. En
+  désactivant le chevauchement des leçons (changement 74), puis la somme par blocs de la norme (changement 69),
+  les chiffres **ne bougent pas** : ces deux changements sont donc bien, comme ils l'affirmaient, « sans déplacer
+  un bit », et la vérification les **confirme**. Les trois variantes qui emploient le GPU sont identiques entre
+  elles : le chemin GPU est **déterministe**, et il l'est aussi **d'une séance à l'autre** — deux entraînements lancés à 47 minutes d'écart, sous des
+  charges différentes, donnent les mêmes chiffres sur les 251 pas comparés, second fil et file de commandes
+  du GPU compris. Il n'est simplement pas celui du processeur, parce que la
+  bibliothèque de matrices du GPU ne somme pas dans le même ordre que celle du processeur.
+- **L'ampleur** : l'écart grandit avec les pas — 0,0001 sur la perte et 0,0010 sur la norme du gradient aux cent
+  premiers pas, jusqu'à **0,0083** sur la perte, **0,40 point** sur l'accord et **0,88** sur la norme (environ
+  20 % de sa valeur) à la seconde époque.
+- **Ce qui tient, et c'est ce qui compte** : le **résultat**. Aux onze validations intermédiaires comparées, la
+  perte et l'accord ne s'écartent jamais de plus de **0,0001** et **0,02 point** ; au dernier pas, 0,9834 /
+  78,09 % / 7,105 contre 0,9838 / 78,14 % / 7,121. Les deux entraînements mènent au même modèle, à cela près.
+- **Au passage, une corroboration** : la vitesse médiane passe de 523 à 1 447 tokens/s sur les 570 pas, soit
+  ×2,77, là où des mesures alternées sur dix pas donnaient ×2,82. Deux séances différentes : ce n'est pas une
+  mesure, c'est un ordre de grandeur qui tombe à 2 % du chiffre annoncé.
+- **La leçon, et elle est transposable** : comparer une poignée de pas entre deux versions dont l'une déplace un
+  calcul vers un accélérateur **ne prouve pas** que l'entraînement mène au même modèle ; cela prouve seulement
+  que l'écart est encore sous la précision d'affichage. Le critère utile n'est pas l'égalité au bit — hors de
+  portée dès qu'on calcule sur un GPU — mais la **reproduction du résultat dans une tolérance écrite**, mesurée
+  sur un entraînement entier.
+- **Vérifié** (sur le Mac) : les 570 pas et onze validations comparés automatiquement à la trace de référence ;
+  les trois témoins joués sur trente pas. **Non vérifié** : la douzième validation intermédiaire et la mesure
+  finale sur 239 leçons, que deux passages ont perdues — le programme a été tué par un signal dans sa dernière
+  minute. **Cette entrée a d'abord conclu que la cause était « sans rapport avec le Mac ni avec le calcul » : elle
+  avait tort.** L'absence de rapport de plantage et de trace du surveillant avait été lue comme une absence de
+  cause locale, alors que le manque de mémoire tue précisément sans rien écrire. La cause est une fuite de mémoire
+  du chemin Metal, trouvée et corrigée le même jour : voir le changement 76.
+- **Mac ou Windows** : **aussi sous Windows**, et ce n'est pas un détail de plateforme. Tout entraîneur qui
+  confie une partie de ses produits de matrices à un accélérateur perd l'égalité au bit avec son chemin
+  processeur, pour la seule raison que les deux bibliothèques ne somment pas dans le même ordre ; et une
+  vérification sur quelques pas le masque. Déduit du code pour Windows, non vérifié faute de machine.
+
+### Changement 76 : la corbeille qu'on ne vide jamais — une fuite de mémoire sur tout le chemin Metal (2026-12-08)
+
+- **Où** : dans le fork seulement, `gulliver/engine/metal_device.swift`, le fichier par lequel tout le code C++ du
+  moteur et de l'atelier parle au GPU. Rien de l'original n'est en cause : ce fichier est né du portage.
+- **Ce qui se passait** : trois entraînements complets de l'élève sur le GPU sont morts d'un coup, sans un mot,
+  entre le pas 550 et le pas 570 sur 570 — chaque fois à quelques minutes de la fin. Aucun rapport de plantage,
+  aucune ligne du surveillant. Le relevé de la mémoire prise par le processus, pas après pas, a tranché :
+
+  | pas | mémoire résidente |
+  |---|---|
+  | 1 | 11 915 Mo |
+  | 6 | 12 927 Mo |
+  | 14 | 14 880 Mo |
+  | 24 | 16 064 Mo |
+  | 40 | 18 214 Mo |
+
+  Soit 161 Mo par pas, qui ne redescendent jamais. Les 570 pas demandaient plus que les 64 Go de la machine, et
+  le système tuait le plus gros consommateur — ce qu'il fait sans laisser de rapport, d'où les trois morts muettes.
+
+- **La cause** : Metal et MPS sont de l'Objective-C, et leurs fabriques rendent un objet *autoreleased* : relâché
+  non pas tout de suite, mais au prochain vidage du pool d'autorelease du fil. Une application à boucle
+  d'événements en vide un à chaque tour ; **un programme qui part d'un `main()` C++ n'en ouvre jamais**. Les objets
+  s'y empilaient donc jusqu'à la fin du programme : trois descripteurs, trois matrices et un produit par produit
+  de matrices (des dizaines par pas), un tampon de commandes et un encodeur par envoi — et un tampon de commandes
+  retient tout ce qu'on y a encodé.
+
+  C'est une corbeille étiquetée « à vider plus tard » où le plus tard n'arrive pas.
+
+- **La correction du fork** : le corps des seules fonctions `@_cdecl` qui *fabriquent* un objet est enfermé dans un
+  `autoreleasepool` — `gulliver_mtl_begin`, `gulliver_mtl_gemm`, `gulliver_mtl_flush`, `gulliver_mtl_finish`,
+  `gulliver_mtl_allocate`, `gulliver_mtl_wrap`, et la seule création d'encodeur de `gulliver_mtl_use`. Celles qui
+  n'appellent que des méthodes d'un encodeur déjà ouvert (`bind`, `args`, `groups`, `grid`) sont laissées telles
+  quelles : elles ne fabriquent rien et sont les plus appelées de tout le moteur. Gulliver 8.11.2.
+- **Ce que cela change, mesuré** :
+
+  | | avant | après |
+  |---|---|---|
+  | Entraîneur, 40 pas | 11 915 → 18 214 Mo (161 Mo par pas) | 8 790 → 8 979 Mo (plat dès le pas 30) |
+  | Moteur, perplexité de 115 000 tokens sur le GPU | 1 106 → 1 733 Mo (environ 5 Mo par millier de tokens) | oscille entre 1 035 et 1 141 Mo, et revient à 1 035 |
+
+  Le socle de départ de l'entraîneur tombe aussi de 11 915 à 8 790 Mo : la fuite commençait dès le chargement des
+  leçons et des poids.
+- **Justesse** : les quarante premiers pas de l'entraînement donnent les mêmes perte, accord et norme des
+  gradients, chiffre pour chiffre (comparaison automatique des deux traces) ; la perplexité du moteur sur le GPU
+  est identique au centième près (25,4026 ± 0,3299, premier choix 39,46 %, sur 225 tranches de 512 tokens, les
+  deux binaires mesurés en alternance dans la même séance). La durée de vie des objets ne touche aucun calcul.
+- **Vitesse** : 1 614 tokens/s avant, 1 637 après sur les mêmes quarante pas ; la charge de la machine n'était pas
+  la même et l'écart n'est pas revendiqué. Ce qu'on retient : un pool d'autorelease par produit de matrices ne
+  coûte rien de mesurable.
+- **Vérifié** (sur le Mac) : les deux relevés de mémoire, la comparaison chiffre pour chiffre des quarante pas, la
+  perplexité identique en mesures alternées. **Non vérifié** : rien de ce qui précède ne dit si d'autres chemins du
+  programme, hors du GPU, ont le même défaut.
+- **Mac ou Windows** : **propre au Mac**, et plus largement propre à Apple. Le pool d'autorelease est une
+  mécanique d'Objective-C : un programme Windows qui appelle Direct3D ou CUDA n'a pas cette corbeille, donc pas ce
+  défaut. L'avertissement vaut pour quiconque porte un calcul sur Metal depuis du C++ : **il faut ouvrir un pool
+  soi-même**, car personne ne le fera à sa place, et le symptôme n'arrive qu'au bout de quarante minutes, sous la
+  forme d'une mort sans message.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
-|---|---|---|
 |---|---|---|
 | Génération, question courte | environ 7 à 11 tokens/s | 49,4 à 49,6 tokens/s sur le GPU (changement 9) ; 39,7 à 40,8 sur le processeur (37 à 39 avec les changements 1 à 7, 33 à 37 avec 1 à 5) |
 | Prompt de 64 tokens | environ 8 à 13 tokens/s | 262 à 264 tokens/s sur le GPU (changement 10) ; 114 à 136 sur le processeur (38 à 50 avec les changements 1 à 3) |

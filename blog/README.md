@@ -91,5 +91,7 @@ Chaque sujet est proposé par l'humain. Le premier jet vient de l'humain, et rel
 83. [Le calcul donné au plus lent](83-le-calcul-donne-au-plus-lent.md)
 84. [Les seize leçons qui s'attendaient](84-les-seize-lecons-qui-sattendaient.md)
 85. [Le chiffre juste qui trompait](85-le-chiffre-juste-qui-trompait.md)
+86. [Les quatre pas qui manquaient](86-les-quatre-pas-qui-manquaient.md)
+87. [La corbeille qu'on ne vidait jamais](87-la-corbeille-quon-ne-vidait-jamais.md)
 
 Pseudalis a eu son propre carnet, clos à son épisode 8, quand il est devenu l’anonymisation de Gulliver : [le blog de Pseudalis](pseudalis/README.md).
