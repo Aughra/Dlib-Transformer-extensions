@@ -1,3 +1,33 @@
+## 2026-12-08 — Porter les produits de l'attention de l'aller, et les laisser éteints (Gulliver 9.0.7, 9.1.0)
+
+- **Quoi** : deux livraisons. **9.0.7** : `test_lot_attention()` dans `test_atelier_tampon` éprouve les trois
+  dispositions de matrices dont le portage dépend — opérande gauche dont les matrices se chevauchent, opérande
+  droit partagé par le lot, résultat entrelacé — sur une longueur de leçon non alignée ; le GPU les accepte au bit
+  près, donc la parade prévue (dupliquer clés et valeurs par tête, 92 Mo par passe) est inutile. **9.1.0** : les
+  deux produits de l'attention de la passe avant peuvent partir au GPU en lots groupés par tête de clés
+  (`produit_gpu_lot`, `gpu_possible_lot`, phases `att:attn S` et `att:attn O`, témoin `ATELIER_ATTN_GPU`), le
+  softmax causal restant sur le processeur entre eux, sans copie, la mémoire étant unifiée. Le softmax est extrait
+  en une lambda employée par les deux chemins.
+- **Fichiers** : `gulliver/atelier/eleve.cpp`, `gulliver/tests/test_atelier_tampon.cpp`,
+  `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, `gulliver/web/openapi.json`,
+  `gulliver/pseudalis/web/openapi.json`, `gulliver/web/changelog.md`, `logs/plan-x9-attention-gpu.md`,
+  `logs/reprise.md`.
+- **Pourquoi** : l'attention tête par tête est le dernier gisement du chantier X9, et le seul endroit où le
+  processeur est franchement mauvais.
+- **Étapes** : plan de codage de l'étape 2 relu trois fois, avec l'épreuve des descripteurs en tête ; épreuve
+  passée (écart relatif 0 aux trois dispositions) ; portage construit sans erreur, contrôles de gradient inchangés
+  sur les deux chemins ; **relevé défavorable** — la région de l'aller passe de **1,061 s** (processeur) à
+  **2,067 s** (GPU), le GPU mettant 2,3 fois le temps du processeur. Cause probable identifiée : le banc de la
+  9.0.4 groupait les **seize** têtes en un lot, alors que les clés partagées par groupe (KVH = 4) n'autorisent que
+  des lots de **quatre** têtes ; le banc avait donc mesuré une disposition que le code n'a pas. Une seconde cause
+  reste à écarter (l'attente derrière le second fil du pipeline). **Décision** : témoin inversé, le GPU de
+  l'attention est **éteint par défaut** (`ATELIER_ATTN_GPU=1` l'allume), la règle du projet voulant qu'une
+  optimisation ne soit gardée que si elle gagne ; le code est gardé parce que la cause est identifiée et que
+  l'étape 3 s'écrit dessus. Le relevé « produits / softmax » dit maintenant lui-même qu'il ne vaut que pour le
+  chemin processeur : sous GPU, son compteur de produits mesure un seul fil quand le softmax en additionne
+  dix-huit, et laisser les deux dans le même rapport aurait fait croire que le softmax coûte ce que coûte
+  l'attente du GPU. `test_openapi gulliver` et `test_atelier_tampon` passés.
+
 ## 2026-12-08 — Convertir les quatre tableaux de l'attention en tampons du GPU (Gulliver 9.0.6)
 
 - **Quoi** : dans l'atelier d'entraînement, `q`, `k`, `v` et `P` (requêtes, clés, valeurs, scores) sortent de la

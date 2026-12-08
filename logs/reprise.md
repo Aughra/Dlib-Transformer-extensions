@@ -4,6 +4,27 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.1.0 — l'attention de l'aller sur le GPU est écrite, et la mesure la refuse.** Les deux
+  produits de la passe avant partent au GPU en **KVH lots** (un par groupe de têtes de clés), le softmax causal
+  restant sur le processeur entre eux, sans copie. **Préalable réussi (9.0.7)** : les trois dispositions de
+  matrices dont tout dépendait — opérande gauche qui se chevauche, opérande droit partagé, résultat entrelacé —
+  sont acceptées par MPS **au bit près**, éprouvées dans `test_atelier_tampon` sur une longueur de leçon non
+  alignée ; la parade prévue (dupliquer clés et valeurs, 92 Mo par passe) est inutile. **Et le relevé est
+  défavorable** : la région de l'aller passe de **1,061 s** (processeur, témoin dans le même binaire) à
+  **2,067 s** (GPU, attentes 0,814 + 0,778 s) — le GPU met **2,3 fois** le temps du processeur, là où le banc de la
+  9.0.4 promettait l'égalité et +62 %. **Cause probable, et c'est le banc qui a fauté** : il groupait les
+  **seize** têtes en un lot, alors que les clés sont partagées par groupe (KVH = 4 sur l'apprenti des mesures) et
+  que les lots réels ne font que **quatre** têtes, quatre fois moins de travail par noyau. Le banc avait mesuré
+  une disposition que le code n'a pas — quatrième relevé de ce chantier à ne pas mesurer ce qu'on croyait.
+  **Décision : témoin inversé**, le GPU de l'attention est **éteint par défaut** (`ATELIER_ATTN_GPU=1` l'allume),
+  la règle du projet voulant qu'une optimisation ne soit gardée que si elle gagne ; le code est gardé parce que la
+  cause est identifiée et que l'étape 3 s'écrit dessus. **Prochain pas, et dans cet ordre** : (1) `ATELIER_PIPELINE=0`
+  sur les deux chemins, pour séparer « le lot de quatre est trop petit » de « le second fil encombre le GPU » —
+  deux causes très différentes, la première condamnant la voie sur ce modèle, la seconde demandant seulement de ne
+  pas attendre le GPU au milieu de l'attention ; (2) le banc refait à la **vraie** disposition, par lots de `grp` ;
+  (3) alors seulement le retour, ou le noyau dérivé d'`attention_nax`, qui traite toutes les têtes en une grille et
+  ne souffre pas du partage des clés. Plans et mesures : `logs/plan-x9-attention-gpu.md`.
+
 - **2026-12-08 : Gulliver 9.0.6 — les quatre tableaux de l'attention prennent leur mémoire au GPU.** Étape 1 du
   pas 1 du portage : `q`, `k`, `v` et `P` deviennent des `atelier::tampon<R>` dans `struct garde`, **sans qu'un
   seul calcul soit déplacé**. Fait à part exprès, parce que c'est la dernière étape du portage qui puisse se

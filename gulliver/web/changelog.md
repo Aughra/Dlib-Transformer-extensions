@@ -2,6 +2,23 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.0 — 8 décembre 2026
+
+### Plateforme
+
+- Atelier d'entraînement : les deux produits de l'attention de la passe avant peuvent être calculés par le GPU,
+  en lots groupés par tête de clés, le softmax restant sur le processeur entre eux. La fonction est **éteinte par
+  défaut** et s'allume par `ATELIER_ATTN_GPU=1`.
+
+### Mesures
+
+- La première mesure est défavorable : la région de l'attention à l'aller passe de 1,061 s à 2,067 s. Le banc
+  groupait seize têtes en un lot, alors que les clés partagées par groupe n'en autorisent que quatre. La fonction
+  reste donc éteinte, et le code est gardé pour la suite du portage.
+- Contrôles de gradient inchangés sur les deux chemins.
+
+---
+
 ## 9.0.7 — 8 décembre 2026
 
 ### Mesures

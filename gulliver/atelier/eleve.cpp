@@ -89,6 +89,25 @@ namespace
         return !(e && *e == '0');
     }();
 
+    /*
+        Les produits de l'attention sur le GPU (chantier X9, pas 1, étape 2).  **Éteint par défaut, et c'est une
+        mesure qui le décide** : le premier relevé donne la région de l'aller à 2,067 s avec le GPU contre 1,061 s
+        avec le processeur, soit **deux fois plus lent**, alors que le banc de la 9.0.4 promettait l'égalité sur les
+        scores et +62 % sur la sortie.  La différence entre le banc et le vrai code est maintenant connue : le banc
+        groupait les **seize** têtes en un lot, alors que les clés sont partagées par groupe (KVH = 4 sur l'apprenti
+        des mesures), ce qui n'autorise que des lots de **quatre** têtes — quatre fois moins de travail par noyau.
+        Reste à savoir si c'est là toute la cause, ou si l'attente derrière le second fil du pipeline y est pour
+        quelque chose : c'est la mesure suivante.
+
+        Le code est gardé parce que la cause est identifiée et que l'étape 3 (le retour, où pèsent 84,7 % du
+        travail déplaçable) s'écrit dessus.  ATELIER_ATTN_GPU=1 l'allume ; une règle du projet veut qu'une
+        optimisation ne soit gardée allumée que si elle gagne en mesure alternée, et celle-ci perd.
+    */
+    const bool attn_gpu = []() {
+        const char* e = std::getenv("ATELIER_ATTN_GPU");
+        return e && *e == '1';
+    }();
+
 
     struct site_mm
     {
@@ -224,6 +243,7 @@ namespace
         // Les six endroits où l'on attend le GPU (étape 4 quater) : savoir lequel pèse dit ce qu'un recouvrement
         // pourrait rendre, les produits d'un même envoi ayant tous le même coût.
         PH_ATT_MLP_GU, PH_ATT_MLP_DOWN, PH_ATT_VOC_AV, PH_ATT_VOC_AR, PH_ATT_MLP_AR1, PH_ATT_MLP_AR2,
+        PH_ATT_ATTN_S, PH_ATT_ATTN_O,
         PH_ATT_FIN,
         // Le travail élémentaire, celui qui n'est ni un produit de matrices ni une attente (étape 10, pas 0) :
         // il coupe les chaînes de produits en deux envois, et c'est la seule part du temps qu'aucun relevé ne
@@ -235,6 +255,7 @@ namespace
     const char* const noms_phases[PH_N] = {
         "lot", "avant", "perte", "arriere", "zero", "norme", "adamw",
         "att:mlp g,u", "att:mlp down", "att:voc av", "att:voc ar", "att:mlp ar1", "att:mlp ar2",
+        "att:attn S", "att:attn O",
         "att:fin",
         "el:rmsnorm", "el:rope", "el:silu", "el:silu'", "el:ajouts", "el:embeddings"
     };
@@ -320,6 +341,13 @@ namespace
                 compteurs additionnent les fils : seul leur rapport a un sens, et le temps mural de la région le
                 ramène en secondes réelles.  C'est ce partage qui dit ce qu'un portage des produits sur le GPU
                 peut au mieux rendre au processeur, et ce que le softmax garderait.
+
+                **Le rapport ne vaut que pour le chemin processeur.**  Dès que les produits partent au GPU, leur
+                compteur mesure un seul fil — l'encodage et l'attente — tandis que le softmax en additionne dix-huit :
+                les deux ne sont plus dans la même unité, et leur rapport ne veut plus rien dire.  Pour le chemin
+                GPU, les chiffres à lire sont les phases att:attn S et att:attn O, qui sont du temps mural.  C'est
+                dit ici plutôt que calculé faux : un relevé qui mentirait sur ce partage ferait croire, après le
+                portage, que le softmax coûte ce que coûte en réalité l'attente du GPU.
             */
             const char* const quand[2] = { "aller", "retour" };
             const double murals[2] = { av, ar };
@@ -329,6 +357,13 @@ namespace
                 const double so = static_cast<double>(attn_soft_ns[i].load());
                 if (pr + so <= 0 || murals[i] <= 0) continue;
                 const double part = pr / (pr + so);
+                // i = 0 est l'aller, le seul porté à ce jour : son rapport n'a de sens que sous le témoin.
+                if (i == 0 && attn_gpu)
+                {
+                    std::printf("    %-7s produits **sur le GPU** : lire les phases att:attn S et att:attn O ;"
+                                " le rapport produits/softmax ne vaut que sans ATELIER_ATTN_GPU=1\n", quand[i]);
+                    continue;
+                }
                 std::printf("    %-7s produits %.1f %% (%.3f s réelles), softmax %.1f %% (%.3f s) :"
                             " un portage des produits rendrait au mieux %.3f s\n",
                             quand[i], 100.0 * part, murals[i] * part, 100.0 * (1.0 - part),
@@ -777,6 +812,52 @@ namespace
             }
         }
 
+        /*
+            La même question pour un **lot** de produits (chantier X9, pas 1, étape 2), et sans le seuil de
+            taille : ATELIER_GPU_MIN (100 millions de termes) est calibré pour les gros produits séquentiels du
+            vocabulaire et du MLP, alors qu'un lot de l'attention en fait 41 millions à T = 400 **par
+            construction** — l'appliquer n'éteindrait pas une étape douteuse, il éteindrait l'étape entière.  La
+            décision vient donc de l'endroit du code et du témoin ATELIER_ATTN_GPU, comme pour les quatre
+            projections de l'attention, que l'étape 4b a laissées au processeur par décision de code.
+        */
+        bool gpu_possible_lot(const atelier::tampon<R>& A, const atelier::tampon<R>& B,
+                              const atelier::tampon<R>& C) const
+        {
+            if constexpr (!std::is_same_v<R, float>) return false;
+            else
+            {
+                if (!A.sur_gpu() || !B.sur_gpu() || !C.sur_gpu()) return false;
+                return atelier::gpu_atelier() != nullptr;
+            }
+        }
+
+        /*
+            Un lot de produits de même forme, les matrices espacées de saut* flottants dans leurs tampons.  Un
+            saut nul veut dire « la même matrice pour tout le lot », ce dont les clés et les valeurs de l'attention
+            ont besoin : elles sont partagées par les têtes de requêtes d'un groupe.  Les trois dispositions sont
+            éprouvées par test_atelier_tampon.
+        */
+        bool produit_gpu_lot(bool ta, bool tb, long M, long N, long K, R alpha,
+                             const atelier::tampon<R>& A, size_t offA, long lda, long sautA,
+                             const atelier::tampon<R>& B, size_t offB, long ldb, long sautB, R beta,
+                             atelier::tampon<R>& C, size_t offC, long ldc, long sautC, long lot)
+        {
+            if constexpr (!std::is_same_v<R, float>) return false;
+            else
+            {
+                if (!gpu_possible_lot(A, B, C)) return false;
+                gulliver::metal_device* gpu = atelier::gpu_atelier();
+                if (!cmd_) cmd_ = gpu->begin();
+                cmd_->gemm_batch(A.vue(offA), static_cast<unsigned>(M), static_cast<unsigned>(K),
+                                 static_cast<unsigned>(lda), static_cast<unsigned>(sautA), B.vue(offB),
+                                 static_cast<unsigned>(N), static_cast<unsigned>(ldb),
+                                 static_cast<unsigned>(sautB), C.vue(offC), static_cast<unsigned>(ldc),
+                                 static_cast<unsigned>(sautC), alpha, beta, ta, tb, static_cast<unsigned>(lot));
+                if (profil_mm) ++gpu_noyaux;
+                return true;
+            }
+        }
+
         // Exécute ce qui a été encodé et attend le GPU ; sans effet si rien ne l'a été.
         /*
             Envoie au GPU ce qui est encodé **sans l'attendre**, et garde la liste ouverte pour la suite : le
@@ -954,13 +1035,29 @@ namespace
                 rope(G.k.data(), T, f.KVH, false);
                 G.P.assign(static_cast<size_t>(H * T * T), R(0));
                 G.O.assign(static_cast<size_t>(T * Dq), R(0));
-                { chrono_mural ch(0);
-                pour(H, [&](long h) {
-                    const long kg = h / grp;
-                    R* P = G.P.data() + static_cast<size_t>(h * T * T);
-                    { chrono_part pp(attn_prod_ns[0]);
-                    mm(false, true, T, T, hd, as, G.q.data() + h * hd, Dq, G.k.data() + kg * hd, Dkv, R(0), P, T); }
-                    { chrono_part ps(attn_soft_ns[0]);
+                /*
+                    L'attention de la couche (chantier X9, pas 1, étape 2).  Ses produits sont petits et nombreux —
+                    un par tête, 20 MFLOP à T = 400, quand une latence d'envoi en coûte l'équivalent — et ils ne
+                    valent d'être portés qu'en **lots** : le pas 0 avait mesuré MPS deux à trois fois plus lent sur
+                    seize noyaux à la file, et la 9.0.4 l'a égalé ou dépassé dès que les têtes tiennent dans un
+                    seul noyau.
+
+                    Un lot **par groupe de têtes de clés**, et non un seul pour les H têtes : les clés et les
+                    valeurs sont partagées par les grp têtes de requêtes d'un groupe, de sorte qu'un lot unique
+                    ferait lire la même tête de clés par toutes.  Les requêtes et la sortie sont entrelacées (pas
+                    de Dq, matrices espacées de hd), les clés et les valeurs répétées (espacement nul) : trois
+                    dispositions que test_atelier_tampon éprouve, parce que rien ne garantissait que MPS les
+                    accepte.
+
+                    Le softmax causal reste sur le processeur, dans sa région parallèle : la mémoire étant unifiée,
+                    il lit et écrit P entre les deux lots **sans aucune copie**.  Le porter demanderait un noyau
+                    Metal dont l'exp ne rendrait pas le dernier bit de std::exp, et il ne pèse que 7,5 % du pas.
+                */
+                // Le softmax d'une tête, écrit une fois pour les deux chemins : le dupliquer serait deux fois la
+                // même occasion de se tromper.
+                auto softmax_tete = [&](long h) {
+                    chrono_part ps(attn_soft_ns[0]);
+                    R* P = G.P.data() + static_cast<size_t>(h) * T * T;
                     for (long i = 0; i < T; ++i)
                     {
                         R* row = P + i * T;
@@ -971,10 +1068,42 @@ namespace
                         const R inv = R(1) / sum;
                         for (long j = 0; j <= i; ++j) row[j] *= inv;
                         for (long j = i + 1; j < T; ++j) row[j] = 0;
-                    } }
+                    }
+                };
+                const bool attn_av = attn_gpu && gpu_possible_lot(G.q, G.k, G.P)
+                    && gpu_possible_lot(G.P, G.v, G.O);
+                { chrono_mural ch(0);
+                if (attn_av)
+                {
                     { chrono_part pp(attn_prod_ns[0]);
-                    mm(false, false, T, hd, T, R(1), P, T, G.v.data() + kg * hd, Dkv, R(0), G.O.data() + h * hd, Dq); }
-                }); }
+                    for (long kg = 0; kg < f.KVH; ++kg)
+                        produit_gpu_lot(false, true, T, T, hd, as, G.q,
+                                        static_cast<size_t>(kg) * grp * hd, Dq, hd, G.k,
+                                        static_cast<size_t>(kg) * hd, Dkv, 0, R(0), G.P,
+                                        static_cast<size_t>(kg) * grp * T * T, T, T * T, grp);
+                    attendre_gpu(PH_ATT_ATTN_S); }
+                    pour(H, softmax_tete);
+                    { chrono_part pp(attn_prod_ns[0]);
+                    for (long kg = 0; kg < f.KVH; ++kg)
+                        produit_gpu_lot(false, false, T, hd, T, R(1), G.P,
+                                        static_cast<size_t>(kg) * grp * T * T, T, T * T, G.v,
+                                        static_cast<size_t>(kg) * hd, Dkv, 0, R(0), G.O,
+                                        static_cast<size_t>(kg) * grp * hd, Dq, hd, grp);
+                    attendre_gpu(PH_ATT_ATTN_O); }
+                }
+                else
+                    pour(H, [&](long h) {
+                        const long kg = h / grp;
+                        R* P = G.P.data() + static_cast<size_t>(h) * T * T;
+                        { chrono_part pp(attn_prod_ns[0]);
+                        mm(false, true, T, T, hd, as, G.q.data() + h * hd, Dq, G.k.data() + kg * hd, Dkv,
+                           R(0), P, T); }
+                        softmax_tete(h);
+                        { chrono_part pp(attn_prod_ns[0]);
+                        mm(false, false, T, hd, T, R(1), P, T, G.v.data() + kg * hd, Dkv, R(0),
+                           G.O.data() + h * hd, Dq); }
+                    });
+                }
                 a_.dimensionner(static_cast<size_t>(T * D));
                 atelier::tampon<R>& a = a_;
                 mm(false, true, T, D, Dq, R(1), G.O.data(), Dq, w.p(c.wo), Dq, R(0), a.data(), D);

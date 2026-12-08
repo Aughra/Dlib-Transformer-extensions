@@ -506,3 +506,46 @@ copies par passe n'auront pas lieu. Le portage peut lire les tampons dans leur d
 portage fera donc **KVH lots**, un par groupe, soit 2 à 4 noyaux au lieu de 16 selon le modèle. C'est moins bien
 qu'un lot unique, et c'est tout de même la leçon de la 9.0.4 : ce qui coûtait, ce n'étaient pas les seize noyaux
 en soi, mais seize noyaux trop petits pour remplir la puce ; un lot de grp têtes est grp fois plus gros.
+
+## Résultat des pas 2b à 2d (Gulliver 9.1.0, 2026-12-08) — la mesure refuse l'étape
+
+Le portage est écrit comme le plan le disait : `produit_gpu_lot()` et `gpu_possible_lot()` dans `calcul`, deux
+phases d'attente de plus (`att:attn S`, `att:attn O`), le témoin `ATELIER_ATTN_GPU`, le softmax extrait en une
+lambda employée par les deux chemins, et l'aller en **KVH lots** — un par groupe de têtes de clés, puisque
+l'épreuve du pas 2a a montré qu'un lot unique est impossible.
+
+**Et la première mesure le refuse.** Relevé à deux pas, témoin dans le même binaire, région de l'aller en temps
+mural :
+
+| Chemin | Région de l'aller | Détail |
+|---|---|---|
+| Processeur (témoin) | **1,061 s** | produits 0,705 s, softmax 0,356 s |
+| GPU | **2,067 s** | attentes `att:attn S` 0,814 s + `att:attn O` 0,778 s |
+
+Le GPU met donc **2,3 fois** ce que le processeur mettait sur le même travail, là où le banc de la 9.0.4 promettait
+l'égalité sur les scores et +62 % sur la sortie.
+
+**La cause probable est nommée, et le banc en porte la responsabilité** : il groupait les **seize** têtes en un
+lot, alors que les clés et les valeurs sont partagées par groupe — sur l'apprenti des mesures, `KVH = 4`, donc
+`grp = 4`. Les lots réels font **quatre** têtes, soit quatre fois moins de travail par noyau que ce qui a été
+mesuré. C'est la quatrième fois de ce chantier qu'un relevé ne mesure pas ce qu'on croyait, et cette fois la faute
+est dans le banc lui-même : il a inventé une disposition que le code n'a pas.
+
+**Une seconde cause reste à écarter** : sous le pipeline des leçons, deux fils encodent sur le même GPU, et
+l'attente de l'attention peut inclure le temps passé derrière les produits de l'autre fil. La mesure
+`ATELIER_PIPELINE=0` sur les deux chemins le dira, et elle n'a pas été faite.
+
+**Décision** : le témoin est **inversé** — le GPU de l'attention est éteint par défaut, `ATELIER_ATTN_GPU=1`
+l'allume. La règle du projet est qu'une optimisation n'est gardée que si elle gagne en mesure alternée ; celle-ci
+perd, donc elle ne s'allume pas. Le code est gardé parce que la cause est identifiée et que l'étape 3 s'écrit
+dessus.
+
+**Ce qu'il faut mesurer avant d'aller plus loin**, dans cet ordre :
+
+1. `ATELIER_PIPELINE=0` sur les deux chemins, pour séparer « le lot de quatre est trop petit » de « le second fil
+   encombre le GPU ». Deux causes très différentes : la première condamne l'approche sur ce modèle, la seconde
+   demande seulement de ne pas attendre le GPU au milieu de l'attention.
+2. Le banc refait **à la vraie disposition** : des lots de `grp` têtes, et non de `H`. Le chiffre de la 9.0.4 est
+   à marquer comme ne décrivant pas le code.
+3. Seulement ensuite, l'étape 3 (le retour) ou l'abandon de la voie des lots au profit d'un noyau d'attention
+   dérivé d'`attention_nax`, qui traite toutes les têtes en une grille et ne souffre donc pas du partage des clés.
