@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-// Repris de dlib (dlib/privacy/pii_span_model.h) le 2026-12-02 (phase 2 de la fusion, docs/anonymisation/fusion-plan.md) : la copie du
-// moteur de l'anonymisation, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
+// Repris de dlib (dlib/privacy/pii_span_model.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
+// moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
 // Étape 2.6 : le moteur ne fait que lire et appliquer le modèle.  Le réseau est calculé par pii_span_network.h, sans
 // dlib/dnn, avec les mêmes logits au bit près ; l'entraînement reste à dlib et à l'atelier.
 #ifndef PSD_PII_SPAN_MODEL_H_

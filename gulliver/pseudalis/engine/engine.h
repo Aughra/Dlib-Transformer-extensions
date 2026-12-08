@@ -84,7 +84,7 @@ namespace gulliver::pseudalis
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
-                L'anonymisation et la restauration de fichiers avec le détecteur de
+                Pseudalis et la restauration de fichiers avec le détecteur de
                 dlib/privacy, ses règles et ses deux reconnaisseurs appris (l'étiqueteur de
                 séquences et le modèle d'empans compilés dans le moteur), et une clé.
                 Chaque valeur trouvée est remplacée par son étiquette [[TYPE:body#CCC]],

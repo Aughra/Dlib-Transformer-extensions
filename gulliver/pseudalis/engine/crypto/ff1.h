@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-// Repris de dlib (dlib/crypto/ff1.h) le 2026-12-02 (phase 2 de la fusion, docs/anonymisation/fusion-plan.md) : la copie du
-// moteur de l'anonymisation, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
+// Repris de dlib (dlib/crypto/ff1.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
+// moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
 #ifndef PSD_FF1_H_
 #define PSD_FF1_H_
 

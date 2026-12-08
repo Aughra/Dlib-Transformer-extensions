@@ -19,11 +19,11 @@ namespace gulliver
 
     namespace
     {
-        // Le faux Anonymisation des tests (direct_for_tests), pris par les clients sans accès direct à eux.
+        // Le faux Pseudalis des tests (direct_for_tests), pris par les clients sans accès direct à eux.
         std::mutex test_direct_m;
         pseudalis_client::direct_access test_direct;
 
-        // La raison de ne pas joindre Anonymisation, que la page traduit.
+        // La raison de ne pas joindre Pseudalis, que la page traduit.
         const char* const pseudalis_not_open = "Pseudalis is not opened in this service";
 
         // Si le point de code cp compte comme un caractère de mot : une lettre, un chiffre ou '_'.
@@ -209,8 +209,8 @@ namespace gulliver
             return false;
         }
         /*
-            La clé de séance de l'anonymisation (fork pour macOS) : une même valeur garde le même
-            pseudonyme d'un texte à l'autre tant que l'anonymisation tourne, et la réponse donne la valeur
+            La clé de séance de Pseudalis (fork pour macOS) : une même valeur garde le même
+            pseudonyme d'un texte à l'autre tant que Pseudalis tourne, et la réponse donne la valeur
             de chaque pseudonyme écrit, en un seul appel.  L'original demandait ces valeurs par un
             second appel à /v1/text/restore, que les pseudonymes sans retour de Pseudalis 3.0.0 ne
             permettent plus.
@@ -223,7 +223,7 @@ namespace gulliver
         {
             // Sans les valeurs, les pseudonymes ne reviendraient pas, et une réponse les montrerait : le texte ne part pas.
             out.clear();
-            error = "the pseudonymization is unavailable: Anonymisation gave no values for its pseudonyms";
+            error = "the pseudonymization is unavailable: Pseudalis gave no values for its pseudonyms";
             return false;
         }
         for (const json& v : answer["values"].elements())

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-// Repris de dlib (dlib/crypto/sha256.h) le 2026-12-02 (phase 2 de la fusion, docs/anonymisation/fusion-plan.md) : la copie du
-// moteur de l'anonymisation, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
+// Repris de dlib (dlib/crypto/sha256.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
+// moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
 // Étape 2.1 : SHA-256, HMAC et PBKDF2 viennent de CommonCrypto (macOS) ; HKDF garde le calcul de dlib, sur ce HMAC.
 #ifndef PSD_SHA256_H_
 #define PSD_SHA256_H_

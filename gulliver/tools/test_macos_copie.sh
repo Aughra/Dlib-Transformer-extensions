@@ -2,7 +2,7 @@
 # Le test complet sur une copie des programmes (fork pour macOS, 2026-11-22) : test_macos.sh lit bin/ et tests/ du
 # dossier de build pendant dix à quinze minutes, et une recompilation pendant ce temps faussait son résultat (deux fois
 # le 2026-11-22).  La copie se fait par clones APFS (cp -c : instantanée, sans place prise), dans build/test-copie.
-# Depuis 7.47.0, c'est la seule commande des tests complets : test_macos.sh enchaîne celui de l'anonymisation sur la copie.
+# Depuis 7.47.0, c'est la seule commande des tests complets : test_macos.sh enchaîne celui de Pseudalis sur la copie.
 #
 #   GULLIVER_TEST_PORT=18473 bash gulliver/tools/test_macos_copie.sh [build] [modèle] [embedding]
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)

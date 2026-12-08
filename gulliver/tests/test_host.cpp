@@ -46,11 +46,11 @@
     Le relais (repris de l'original, Gulliver 1.0.23) garde son secret dans relay.secret (0600),
     jamais dans settings.json, pour le fournisseur, l'adresse et l'utilisateur pour lesquels il a
     été donné ; il rend les pseudonymes d'une réponse coupée n'importe où, aux limites des mots, sa
-    mémoire de la pseudonymisation sert un texte de nouveau sans l'anonymisation et oublie les valeurs
+    mémoire de la pseudonymisation sert un texte de nouveau sans Pseudalis et oublie les valeurs
     les plus anciennes et inutilisées, et ses requêtes joignent un serveur local qui répond comme
     un moteur de l'interface d'OpenAI, comme Ollama et comme Claude, et comme Pseudalis 3.1.0 : les
     textes et les descriptions des images partent pseudonymisés, les réponses reviennent avec leurs
-    valeurs, un Anonymisation qui ne donne pas les valeurs garde le texte, et un refus de la clé ne
+    valeurs, un Pseudalis qui ne donne pas les valeurs garde le texte, et un refus de la clé ne
     nomme ni la clé ni l'adresse.
 */
 
@@ -2359,7 +2359,7 @@ int main(int argc, char** argv)
                 "of another one (" + kept + ")");
         }
 
-        // Un serveur local qui répond comme l'anonymisation et comme les fournisseurs.
+        // Un serveur local qui répond comme Pseudalis et comme les fournisseurs.
         struct relay_mock
         {
             std::mutex m;
@@ -2408,7 +2408,7 @@ int main(int argc, char** argv)
                 ++mock.anonymized;
                 mode = mock.mode;
             }
-            // Un Anonymisation antérieur à 3.1.0 ignore session et ne donne aucune valeur.
+            // Un Pseudalis antérieur à 3.1.0 ignore session et ne donne aucune valeur.
             if (session && mode != "old_pseudalis") o["values"] = values;
             res.set_content(o.dump(), "application/json");
         });
@@ -2553,7 +2553,7 @@ int main(int argc, char** argv)
         const std::string origin = "http://127.0.0.1:" + std::to_string(relay_port);
         check(relay_listening, "the server of the relay listens on the port " + std::to_string(relay_port));
         {
-            // Le faux Anonymisation, joint comme l'anonymisation ouvert dans le service : par un appel direct (7.46.0).
+            // Le faux Pseudalis, joint comme Pseudalis ouvert dans le service : par un appel direct (7.46.0).
             gulliver::pseudalis_client::direct_access fake;
             fake.available = []() { return true; };
             fake.anonymize = [origin](const std::string& text, gulliver::cancellable*, std::string& answer,
@@ -2565,7 +2565,7 @@ int main(int argc, char** argv)
                 const auto r = c.Post("/v1/text/anonymize", body.dump(), "application/json");
                 if (!r || r->status != 200)
                 {
-                    error = "Anonymisation refuses the text";
+                    error = "Pseudalis refuses the text";
                     return false;
                 }
                 answer = r->body;
@@ -2576,7 +2576,7 @@ int main(int argc, char** argv)
         gulliver::relay_origin_for_tests("claude", origin);
         gulliver::relay_origin_for_tests("ollama", origin);
 
-        // La mémoire de la pseudonymisation : un texte servi de nouveau sans l'anonymisation, ses valeurs oubliées.
+        // La mémoire de la pseudonymisation : un texte servi de nouveau sans Pseudalis, ses valeurs oubliées.
         {
             gulliver::pseudalis_client client;
             gulliver::pseudonym_memory::limits limits;
@@ -2603,7 +2603,7 @@ int main(int argc, char** argv)
             const bool idle = memory.stats()["values"].as_int() == 0 && memory.stats()["texts"].as_int() == 0;
             check(bounded && again_asked && idle, "the memory keeps its bounds, protects again a text whose values "
                 "went, and forgets what stays unused");
-            // Un Anonymisation qui ne donne pas les valeurs (antérieur à 3.1.0) : le texte ne part pas.
+            // Un Pseudalis qui ne donne pas les valeurs (antérieur à 3.1.0) : le texte ne part pas.
             {
                 std::lock_guard<std::mutex> lock(mock.m);
                 mock.mode = "old_pseudalis";
@@ -2616,7 +2616,7 @@ int main(int argc, char** argv)
                 mock.mode = "ok";
             }
             check(!old && out3.empty() && old_error.find("no values") != std::string::npos,
-                "a Anonymisation that gives no values refuses the text, which does not leave (" + old_error + ")");
+                "a Pseudalis that gives no values refuses the text, which does not leave (" + old_error + ")");
         }
 
         // Le relais avec chaque fournisseur.
@@ -2928,7 +2928,7 @@ int main(int argc, char** argv)
 
         /*
             Hors ligne, un moteur de ce Mac répond, joint directement quelle que soit l'annulation des
-            téléchargements que tient le mode hors ligne, Anonymisation compris ; les fournisseurs
+            téléchargements que tient le mode hors ligne, Pseudalis compris ; les fournisseurs
             d'Internet et une adresse publique sont refusés avant toute connexion.
         */
         gulliver::http_cancel_all("offline mode");
@@ -2999,7 +2999,7 @@ int main(int argc, char** argv)
         check(local && remote_refused && remote6_refused && remote_test["code"].as_string() == "relay_offline_remote"
             && gulliver::relay_offline_ready(loopback6, why) && cloud_refused
             && cloud_test["code"].as_string() == "relay_offline" && named_test["ok"].as_bool(false),
-            "offline, the relay answers through an engine of this computer and Anonymisation whatever the cancellation of "
+            "offline, the relay answers through an engine of this computer and Pseudalis whatever the cancellation of "
             "the downloads, and refuses the providers of the Internet and a public address before any connection ("
             + local_error + " | " + named_test.dump() + ")");
         bool leaked = false;
@@ -3009,7 +3009,7 @@ int main(int argc, char** argv)
         check(!leaked, "the log names no key and no value of the discussions");
         relay.stop();
         gulliver::pseudalis_client::direct_for_tests(gulliver::pseudalis_client::direct_access());
-        // Sans l'anonymisation ouvert dans le service, l'état le dit par son code, et aucun texte ne part.
+        // Sans Pseudalis ouvert dans le service, l'état le dit par son code, et aucun texte ne part.
         {
             gulliver::pseudalis_client client;
             const json s = client.status();
@@ -3018,9 +3018,9 @@ int main(int argc, char** argv)
             const bool refused = !client.protect("Bonjour Jean Dupont", false, nullptr, out, values, error);
             check(!s["found"].as_bool(true) && s["code"].as_string() == "not_open" && !s["reason"].as_string().empty()
                     && refused && out.empty() && error.find("not opened") != std::string::npos,
-                "without Anonymisation opened in the service, its state says so and no text leaves (" + s.dump() + ")");
+                "without Pseudalis opened in the service, its state says so and no text leaves (" + s.dump() + ")");
         }
-        // Anonymisation ouvert dans le service (7.38.0) : le relais passe par lui, sans HTTPS, tant qu'il est ouvert.
+        // Pseudalis ouvert dans le service (7.38.0) : le relais passe par lui, sans HTTPS, tant qu'il est ouvert.
         {
             gulliver::pseudalis_client client;
             bool open = true;
@@ -3040,15 +3040,15 @@ int main(int argc, char** argv)
             check(ok && seen == "Bonjour Jean Dupont" && out == "Bonjour Xavier Lmno" && values.size() == 1
                     && values[0].first == "Xavier Lmno" && values[0].second == "Jean Dupont"
                     && client.status()["inside"].as_bool(false) && client.status()["found"].as_bool(false),
-                "the relay protects its texts through Anonymisation opened in the service, without HTTPS");
+                "the relay protects its texts through Pseudalis opened in the service, without HTTPS");
             d.anonymize = [](const std::string&, gulliver::cancellable*, std::string&, std::string& e) {
-                e = "Anonymisation refuses the text: busy";
+                e = "Pseudalis refuses the text: busy";
                 return false;
             };
             client.set_direct(d);
             check(!client.protect("Bonjour Jean Dupont", false, nullptr, out, values, error)
                     && error.find("refuses") != std::string::npos,
-                "a text that Anonymisation opened in the service refuses does not leave");
+                "a text that Pseudalis opened in the service refuses does not leave");
             open = false;
             check(!client.status()["inside"].as_bool(false), "once closed, the relay no longer goes through it");
         }

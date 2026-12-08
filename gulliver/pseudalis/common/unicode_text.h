@@ -4,7 +4,7 @@
 #define PSEUDALIS_COMMON_UNICODE_TEXT_H_
 
 /*
-    Les outils de texte de l'anonymisation, repris tels quels de dlib/privacy/unicode_text.h (Pseudalis 3.6.0) : le
+    Les outils de texte de Pseudalis, repris tels quels de dlib/privacy/unicode_text.h (Pseudalis 3.6.0) : le
     service s'en sert sans dlib, et le moteur les prendra ici quand il quittera dlib à son tour.  Le code est
     identique à l'original, octet pour octet hors des commentaires et des noms : tests/test_pseudalis_unicode.cpp les compare.
 

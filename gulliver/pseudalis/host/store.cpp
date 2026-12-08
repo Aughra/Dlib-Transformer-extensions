@@ -18,7 +18,7 @@ namespace gulliver::pseudalis
             "PRAGMA synchronous=FULL;"
             "PRAGMA foreign_keys=ON;"
             // Les pages libérées sont écrasées de zéros : la copie de SQLite du service séparé l'avait à la compilation
-            // (SQLITE_SECURE_DELETE), celle de macOS, dont se sert Gulliver qui ouvre Anonymisation, le demande (3.9.0).
+            // (SQLITE_SECURE_DELETE), celle de macOS, dont se sert Gulliver qui ouvre Pseudalis, le demande (3.9.0).
             "PRAGMA secure_delete=ON;"
             // AUTOINCREMENT : l'identifiant d'un enregistrement supprimé n'est jamais redonné, puisque le lecteur
             // et les copies des fichiers peuvent encore le nommer.

@@ -2,7 +2,7 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 
 /*
-    Les outils de texte de l'anonymisation (common/unicode_text.h, Pseudalis 3.6.0), copie de ceux de dlib/privacy : chaque
+    Les outils de texte de Pseudalis (common/unicode_text.h, Pseudalis 3.6.0), copie de ceux de dlib/privacy : chaque
     caractère d'Unicode passe par chaque test et chaque changement de casse, et des textes au hasard (UTF-8 valide ou
     abîmé) par le décodage, les clés des lexiques et les changements de casse des textes.  Jusqu'à Pseudalis 4.0.7,
     chaque résultat était comparé à celui de dlib ; depuis la phase 3 de la fusion (étape 3.2), le test garde
@@ -17,7 +17,7 @@
 #include "../common/unicode_text.h"
 #include "empreinte.h"
 
-// Anonymisation vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+// Pseudalis vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
 namespace pseudalis = gulliver::pseudalis;
 
 namespace a = pseudalis::unicode;

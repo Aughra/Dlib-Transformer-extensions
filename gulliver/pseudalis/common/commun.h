@@ -4,15 +4,15 @@
 #define GULLIVER_PSEUDALIS_COMMON_COMMUN_H_
 
 /*
-    Ce que l'anonymisation prend du code commun de Gulliver (Pseudalis 4.1.0, demande de l'humain du 2026-12-03 : un seul
+    Ce que Pseudalis prend du code commun de Gulliver (Pseudalis 4.1.0, demande de l'humain du 2026-12-03 : un seul
     code pour les deux) : le JSON, le journal, la plate-forme, les erreurs à montrer et le chiffrement sont ceux de
-    Gulliver (common/, host/), et l'anonymisation vit dans gulliver::pseudalis, où ils se lisent sans préfixe.
+    Gulliver (common/, host/), et Pseudalis vit dans gulliver::pseudalis, où ils se lisent sans préfixe.
 
-    Seuls deux points restent à Anonymisation, parce qu'il partage le service de Gulliver sans partager ses fichiers :
+    Seuls deux points restent à Pseudalis, parce qu'il partage le service de Gulliver sans partager ses fichiers :
       - son journal, un autre exemplaire du journal de Gulliver, écrit dans son dossier (logs/service.log) ;
-        log_info() et ses voisins, déclarés ici, cachent ceux de Gulliver dans tout le code de l'anonymisation ;
-      - son dossier de données, anonymisation/ dans celui de Gulliver (8.0.0 ; avant, PSEUDALIS_HOME).
-    Chaque fichier de l'anonymisation qui écrit au journal inclut ce fichier, jamais common/log.h seul.
+        log_info() et ses voisins, déclarés ici, cachent ceux de Gulliver dans tout le code de Pseudalis ;
+      - son dossier de données, pseudalis/ dans celui de Gulliver (8.0.0 ; avant, PSEUDALIS_HOME).
+    Chaque fichier de Pseudalis qui écrit au journal inclut ce fichier, jamais common/log.h seul.
 */
 
 #include "../../common/json.h"
@@ -22,7 +22,7 @@
 namespace gulliver::pseudalis
 {
 
-    // Le journal de l'anonymisation, distinct de celui de Gulliver (log_file::instance()).
+    // Le journal de Pseudalis, distinct de celui de Gulliver (log_file::instance()).
     log_file& journal();
 
     inline void log_debug(const std::string& m) { journal().write(log_level::debug, m); }

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-// Repris de dlib (dlib/privacy/pii_sequence_tagger.h) le 2026-12-02 (phase 2 de la fusion, docs/anonymisation/fusion-plan.md) : la copie du
-// moteur de l'anonymisation, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
+// Repris de dlib (dlib/privacy/pii_sequence_tagger.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
+// moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
 // Étape 2.5 : le moteur ne fait que lire et appliquer le marqueur.  L'étiquetage le plus probable est calculé ici
 // (Viterbi d'ordre 1, celui de dlib/optimization/find_max_factor_graph_viterbi.h pas à pas, égalités comprises), et
 // les poids sont lus par base/serialisation.h ; l'entraînement (SVM structurel de dlib) reste à dlib et à l'atelier.

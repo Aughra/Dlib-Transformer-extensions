@@ -504,7 +504,7 @@ namespace gulliver
         {
             log_warning(std::string("server: the port served on cannot be recorded: ") + e.what());
         }
-        // L'anonymisation, avant les routes qui la servent (7.37.0) : sans son dossier (anonymisation/ dans celui de
+        // Pseudalis, avant les routes qui la servent (7.37.0) : sans son dossier (pseudalis/ dans celui de
         // Gulliver, 8.0.0), ou quand ce dossier ou son moteur ne s'ouvre pas, Gulliver continue sans elle, et ses routes disent pourquoi.
         pseudalis_.reset(new pseudalis_host());
         if (pseudalis_->open(
@@ -665,7 +665,7 @@ namespace gulliver
             /*
                 Les téléchargements sont annulés quand le mode hors ligne commence ; un autre
                 enregistrement des réglages laisse aller les requêtes du mode hors ligne, celles du
-                relais et de l'anonymisation.
+                relais et de Pseudalis.
             */
             if (s.offline && !http_cancelled()) http_cancel_all(offline_reason);
             else if (!s.offline) http_restore();

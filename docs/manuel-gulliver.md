@@ -51,16 +51,16 @@ Depuis la racine du dépôt, sur le Mac :
 GULLIVER_HOME=$PWD/build/gulliver-home build/macos-gulliver/bin/gulliver-service --console
 ```
 
-`GULLIVER_HOME` est le dossier des données (base, modèles, documents, journal, et `anonymisation/` pour l'anonymisation : clés, coffre des originaux, lecteur). Au démarrage, le service charge les modèles choisis, puis la page s'ouvre à l'adresse qu'il donne (sur le Mac de la maison : `https://localhost:18443`).
+`GULLIVER_HOME` est le dossier des données (base, modèles, documents, journal, et `pseudalis/` pour Pseudalis : clés, coffre des originaux, lecteur). Au démarrage, le service charge les modèles choisis, puis la page s'ouvre à l'adresse qu'il donne (sur le Mac de la maison : `https://localhost:18443`).
 
-### L'anonymisation des documents
+### Pseudalis, l'anonymisation des documents
 
-L'anonymisation (Pseudalis jusqu'à la 7.47.1) protège ou restaure des documents, des textes et le dossier surveillé (lecteur), et sert au relais pseudonymisé (voir la partie 4). Gulliver l'ouvre au démarrage quand le dossier `anonymisation/` existe dans son dossier de données (`build/gulliver-home/anonymisation` sur le Mac) ; sans lui, il démarre sans anonymisation, ne crée rien, et son journal dit pourquoi (« anonymisation: not open: no folder … »). Pour l'ouvrir la première fois : créer ce dossier, puis redémarrer Gulliver. Sa page est à l'adresse `/pseudalis/` du service (par exemple `https://localhost:18443/pseudalis/`). Le sélecteur « Gulliver | Pseudalis », sous le logo, y mène dans le même onglet, et celui de la page de l'anonymisation ramène à la discussion. Son moteur, `lib/libgulliver-pseudalis.dylib` à côté du programme, est bâti par la même construction que Gulliver.
+Pseudalis (Pseudalis jusqu'à la 7.47.1) protège ou restaure des documents, des textes et le dossier surveillé (lecteur), et sert au relais pseudonymisé (voir la partie 4). Gulliver l'ouvre au démarrage quand le dossier `pseudalis/` existe dans son dossier de données (`build/gulliver-home/pseudalis` sur le Mac) ; sans lui, il démarre sans Pseudalis, ne crée rien, et son journal dit pourquoi (« pseudalis: not open: no folder … »). Pour l'ouvrir la première fois : créer ce dossier, puis redémarrer Gulliver. Sa page est à l'adresse `/pseudalis/` du service (par exemple `https://localhost:18443/pseudalis/`). Le sélecteur « Gulliver | Pseudalis », sous le logo, y mène dans le même onglet, et celui de la page de Pseudalis ramène à la discussion. Son moteur, `lib/libgulliver-pseudalis.dylib` à côté du programme, est bâti par la même construction que Gulliver.
 
 - **Qui y a droit** : tout le monde depuis le Mac lui-même ; depuis le réseau de la maison, la session de l'administrateur seulement ; jamais par Internet. Le coffre garde les originaux de tous les documents, sans séparation par profil.
-- **Un seul programme à la fois** tient le dossier de l'anonymisation (verrou). Quand un autre le tient, Gulliver démarre sans anonymisation, et son journal le dit (« anonymisation: not open: … already open in another program ») ; arrêter l'autre programme puis redémarrer Gulliver la lui rend.
-- **Le relais pseudonymisé** (partie 4) passe par elle directement, dans le service : sans l'anonymisation ouverte, aucune question ne part par le relais pseudonymisé, et la fiche du relais (onglet Service) le dit.
-- **Les réglages de l'anonymisation** qui changent son lecteur ou l'ordre des dates redémarrent le service de Gulliver, modèles compris.
+- **Un seul programme à la fois** tient le dossier de Pseudalis (verrou). Quand un autre le tient, Gulliver démarre sans Pseudalis, et son journal le dit (« pseudalis: not open: … already open in another program ») ; arrêter l'autre programme puis redémarrer Gulliver la lui rend.
+- **Le relais pseudonymisé** (partie 4) passe par elle directement, dans le service : sans Pseudalis ouvert, aucune question ne part par le relais pseudonymisé, et la fiche du relais (onglet Service) le dit.
+- **Les réglages de Pseudalis** qui changent son lecteur ou l'ordre des dates redémarrent le service de Gulliver, modèles compris.
 
 ### Arrêter et redémarrer
 
@@ -112,7 +112,7 @@ Après un mauvais mot de passe, **la page n'affiche rien** et garde ce qui est t
 | Agent | Laisse le modèle se servir de ses outils (lire un document partie par partie, calculer…) |
 | Web | Laisse le modèle chercher sur le Web et lire des pages (si le service y a accès) ; le texte de chaque page passe d'abord par le contrôle d'entrée du Mac, qui retire le texte caché et prévient le modèle d'une consigne piégée |
 | Bibliothèque | Cherche aussi dans vos documents du Mac et dans les documents communs (partie 6) ; allumé par défaut |
-| Cadenas | Le relais : la question part vers un modèle extérieur réglé par l'administrateur, les valeurs personnelles pseudonymisées par l’anonymisation ; éteint, tout reste sur ce Mac |
+| Cadenas | Le relais : la question part vers un modèle extérieur réglé par l'administrateur, les valeurs personnelles pseudonymisées par Pseudalis ; éteint, tout reste sur ce Mac |
 
 Chaque choix vaut pour sa discussion. Le relais éteint d'office la bibliothèque : aucun document ne quitte le Mac sans avoir été joint exprès.
 

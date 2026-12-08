@@ -93,7 +93,7 @@ namespace gulliver::pseudalis
 
         /*
             Un nom et son extension, ".docx" ou ".tar.gz", qui garde ses lettres : l'extension d'un
-            type que l'anonymisation traite, puisque la fin d'un dossier ou d'une adresse e-mail
+            type que Pseudalis traite, puisque la fin d'un dossier ou d'une adresse e-mail
             ("jean.dupont@example.fr") n'est pas une extension.
         */
         void split_extension(const std::string& base, std::string& stem, std::string& ext)

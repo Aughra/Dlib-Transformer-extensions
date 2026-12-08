@@ -48,7 +48,7 @@ namespace gulliver
                 images et reasoning décrivent le modèle d'un moteur "openai", que le programme
                 ne peut pas connaître ; relay.cpp connaît ceux des autres.
 
-                pseudonymize fait passer les textes par l'anonymisation avant leur départ
+                pseudonymize fait passer les textes par Pseudalis avant leur départ
                 (pseudonyms.h), sous sa clé de séance : des pseudonymes seuls, sans balises
                 (fork pour macOS, Pseudalis 3.1.0).  keep_substitutes laisse les pseudonymes
                 dans les réponses, sans leurs valeurs : un contrôle de ce qui a quitté le Mac.

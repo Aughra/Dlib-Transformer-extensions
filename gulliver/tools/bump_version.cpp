@@ -126,7 +126,7 @@ int main(int argc, char** argv)
     if (!read(openapi, doc)) return fail("cannot read " + openapi);
     if (!set_info_version(doc, now))
         return fail("web/openapi.json does not give the version " + std::string(now) + " in \"info\"");
-    // Celle de l'anonymisation (pseudalis/web/openapi.json), qui porte la version de Gulliver depuis 8.0.0.
+    // Celle de Pseudalis (pseudalis/web/openapi.json), qui porte la version de Gulliver depuis 8.0.0.
     const std::string pseudalis_openapi = root + "/pseudalis/web/openapi.json";
     std::string pseudalis_doc;
     if (!read(pseudalis_openapi, pseudalis_doc) || !set_info_version(pseudalis_doc, ""))

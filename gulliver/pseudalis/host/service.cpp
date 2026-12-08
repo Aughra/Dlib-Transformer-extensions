@@ -862,7 +862,7 @@ namespace gulliver::pseudalis
         }
         if (!forgotten && !values && out.report["pictures_removed"].as_int(0) == 0)
         {
-            error.set("this file holds no value that Anonymisation protected with this key", "not_protected");
+            error.set("this file holds no value that Pseudalis protected with this key", "not_protected");
             return false;
         }
         // Le jour et la raison de l'oubli, que les clients indiquent avec la restauration.

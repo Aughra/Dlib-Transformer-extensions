@@ -1194,7 +1194,7 @@ namespace gulliver
         uint64_t id = 0;
         json request;
         sink_type sink;
-        // L'annulation de la réponse et la connexion qu'elle tient, vers l'anonymisation ou vers le moteur externe.
+        // L'annulation de la réponse et la connexion qu'elle tient, vers Pseudalis ou vers le moteur externe.
         cancellable control;
         std::atomic<bool> done{false};
         std::thread thread;

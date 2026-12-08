@@ -1,6 +1,6 @@
 # Documents du portage, dans Gulliver
 
-Les documents du fork se lisent dans Gulliver lui-même, depuis le Mac, le téléphone ou l'iPad : menu ☰, « Documents du portage », ou directement `/carnet/` (par exemple `http://<adresse du Mac>:8444/carnet/` sur le réseau de la maison). Le sommaire, les documents de `docs/`, les journaux de `logs/`, les deux blogs, les notes de version et les README de Gulliver et de son anonymisation y sont. Il n'y a plus de site à lancer à part (l'ancien `serve.py`, port 8650, est retiré depuis Gulliver 5.2.0).
+Les documents du fork se lisent dans Gulliver lui-même, depuis le Mac, le téléphone ou l'iPad : menu ☰, « Documents du portage », ou directement `/carnet/` (par exemple `http://<adresse du Mac>:8444/carnet/` sur le réseau de la maison). Le sommaire, les documents de `docs/`, les journaux de `logs/`, les deux blogs, les notes de version et les README de Gulliver et de Pseudalis y sont. Il n'y a plus de site à lancer à part (l'ancien `serve.py`, port 8650, est retiré depuis Gulliver 5.2.0).
 
 Ce dossier ne garde que le sommaire, [`sommaire.json`](sommaire.json), que lit le service (`host/carnet.cpp`) :
 

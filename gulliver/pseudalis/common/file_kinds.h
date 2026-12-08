@@ -10,7 +10,7 @@
 #include <vector>
 
 /*
-    Les types de fichiers que l'anonymisation protège, d'après leurs noms : le moteur vérifie que le
+    Les types de fichiers que Pseudalis protège, d'après leurs noms : le moteur vérifie que le
     contenu correspond au type du nom, un document Office, un PDF, un texte, une image ou une
     archive.  Un nom dont l'extension ne donne aucun type est pris pour un texte quand son contenu
     est du texte de bout en bout, ce que le moteur décide avec dlib ; le lecteur et le shell le
@@ -83,7 +83,7 @@ namespace gulliver::pseudalis
         return name_kind::unsupported;
     }
 
-    // Les extensions des noms que l'anonymisation protège, ".tar.gz" compris.
+    // Les extensions des noms que Pseudalis protège, ".tar.gz" compris.
     inline std::vector<std::string> supported_extensions()
     {
         std::vector<std::string> all(1, ".pdf");

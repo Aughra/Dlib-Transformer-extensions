@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <mutex>
 
-// Le code de l'anonymisation, compilé dans le service (fusion, étape 1d) : seul ce fichier l'inclut.
+// Le code de Pseudalis, compilé dans le service (fusion, étape 1d) : seul ce fichier l'inclut.
 #include "crypto.h"
 #include "../pseudalis/host/describer.h"
 #include "../pseudalis/host/service.h"
@@ -20,7 +20,7 @@ namespace gulliver
     {
         /*
             Les images des documents décrites par le moteur de Gulliver lui-même, sans passer par son interface
-            comme le faisait le service séparé de l'anonymisation, retiré en 4.0.0 : mêmes bornes, même consigne.
+            comme le faisait le service séparé de Pseudalis, retiré en 4.0.0 : mêmes bornes, même consigne.
         */
         class engine_describer : public pseudalis::picture_describer
         {
@@ -152,7 +152,7 @@ namespace gulliver
         std::unique_ptr<pseudalis::service> svc(new pseudalis::service());
         auto describer = std::make_shared<engine_describer>(std::move(describe), std::move(image_model));
         svc->set_describer(describer);
-        // Un redémarrage que l'anonymisation demande (réglages) redémarre Gulliver, une fois ; un arrêt ordinaire, rien.
+        // Un redémarrage que Pseudalis demande (réglages) redémarre Gulliver, une fois ; un arrêt ordinaire, rien.
         pseudalis::service* raw = svc.get();
         auto fired = std::make_shared<std::atomic<bool>>(false);
         svc->set_stop_hook([raw, restart, fired]() {
@@ -230,7 +230,7 @@ namespace gulliver
         gulliver::user_error e;
         if (!svc.text("anonymize_text", text, out, e, svc.settings().get().tags, gulliver::json(), true))
         {
-            error = "Anonymisation refuses the text: " + e.text.substr(0, 300);
+            error = "Pseudalis refuses the text: " + e.text.substr(0, 300);
             return false;
         }
         answer = out.dump();
@@ -245,10 +245,10 @@ namespace gulliver
             pseudalis::install_routes(srv, *p_->svc, prefix, false);
             return;
         }
-        // Sans l'anonymisation, ses routes disent pourquoi plutôt qu'un 404.
+        // Sans Pseudalis, ses routes disent pourquoi plutôt qu'un 404.
         const std::string reason = p_->reason;
         const auto unavailable = [reason](const httplib::Request&, httplib::Response& res) {
-            // La forme des erreurs de l'anonymisation (user_error::add_to) : {"error", "code"}.
+            // La forme des erreurs de Pseudalis (user_error::add_to) : {"error", "code"}.
             gulliver::json j = gulliver::json::object();
             j["error"] = "Pseudalis is not available: " + reason;
             j["code"] = "pseudalis_unavailable";

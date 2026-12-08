@@ -5,7 +5,7 @@
 
 /*
     L'empreinte d'une suite de résultats (fusion, phase 3, étape 3.2) : un SHA-256 de chaque résultat, précédé de
-    son nom et de sa longueur, dans l'ordre où le test les donne.  Les tests qui comparaient Anonymisation à dlib, une
+    son nom et de sa longueur, dans l'ordre où le test les donne.  Les tests qui comparaient Pseudalis à dlib, une
     entrée à la fois, gardent l'empreinte des résultats de dlib sur les mêmes entrées, relevée une fois pour toutes
     (le même test compilé contre dlib, hors du dépôt) : une seule différence d'un octet change l'empreinte, et le
     test n'a plus besoin de dlib.

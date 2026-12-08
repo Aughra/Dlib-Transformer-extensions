@@ -1,3 +1,61 @@
+## 2026-12-08 — Retour à « Pseudalis », étape 6 sur 7 : les documents et les commentaires
+
+- **Quoi** : `docs/anonymisation/` devient `docs/pseudalis/` (par `git mv`, l'historique suit), et la **prose**
+  reprend le nom partout où le mot nommait le module : les commentaires du code (140 occurrences dans 66
+  fichiers), le README de Pseudalis, CLAUDE.md, le mémo, le manuel, l'ANSSI, les deux tableaux de différences, le
+  guide, la fiche du premier jour, le `Readme.md`, le sommaire du carnet et son README.
+- **Fichiers** : `docs/pseudalis/` (dossier déplacé, 4 fichiers), `CLAUDE.md`, `Readme.md`, `docs/*.md`,
+  `gulliver/**/*.{h,cpp}`, `gulliver/pseudalis/README.md`, `gulliver/CMakeLists.txt`,
+  `gulliver/pseudalis/CMakeLists.txt`, `gulliver/tools/test_macos_copie.sh`, `gulliver/web/openapi.json`,
+  `gulliver/web/js/service.js`, `macos/site-docs/{sommaire.json,README.md}`.
+- **Le tri, fait phrase par phrase** : dans les commentaires du code, le relevé des soixante-huit
+  « de l'anonymisation » ne contenait **pas un seul** nom commun — « le moteur de », « le code de », « une route
+  de », « la clé de séance de », « le lecteur de » nomment tous le programme. Dans les documents, en revanche, le
+  mot est souvent l'action : un filtre a gardé « l'anonymisation **de documents** », « **des** documents »,
+  « **d'un** texte », et chaque exception a été relue.
+- **Trois erreurs du renommage du 3 décembre, trouvées et corrigées ici.** Elles portaient sur des choses qui
+  décrivent **l'original**, où Pseudalis porte toujours son nom (vérifié sur la branche `original`) :
+  - les chemins du README du module : `dlib/dlib/external/anonymisation/…`, `dist/anonymisation`,
+    `~/keys/anonymisation-feed-signing.key`, `build-anonymisation-win` — chez Cydral, le dossier s'appelle bien
+    `pseudalis` (20 occurrences rétablies) ;
+  - les noms de ses programmes Windows : `anonymisation.exe`, `anonymisation-service.exe`,
+    `anonymisation-setup.exe`, `anonymisation-tray.exe`, le menu de l'Explorateur (21 occurrences rétablies) ;
+  - un commentaire de `pseudalis/CMakeLists.txt` qui annonçait des cibles portant « anonymisation » dans leur nom,
+    faux depuis l'étape 2.
+- **Une faute de ma part, rattrapée** : mon remplacement des chemins a débordé sur `logs/`, parce que `grep -rl`
+  ne préfixe pas ses résultats par `./` ici et que mon exclusion `grep -v '^./logs/'` n'a donc rien exclu.
+  L'entrée du 3 décembre du journal s'est retrouvée à dire « Documents : `docs/pseudalis/` → `docs/pseudalis/` »,
+  absurde. Les trois fichiers de `logs/` ont été restaurés depuis le dernier commit, et le plan de l'étape 6
+  réappliqué par-dessus. **L'historique garde donc des chemins `docs/anonymisation/`** : une entrée datée décrit
+  l'état de son jour, et la règle du projet est que le journal ne se récrit pas.
+- **`docs/pseudalis/fusion-plan.md` a été restauré après l'avoir modifié à tort** : il décrit un travail fait en
+  décembre sous le nom qu'il portait alors. Il suit son dossier, son contenu est de l'histoire.
+- **Les accords** : « Pseudalis » est masculin. Repris à la main : « Pseudalis ouvert dans le service »,
+  « Pourquoi Pseudalis n'est pas ouvert, vide quand **il** l'est », « sans Pseudalis ouvert ». Vérifié qu'aucun
+  participe féminin ne subsiste à sa suite — deux candidats relevés s'accordaient en fait avec un autre nom
+  (« application … réorganisée », « primitives … venues »).
+- **Trois commentaires rendus faux par les étapes d'avant**, trouvés en relisant : `service.h` citait
+  `anonymisation.h`, un fichier qui n'existe plus depuis l'étape 2 ; six commentaires et trois textes de
+  l'interface annonçaient encore le dossier `anonymisation/`, renommé à l'étape 5.
+- **Ce qui garde son nom, et la liste est ici pour qu'un relecteur en juge** (critère 6 du plan du chantier) :
+  - le **blog** (12 occurrences) : publié, on ne le réécrit que pour une erreur de fait ;
+  - les **notes de version** de 2.0.0 à 4.1.1 et celles de Gulliver avant aujourd'hui : closes ;
+  - `logs/` (journal, reprise, plans) : l'historique ;
+  - `docs/pseudalis/fusion-plan.md` : un travail daté ;
+  - le **mot comme nom commun** : « Pseudalis (anonymisation de documents) », « son anonymisation retrouve ses
+    valeurs », « service, anonymisation et restauration », « le service d'anonymisation de l'ordinateur » ;
+  - les **mentions de compatibilité**, qui doivent nommer l'ancien nom pour le reconnaître : la migration du
+    dossier (`host/pseudalis.cpp`, `pseudalis/common/commun.h`), les marques OOXML
+    (`privacy_impl::marks`), le commentaire de `cloudflare/lib/routes.js`, et l'étape de test de la migration ;
+  - dans `CLAUDE.md`, le récit du renommage et de son retour.
+- **Étapes** : le dossier et ses chemins, les commentaires du code, les documents du fork, le README du module.
+  **Vérifié** : construction **0 erreur** ; `test_openapi gulliver` tous contrôles passés ;
+  `node --test cloudflare/test/` **7 sur 7** ; test complet **0 échec (137 PASS, 2 SKIP, 41 étapes de module)** ;
+  banc de la page **code 0**, 163 contrôles ; **sommaire du carnet : JSON valide, 0 chemin manquant** ; liens
+  Markdown passés en revue par script — les 18 signalés sont **tous préexistants** (faux positifs sur du code
+  entre parenthèses, et liens des README de l'original vers des fichiers que le fork a retirés : `windows/`,
+  `build_windows.ps1`, CUDA, les `.mm` passés en Swift), aucun ne vient de ce renommage.
+
 ## 2026-12-08 — Retour à « Pseudalis », étape 5 sur 7 : le dossier de données, qui se migre tout seul
 
 - **Quoi** : le dossier de données est `pseudalis/` sous `GULLIVER_HOME`, sa base `db/pseudalis.db`. Un dossier

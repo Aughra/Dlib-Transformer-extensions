@@ -1,13 +1,13 @@
 # Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 # License: Boost Software License   See LICENSE.txt for the full license.
 #
-# L'anonymisation de Gulliver (ex-Pseudalis) : la protection des données personnelles des documents, pour macOS sur
+# Pseudalis, l'anonymisation de Gulliver : la protection des données personnelles des documents, pour macOS sur
 # Apple Silicon seulement.  Née de dlib/privacy, elle ne lit plus rien de dlib depuis Pseudalis 4.0.9 : son moteur porte sa
 # propre copie (engine/), ses tests gardent l'empreinte des résultats de dlib (tests/empreinte.h), et le reste
 # vient de macOS (SQLite, zlib, CommonCrypto, Security).
 #
 # Une partie de la construction de Gulliver depuis Pseudalis 4.0.11 (une seule construction, demande de l'humain du
-# 2026-12-02) : Gulliver l'inclut par add_subdirectory, et ses cibles portent toutes « anonymisation » dans leur nom.
+# 2026-12-02) : Gulliver l'inclut par add_subdirectory, et ses cibles portent toutes « pseudalis » dans leur nom.
 #
 #   cmake -S gulliver -B build/macos-gulliver -G Ninja -DCMAKE_BUILD_TYPE=Release
 #
@@ -18,9 +18,9 @@ if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
    message(FATAL_ERROR "Anonymisation is part of the build of Gulliver: cmake -S gulliver")
 endif()
 
-# L'anonymisation porte la version de Gulliver depuis 8.0.0 (common/version.h) : plus de project() à elle.
+# Pseudalis porte la version de Gulliver depuis 8.0.0 (common/version.h) : plus de project() à elle.
 
-# Les cadriciels que Gulliver lie à tous ses programmes (Metal, Accelerate...) ne servent à aucun de l'anonymisation :
+# Les cadriciels que Gulliver lie à tous ses programmes (Metal, Accelerate...) ne servent à aucun de Pseudalis :
 # son moteur reste lié comme avant la fusion des constructions.
 set_property(DIRECTORY PROPERTY LINK_LIBRARIES "")
 
@@ -33,7 +33,7 @@ if (NOT EXISTS "${PSEUDALIS_MODELS_HEADER}")
 endif()
 
 # Le build du moteur, nouveau à chaque configuration de l'arbre de build : psd_build() le donne avec la version,
-# et Gulliver l'écrit dans le journal de l'anonymisation au démarrage (le chargeur vérifie la version de l'interface).
+# et Gulliver l'écrit dans le journal de Pseudalis au démarrage (le chargeur vérifie la version de l'interface).
 string(TIMESTAMP PSEUDALIS_BUILD_TIME "%Y%m%d%H%M%S" UTC)
 string(RANDOM LENGTH 8 ALPHABET "0123456789abcdef" PSEUDALIS_BUILD_RANDOM)
 set(PSEUDALIS_BUILD_STAMP "${PSEUDALIS_BUILD_TIME}-${PSEUDALIS_BUILD_RANDOM}")
@@ -57,15 +57,15 @@ function(pseudalis_engine target dir)
 endfunction()
 pseudalis_engine(pseudalis-engine ${CMAKE_BINARY_DIR}/bin/lib)
 
-# Ce que l'anonymisation garde à lui autour du code commun de Gulliver (4.1.0, common/commun.h) : son journal et son
+# Ce que Pseudalis garde à lui autour du code commun de Gulliver (4.1.0, common/commun.h) : son journal et son
 # dossier de données.  Le JSON, le journal, la plate-forme, les erreurs à montrer et le chiffrement sont ceux de
-# Gulliver (gulliver_common, host/crypto.cpp) ; le service de Gulliver et les tests de l'anonymisation prennent ce code.
+# Gulliver (gulliver_common, host/crypto.cpp) ; le service de Gulliver et les tests de Pseudalis prennent ce code.
 add_library(pseudalis_common STATIC common/commun.cpp)
 target_compile_options(pseudalis_common PRIVATE ${GULLIVER_WARNINGS})
 target_link_libraries(pseudalis_common PUBLIC gulliver_common)
 set(PSEUDALIS_GULLIVER_CRYPTO ${CMAKE_CURRENT_SOURCE_DIR}/../host/crypto.cpp)
 
-# Place un programme de l'anonymisation avec ceux de Gulliver : tests/ ou tools/.
+# Place un programme de Pseudalis avec ceux de Gulliver : tests/ ou tools/.
 function(pseudalis_program target dir)
    target_compile_options(${target} PRIVATE ${GULLIVER_WARNINGS})
    set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/${dir})
@@ -107,7 +107,7 @@ if (GULLIVER_TESTS)
    target_link_libraries(test_pseudalis_modeles PRIVATE z)
    pseudalis_program(test_pseudalis_modeles tests)
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
-   # archives ZIP écrites et lues avec la zlib de macOS, sans le code de l'anonymisation qu'il vérifie.
+   # archives ZIP écrites et lues avec la zlib de macOS, sans le code de Pseudalis qu'il vérifie.
    add_executable(pseudalis_essai tools/pseudalis_essai.cpp)
    target_link_libraries(pseudalis_essai PRIVATE z)
    pseudalis_program(pseudalis_essai tools)

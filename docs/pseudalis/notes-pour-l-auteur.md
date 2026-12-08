@@ -1,6 +1,6 @@
 # Notes pour l'auteur — Pseudalis sur Mac Apple Silicon
 
-> Dans le fork, Pseudalis est devenu « l’anonymisation » de Gulliver (Gulliver 8.0.0, 2026-12-03 : dossier `gulliver/pseudalis/`). Ces notes parlent du code de Pseudalis chez l’original et gardent son nom ; les chemins du fork cités avant cette date sont ceux de leur époque.
+> Dans le fork, Pseudalis est devenu « Pseudalis » de Gulliver (Gulliver 8.0.0, 2026-12-03 : dossier `gulliver/pseudalis/`). Ces notes parlent du code de Pseudalis chez l’original et gardent son nom ; les chemins du fork cités avant cette date sont ceux de leur époque.
 
 Ces notes viennent d'un fork de Dlib-Transformer-extensions, [Aughra/Dlib-Transformer-extensions](https://github.com/Aughra/Dlib-Transformer-extensions), qui fait tourner Gulliver et Pseudalis sur les Mac à puce Apple. Elles recensent ce que le portage révèle sur **Pseudalis** : bugs, tests fragiles, remarques. Les points de dlib et de Gulliver, et ceux qui touchent les deux applications, sont dans les [notes générales](../notes-pour-l-auteur.md) ; cette page y renvoie.
 

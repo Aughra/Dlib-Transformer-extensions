@@ -22,7 +22,7 @@
 #include "../common/version.h"
 #include "../engine/archives.h"
 
-// Anonymisation vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+// Pseudalis vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
 namespace pseudalis = gulliver::pseudalis;
 
 using gulliver::json;

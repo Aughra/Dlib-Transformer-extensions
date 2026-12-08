@@ -2,7 +2,7 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 
 /*
-    Les primitives de chiffrement de l'anonymisation venues de macOS (host/keys.cpp, Pseudalis 3.5.0) : AES-256-CTR,
+    Les primitives de chiffrement de Pseudalis venues de macOS (host/keys.cpp, Pseudalis 3.5.0) : AES-256-CTR,
     HMAC-SHA-256, HKDF-SHA-256, sur des entrées au hasard de toutes tailles ; et l'encodage base64 de host/crypto.cpp
     (3.6.0).  Jusqu'à Pseudalis 4.0.7, chaque résultat était comparé à celui de dlib (AES, HMAC, HKDF) et de Mbed TLS
     (base64) qu'elles remplacent ; depuis la phase 3 de la fusion (étape 3.2), le test garde l'empreinte de leurs

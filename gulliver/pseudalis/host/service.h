@@ -92,7 +92,7 @@ namespace gulliver::pseudalis
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
-                Le service Anonymisation : le moteur et sa clé, le coffre et la base de données
+                Le service Pseudalis : le moteur et sa clé, le coffre et la base de données
                 des originaux, le lecteur et les descriptions des images.  open() ouvre tout
                 cela et démarre les tâches de fond, sans serveur ; close() l'arrête.  Le
                 programme qui l'héberge, Gulliver (son service séparé est retiré en 4.0.0),
@@ -130,7 +130,7 @@ namespace gulliver::pseudalis
         ~service();
 
         /*
-            Ouvre le dossier de données (data_dir() : anonymisation/ dans celui de Gulliver), les clés,
+            Ouvre le dossier de données (data_dir() : pseudalis/ dans celui de Gulliver), les clés,
             le coffre, la base, le moteur et le lecteur, et démarre les tâches de fond.  Renvoie false avec la
             raison, en laissant tout fermé, quand l'un d'eux manque ou qu'un autre programme tient le dossier.
         */
@@ -342,7 +342,7 @@ namespace gulliver::pseudalis
 
     // Les routes du serveur (server.cpp).
     /*
-        Refuse (413, réponse écrite, true) une requête de route de l'anonymisation dont le corps dépasse ce que sa
+        Refuse (413, réponse écrite, true) une requête de route de Pseudalis dont le corps dépasse ce que sa
         route prend : les fichiers jusqu'à la taille des réglages, un corps JSON jusqu'à 16 Mo.  prefix est
         celui des routes ("/pseudalis" dans Gulliver).
     */

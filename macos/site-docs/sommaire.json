@@ -7,7 +7,7 @@
   "docs/captures/*.jpg",
   "docs/captures/*.png",
   "docs/mesures/*.md",
-  "docs/anonymisation/*.md",
+  "docs/pseudalis/*.md",
   "blog/*.md",
   "blog/images/*",
   "blog/pseudalis/*.md",
@@ -204,11 +204,11 @@
    ]
   },
   {
-   "title": "L’anonymisation (ex-Pseudalis)",
+   "title": "Pseudalis",
    "entries": [
     {
-     "path": "docs/anonymisation/guide.md",
-     "title": "Guide de l’anonymisation",
+     "path": "docs/pseudalis/guide.md",
+     "title": "Guide de Pseudalis",
      "desc": "Construire, lancer, utiliser et tester sur le Mac."
     },
     {
@@ -217,17 +217,17 @@
      "desc": "Ce que chaque version apporte."
     },
     {
-     "path": "docs/anonymisation/fusion-plan.md",
+     "path": "docs/pseudalis/fusion-plan.md",
      "title": "Fusion de Pseudalis dans Gulliver",
      "desc": "Le plan : une seule application, puis Pseudalis sans dlib."
     },
     {
-     "path": "docs/anonymisation/notes-pour-l-auteur.md",
+     "path": "docs/pseudalis/notes-pour-l-auteur.md",
      "title": "Notes pour l'auteur (Pseudalis)",
      "desc": "Ce que le portage révèle sur Pseudalis."
     },
     {
-     "path": "docs/anonymisation/differences-mac-windows.md",
+     "path": "docs/pseudalis/differences-mac-windows.md",
      "title": "Différences avec Windows (Pseudalis)",
      "desc": "Ce que le fork change dans Pseudalis."
     },
@@ -238,7 +238,7 @@
     },
     {
      "path": "gulliver/pseudalis/README.md",
-     "title": "README de l’anonymisation",
+     "title": "README de Pseudalis",
      "desc": "De l'original, traduit en français."
     }
    ]

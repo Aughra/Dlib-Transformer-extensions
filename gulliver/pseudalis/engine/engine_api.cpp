@@ -21,7 +21,7 @@
 #include "../common/version.h"
 #include "engine.h"
 
-// Anonymisation vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+// Pseudalis vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
 namespace pseudalis = gulliver::pseudalis;
 
 // Le hasard figé ne sert qu'au moteur du juge (tools/pseudalis_juge.cpp, phase 2 de la fusion) : celui du moteur

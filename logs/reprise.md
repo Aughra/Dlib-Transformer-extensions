@@ -4,6 +4,27 @@
 
 ## État actuel
 
+- **2026-12-08 : retour à « Pseudalis », étape 6 sur 7 — les documents et les commentaires.**
+  `docs/anonymisation/` → `docs/pseudalis/` (`git mv`), et la prose reprend le nom partout où le mot nommait le
+  module : **140 occurrences dans 66 fichiers de code**, le README de Pseudalis, CLAUDE.md, le mémo, le manuel,
+  l'ANSSI, les deux tableaux, le guide, la fiche du premier jour, le `Readme.md`, le sommaire du carnet. Dans les
+  commentaires, aucune des soixante-huit formes « de l'anonymisation » n'était un nom commun ; dans les
+  documents, si, et un filtre les a gardées (« de documents », « des documents », « d'un texte »), chaque
+  exception relue. **Trois erreurs du 3 décembre corrigées** : le README du module décrivait **l'original** avec
+  des chemins et des noms de programmes Windows réécrits à tort (`dlib/dlib/external/anonymisation`,
+  `anonymisation.exe`, `anonymisation-setup.exe`… alors que chez Cydral tout s'appelle `pseudalis`, vérifié sur la
+  branche `original`) : 41 occurrences rétablies ; et un commentaire CMake annonçait des cibles « anonymisation »,
+  faux depuis l'étape 2. **Une faute de ma part, rattrapée** : mon remplacement a débordé sur `logs/` (`grep -rl`
+  ne préfixe pas par `./` ici, donc mon exclusion n'a rien exclu) et a rendu absurde une entrée du journal du
+  3 décembre ; les trois fichiers ont été restaurés depuis le dernier commit. L'historique garde donc des chemins
+  `docs/anonymisation/`, et c'est juste : une entrée datée décrit son jour. `fusion-plan.md` a aussi été restauré
+  après modification à tort. **Vérifié** : construction 0 erreur ; `test_openapi gulliver` passé ; passerelle 7
+  sur 7 ; test complet **0 échec (137 PASS, 2 SKIP, 41 étapes de module)** ; banc de la page code 0 ; **sommaire
+  du carnet : JSON valide, 0 chemin manquant** ; liens Markdown passés au script — les 18 signalés sont tous
+  préexistants. La liste de ce qui garde son nom est au journal, pour qu'un relecteur en juge. **Prochain pas** :
+  étape 7, la dernière — version, notes de version, et l'épisode du blog qui raconte le retour et dit d'où venait
+  l'erreur.
+
 - **2026-12-08 : retour à « Pseudalis », étape 5 sur 7 — le dossier de données, qui se migre tout seul.** Les
   données vivent dans `pseudalis/` sous `GULLIVER_HOME`, base `db/pseudalis.db`. **Le plan réservait cette étape à
   l'accord de l'humain** parce qu'il fallait arrêter son service, renommer à la main, relancer : une **migration au

@@ -407,7 +407,7 @@ export function serviceTab(body, env) {
     'offline mode: the address of the engine is neither on this computer nor on its local network':
       'hors ligne : l’adresse du moteur n’est ni sur ce Mac ni sur le réseau de la maison',
     'Pseudalis is not opened in this service':
-      'Pseudalis n’est pas ouvert dans ce service (pas de dossier anonymisation/ dans celui de Gulliver, ou ce dossier est pris)'
+      'Pseudalis n’est pas ouvert dans ce service (pas de dossier pseudalis/ dans celui de Gulliver, ou ce dossier est pris)'
   };
   const relayCodes = {
     relay_address: 'adresse refusée : un hôte et un port seulement, sans utilisateur, requête ni fragment',

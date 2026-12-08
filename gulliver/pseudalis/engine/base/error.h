@@ -4,7 +4,7 @@
 #define PSD_ERROR_H_
 
 /*
-    L'erreur de base du moteur de l'anonymisation (phase 2 de la fusion, étape 2.1), à la place de dlib::error : toutes les
+    L'erreur de base du moteur de Pseudalis (phase 2 de la fusion, étape 2.1), à la place de dlib::error : toutes les
     erreurs des fichiers repris de dlib (xml_error, pdf_error, deflate_error, crypto_error...) en dérivent.  Son texte
     est celui de dlib::error, puisqu'il peut finir dans un résultat : le message donné, ou "EUNSPECIFIED" s'il est
     vide (le seul type d'erreur que le moteur emploie).

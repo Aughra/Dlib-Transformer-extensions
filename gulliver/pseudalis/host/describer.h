@@ -10,9 +10,9 @@
 namespace gulliver::pseudalis
 {
     /*
-        Qui décrit les images des documents (Pseudalis 3.8.0) : Gulliver, qui ouvre Anonymisation dans son propre service,
+        Qui décrit les images des documents (Pseudalis 3.8.0) : Gulliver, qui ouvre Pseudalis dans son propre service,
         les décrit lui-même (le service séparé, retiré en 4.0.0, le joignait par son interface).  Le service
-        de l'anonymisation ne connaît que cette interface.
+        de Pseudalis ne connaît que cette interface.
     */
     class picture_describer
     {

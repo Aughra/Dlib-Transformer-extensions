@@ -44,7 +44,7 @@ namespace gulliver
     /*
         Le dossier de données d'une application : $variable quand elle est définie, sinon
         ~/.local/share/name.  data_dir() est celui de Gulliver (GULLIVER_HOME, « gulliver ») ;
-        l'anonymisation garde le sien dans anonymisation/, sous celui de Gulliver (pseudalis/common/commun.h).
+        Pseudalis garde le sien dans pseudalis/, sous celui de Gulliver (pseudalis/common/commun.h).
     */
     std::string data_dir_from(const char* variable, const char* name);
 

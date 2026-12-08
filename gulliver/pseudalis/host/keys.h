@@ -6,7 +6,7 @@
 #include <string>
 
 /*
-    Les clés de l'anonymisation.  Une clé maîtresse de 32 octets aléatoires, créée au premier
+    Les clés de Pseudalis.  Une clé maîtresse de 32 octets aléatoires, créée au premier
     démarrage du service, donne avec HKDF-SHA-256 la clé de la pseudonymisation (les tags des
     valeurs) et les clés du coffre (les originaux et les images, AES-256-CTR et HMAC-SHA-256).
 

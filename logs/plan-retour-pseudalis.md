@@ -689,3 +689,95 @@ doit être juste, pas seulement suffisant pour un dossier vide.
 - **Retiré** : une étape qui proposait de garder un lien symbolique de l'ancien nom vers le nouveau, « pour la
   compatibilité ». C'est une fausse bonne idée : deux chemins vers le même dossier, deux verrous possibles, et
   rien ne lirait plus jamais l'ancien nom de toute façon.
+
+---
+
+## Plan opérationnel de l'étape 6 — les documents et les commentaires (2026-12-08)
+
+Le plan du chantier dit de l'étape 6 : « `docs/pseudalis/` → `docs/pseudalis/`, guide, notes pour l'auteur,
+différences, manuel, mémo, ANSSI, CLAUDE.md, sommaire du carnet, Readme. En appliquant la règle de tri : le nom
+commun reste. » Les étapes 1 à 5 ont déjà corrigé **tout ce qui était une commande, un chemin de code, une
+adresse ou un libellé d'interface** dans ces documents, parce qu'une doc fausse est un défaut au même titre qu'un
+test qui mente. Il reste donc la **prose**, le **dossier** `docs/pseudalis/`, et une zone que le plan du
+chantier ne nommait pas : les **commentaires du code**.
+
+### L'ampleur, mesurée
+
+| Zone | Occurrences | Sort |
+|---|---|---|
+| Commentaires du code (`*.h`, `*.cpp`) | 186 | prose à trier, dont ~56 chemins `docs/pseudalis/fusion-plan.md` |
+| `gulliver/pseudalis/README.md` | 46 | prose à trier |
+| `docs/` hors le dossier du module | 45 | prose à trier |
+| `docs/pseudalis/` (5 fichiers) | 25 | dossier renommé, prose à trier |
+| `CLAUDE.md` | 18 | prose à trier, section « La documentation de Pseudalis » |
+| `macos/` (sommaire du carnet, README) | 9 | chemins des documents |
+| `blog/` | 12 | **ne bouge pas** : publié |
+
+### Les cinq groupes
+
+1. **Le dossier** : `docs/pseudalis/` → `docs/pseudalis/` par `git mv`, et **tous les chemins qui y mènent** —
+   les ~56 en-têtes « Repris de dlib … docs/pseudalis/fusion-plan.md » du moteur, le sommaire du carnet
+   (`macos/site-docs/sommaire.json`, qui liste les documents par leur chemin), `CLAUDE.md`, le mémo, le guide.
+2. **Les commentaires du code**, là où le mot nomme le module. C'est le groupe le plus long et le plus ingrat :
+   la règle de tri s'y applique phrase par phrase, et le genre suit (« Pseudalis est ouvert », pas « ouverte »).
+3. **Les documents du fork** : `CLAUDE.md`, le mémo, le manuel, l'ANSSI, les deux tableaux de différences, le
+   guide, la fiche du premier jour, le `Readme.md`.
+4. **Le README du module**, document de l'original traduit en français par le fork.
+5. **Ce qui ne bouge pas**, et il faut le dire pour que personne ne le « corrige » plus tard : le blog (publié,
+   on ne le réécrit que pour une erreur de fait), les notes de version de 2.0.0 à 4.1.1 (closes), le journal des
+   modifications, les documents de l'original où Pseudalis porte déjà ce nom, et **le mot comme nom commun**.
+
+### Critères vérifiables
+
+1. **Aucun lien mort** : chaque chemin `docs/…` cité dans un document du fork existe. Vérifié par une boucle sur
+   les liens Markdown, pas à l'œil.
+2. Le sommaire du carnet reste un JSON valide et chacun de ses chemins existe — c'est lui que la page `/carnet/`
+   lit, et un chemin faux y donne un document introuvable sur le téléphone.
+3. Test complet **0 échec**, son étape « service carnet » comprise : elle demande le sommaire au service.
+4. Banc de la page **code 0** (scénario `docs`).
+5. Construction sans erreur ni avertissement : les commentaires ne se compilent pas, mais un `sed` qui déborde
+   d'un commentaire sur du code, oui.
+6. `grep -rn "anonymisation"` ne laisse plus que ce que le groupe 5 énumère, et la liste est écrite au journal.
+
+### Ce qui pourrait casser ailleurs
+
+- **Le sommaire du carnet** : ses chemins sont des données, pas du code ; rien ne les vérifie à la compilation. Le
+  critère 2 est là pour cela.
+- **Un `sed` qui déborde** : plusieurs commentaires sont sur la même ligne que du code (fins de ligne `//`). Les
+  remplacements se font phrase par phrase, avec un compte attendu, comme aux étapes précédentes.
+- **Le genre et les articles** : « l'anonymisation est ouverte » devient « Pseudalis est ouvert ». Un remplacement
+  mécanique laisserait partout des accords faux, dans des textes que l'humain lit.
+- **Les liens vers le blog et les notes closes** : ils pointent vers des documents qui gardent leur nom. Les
+  renommer casserait des liens vers l'histoire.
+
+### Première relecture
+
+- **Ajouté** : les commentaires du code, que le plan du chantier ne nommait pas. 186 occurrences : les laisser
+  aurait fini le chantier avec un code qui parle d'« anonymisation » partout où il nomme Pseudalis — précisément
+  ce que le chantier défait.
+- **Ajouté** : le critère 2 sur le sommaire du carnet. C'est le seul fichier de l'étape dont une faute ne se voit
+  ni à la compilation ni dans un test, mais sur le téléphone de l'humain.
+- **Retiré** : le renommage du blog. Il est publié ; la règle du projet ne le laisse réécrire que pour une erreur
+  de fait, et le nom qu'il employait à sa date n'en est pas une.
+
+### Deuxième relecture
+
+- **Ajouté** : le critère 1, vérifié par une boucle et non à l'œil. Un document du fork cite des dizaines de
+  chemins ; renommer un dossier en laissant un lien derrière est l'erreur la plus facile de l'étape.
+- **Ajouté** : le point sur le genre, qui mérite d'être un risque nommé et non une remarque de style. L'humain lit
+  ces textes.
+- **Changé** : l'ordre. Les commentaires du code venaient en dernier, « parce qu'ils ne cassent rien » ; ils
+  passent en deuxième, juste après le dossier, parce que les ~56 chemins `docs/pseudalis/fusion-plan.md`
+  **sont** dans ces commentaires : les séparer ferait passer deux fois sur les mêmes fichiers.
+
+### Troisième relecture
+
+- **Ajouté** : le groupe 5 est un groupe, et non une remarque en fin de plan. La faute probable de cette étape
+  n'est pas d'en renommer trop peu mais trop : une liste explicite de ce qui garde son nom est ce qui protège
+  l'histoire du projet.
+- **Changé** : le critère 6 renvoie à une liste écrite au journal. « Ne laisse que ce qui est justifié » sans la
+  liste n'est pas vérifiable par un relecteur : il faudrait me croire.
+- **Retiré** : une étape qui proposait de renommer `docs/pseudalis/fusion-plan.md` en
+  `docs/pseudalis/fusion-plan.md` **et** de réécrire son contenu pour qu'il parle de Pseudalis. Le plan de fusion
+  décrit un travail **fait** en décembre, sous le nom qu'il portait alors : il suit son dossier, mais son contenu
+  est de l'histoire, comme le journal.

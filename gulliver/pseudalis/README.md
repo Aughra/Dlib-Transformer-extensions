@@ -16,7 +16,7 @@ Anonymisation Community, l'édition publiée ici, est écrite par Aldric Pierrai
 Cydral Technology, et distribuée sous la Boost Software License 1.0
 ([`resources/license.txt`](resources/license.txt)). Elle n'installe aucun pilote : son lecteur est un dossier
 de son dossier de données, que le service surveille et que Windows montre sous sa lettre. L'installateur de
-chaque version se trouve dans [`dist/anonymisation`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/anonymisation), où chacun le télécharge.
+chaque version se trouve dans [`dist/pseudalis`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/pseudalis), où chacun le télécharge.
 
 ## Ce qu'il fait
 
@@ -73,7 +73,7 @@ l'interface en direct ; les commandes de l'Explorateur proposent les deux.
 
 ### Les types de fichiers
 
-Un fichier est traité quand son extension nomme l'un des types de l'anonymisation et que son contenu est de ce
+Un fichier est traité quand son extension nomme l'un des types de Pseudalis et que son contenu est de ce
 type, ou, avec toute autre extension ou sans extension, quand son contenu est du texte de bout en bout :
 
 | Type | Extensions |
@@ -188,7 +188,7 @@ l'application web et l'interface, depuis n'importe quelle copie du fichier anony
 ### Les commandes de l'Explorateur
 
 Un clic droit sur un fichier de l'une des extensions ci-dessus, ou sur un dossier, affiche, sous « Afficher
-d'autres options » sur Windows 11, un menu Anonymisation de six commandes, que `anonymisation.exe` exécute par
+d'autres options » sur Windows 11, un menu Pseudalis de six commandes, que `pseudalis.exe` exécute par
 l'intermédiaire du service ; un texte d'une autre extension passe par les commandes de son dossier, le
 lecteur, l'application web ou l'interface, le menu restant absent des programmes, des sons et des vidéos :
 
@@ -226,8 +226,8 @@ seule rend son image tant que le coffre la garde, et il est refusé une fois qu'
 le traite reste tel quel, et la commande le signale. Un fichier du lecteur est déjà anonymisé :
 « Restaurer » demande où enregistrer son original, hors du lecteur, qui l'anonymiserait à nouveau, ainsi
 que le dossier où vont les originaux d'un dossier du lecteur. Le même programme se lance depuis une invite
-de commandes, `anonymisation protect [--copy] [--no-tags] <file or folder>...` et
-`anonymisation restore [--copy] <file or folder>...`, ses résultats s'affichant là (`start /wait anonymisation ...`
+de commandes, `pseudalis protect [--copy] [--no-tags] <file or folder>...` et
+`pseudalis restore [--copy] <file or folder>...`, ses résultats s'affichant là (`start /wait pseudalis ...`
 les attend).
 
 ### L'application web et l'interface
@@ -277,7 +277,7 @@ l'ordinateur, son démarrage avec le système restant inchangé, ou jusqu'à ce 
 
 ### Termes imposés
 
-Les administrateurs donnent jusqu'à 100 termes que l'anonymisation remplace dans chaque fichier, texte et nom
+Les administrateurs donnent jusqu'à 100 termes que Pseudalis remplace dans chaque fichier, texte et nom
 avant de lire quoi que ce soit d'autre : le nom d'un client, d'un projet, d'un contrat ou d'une
 organisation que le détecteur ne connaît pas, chacun avec la balise de son type (ORG, PERSON, LOCATION,
 ADDRESS, ID, EMAIL, PHONE ou URL) et, sur demande, sa casse. Un terme est trouvé en mots entiers, ses mots et
@@ -325,17 +325,17 @@ parviennent à l'application web et aux fenêtres sous forme de codes, écrits d
 
 | Fichier | Rôle |
 |---|---|
-| `anonymisation-service.exe` | le service (LocalSystem) : le moteur, le lecteur, le coffre, la base de données, l'interface sur `127.0.0.1` |
+| `pseudalis-service.exe` | le service (LocalSystem) : le moteur, le lecteur, le coffre, la base de données, l'interface sur `127.0.0.1` |
 | `pseudalis-engine.dll`, `pseudalis-engine-avx2.dll` | le moteur, pour tout processeur x64 et pour ceux qui ont AVX2, choisi au démarrage du service |
 | `pseudalis-tray.exe` | l'icône, lancée à l'ouverture de session de chaque utilisateur |
-| `anonymisation.exe` | les commandes de l'Explorateur |
-| `anonymisation-setup.exe` | l'installateur, gardé dans le dossier des programmes pour servir de programme de désinstallation |
+| `pseudalis.exe` | les commandes de l'Explorateur |
+| `pseudalis-setup.exe` | l'installateur, gardé dans le dossier des programmes pour servir de programme de désinstallation |
 | `web\` | l'application web et la documentation de l'interface |
 | `licenses\` | les licences des composants |
 
 Les données se trouvent dans `%ProgramData%\Anonymisation`, ou dans le dossier choisi à l'installation,
 enregistré dans `HKLM\Software\Anonymisation` : `settings.json`, `admin.token`, `keys\master.key`, `vault\`,
-`db\anonymisation.db`, `certificates\`, `logs\`, `updates\`, le dossier du lecteur, `drive\`, et le dossier des
+`db\pseudalis.db`, `certificates\`, `logs\`, `updates\`, le dossier du lecteur, `drive\`, et le dossier des
 fichiers non traités, `refused\`.
 
 ## Sécurité
@@ -458,15 +458,15 @@ fichiers non traités, `refused\`.
 
 ## Installation
 
-`anonymisation-setup.exe` installe les programmes, le service, l'icône, les commandes de l'Explorateur, les
+`pseudalis-setup.exe` installe les programmes, le service, l'icône, les commandes de l'Explorateur, les
 raccourcis et l'entrée dans les applications installées de Windows ; relancé sur une installation, il la
 met à jour et garde les données, la clé, le lecteur et les options. L'assistant demande la langue, la
 licence, les dossiers, la lettre du lecteur et les options. Sans fenêtre :
 
 ```
-anonymisation-setup /silent [/dir <folder>] [/data-dir <folder>] [/drive <letter>|none] [/port <port>] [/no-context-menu]
-anonymisation-setup /uninstall [/silent] [/purge]
-anonymisation-setup /service start|stop|restart
+pseudalis-setup /silent [/dir <folder>] [/data-dir <folder>] [/drive <letter>|none] [/port <port>] [/no-context-menu]
+pseudalis-setup /uninstall [/silent] [/purge]
+pseudalis-setup /service start|stop|restart
 ```
 
 La désinstallation retire les programmes et garde la clé, les originaux, les fichiers du lecteur et les
@@ -487,11 +487,11 @@ seule que le script construit et que la publication lit (`-AnyFolder` construit 
 pas publiée) :
 
 ```
-powershell -ExecutionPolicy Bypass -File dlib\dlib\external\anonymisation\tools\build_windows.ps1
+powershell -ExecutionPolicy Bypass -File dlib\dlib\external\pseudalis\tools\build_windows.ps1
 ```
 
-Le script construit chaque programme dans `build-anonymisation\bin` ; l'installateur,
-`build-anonymisation\bin\anonymisation-setup.exe`, les embarque tous, avec la bibliothèque d'exécution liée
+Le script construit chaque programme dans `build-pseudalis\bin` ; l'installateur,
+`build-pseudalis\bin\pseudalis-setup.exe`, les embarque tous, avec la bibliothèque d'exécution liée
 statiquement. Les moteurs compilent les modèles de l'en-tête
 [`examples/slm_document_anonymizer_ex.h`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/examples/slm_document_anonymizer_ex.h)
 (`PSEUDALIS_MODELS_HEADER`). `-Tests` construit et lance aussi les tests.
@@ -512,14 +512,14 @@ Le service se construit sur Linux avec son moteur intégré et son lecteur sous 
 pour les tests du moteur, de l'hôte, de l'interface et du lecteur :
 
 ```
-bash dlib/dlib/external/anonymisation/tools/test_linux.sh
+bash dlib/dlib/external/pseudalis/tools/test_linux.sh
 ```
 
 ### Compilation croisée
 
 ```
-cmake -S dlib/dlib/external/anonymisation -B build-anonymisation-win -DCMAKE_TOOLCHAIN_FILE=dlib/dlib/external/anonymisation/cmake/mingw-w64.cmake
-cmake --build build-anonymisation-win
+cmake -S dlib/dlib/external/pseudalis -B build-pseudalis-win -DCMAKE_TOOLCHAIN_FILE=dlib/dlib/external/pseudalis/cmake/mingw-w64.cmake
+cmake --build build-pseudalis-win
 ```
 
 Une compilation croisée ne vérifie les bibliothèques des programmes que lorsqu'elle peut lancer un
@@ -528,8 +528,8 @@ configuration indique que la vérification est omise.
 
 ## Publier une version
 
-Une version est publiée sur GitHub seulement, dans [`dist/anonymisation`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/anonymisation) : son
-installateur, `anonymisation-setup-<version>.exe`, que chacun y télécharge, et le flux de mises à jour qui le
+Une version est publiée sur GitHub seulement, dans [`dist/pseudalis`](https://github.com/Cydral/Dlib-Transformer-extensions/tree/main/dist/pseudalis) : son
+installateur, `pseudalis-setup-<version>.exe`, que chacun y télécharge, et le flux de mises à jour qui le
 nomme, avec sa signature (ECDSA P-256), que les copies installées y lisent. Les programmes vérifient la
 signature avec la clé publique de `resources/feed-public-key.pem`, intégrée en eux. L'éditeur crée la paire
 de clés une fois, sur Linux, la clé privée dans un dossier à part hors du dépôt, lisible par son seul
@@ -538,7 +538,7 @@ auparavant ne font confiance qu'à l'ancienne clé, et sont réinstallées à la
 gardée à part est le seul moyen de publier une mise à jour que les copies installées acceptent.
 
 ```
-python3 dlib/dlib/external/anonymisation/tools/publish_release.py --create-key --key ~/keys/anonymisation-feed-signing.key
+python3 dlib/dlib/external/pseudalis/tools/publish_release.py --create-key --key ~/keys/pseudalis-feed-signing.key
 ```
 
 Chaque version passe par trois étapes, chacune sur le système qui détient ce dont elle a besoin, chacune
@@ -552,32 +552,32 @@ s'arrêtant à son premier échec :
    l'installateur est construit à partir des sources poussées, testé et installé sur place
    (`tools/build_windows.ps1 -Tests -Install`), ce qui affiche sa taille, son SHA-256 et son chemin sous WSL.
 3. Linux, où se trouve la clé privée : l'installateur de cette copie, que Linux lit sous
-   `/mnt/c/Users/<user>/work`, entre dans `dist/anonymisation` avec le flux écrit et signé pour lui, puis tous
+   `/mnt/c/Users/<user>/work`, entre dans `dist/pseudalis` avec le flux écrit et signé pour lui, puis tous
    deux sont commités et poussés, et la publication se termine une fois que GitHub les sert.
 
 ```
-bash dlib/dlib/external/anonymisation/tools/test_linux.sh &&
-python3 dlib/dlib/external/anonymisation/tools/publish_release.py --check-key --key ~/keys/anonymisation-feed-signing.key &&
-git add dlib/dlib/external/anonymisation && git commit -m "<message>" -- dlib/dlib/external/anonymisation && git push
+bash dlib/dlib/external/pseudalis/tools/test_linux.sh &&
+python3 dlib/dlib/external/pseudalis/tools/publish_release.py --check-key --key ~/keys/pseudalis-feed-signing.key &&
+git add dlib/dlib/external/pseudalis && git commit -m "<message>" -- dlib/dlib/external/pseudalis && git push
 ```
 
 ```
-Set-Location $env:USERPROFILE\work\Dlib-Transformer-extensions; git pull --ff-only; if ($LASTEXITCODE -eq 0) { powershell -ExecutionPolicy Bypass -File .\dlib\dlib\external\anonymisation\tools\build_windows.ps1 -Tests -Install }
+Set-Location $env:USERPROFILE\work\Dlib-Transformer-extensions; git pull --ff-only; if ($LASTEXITCODE -eq 0) { powershell -ExecutionPolicy Bypass -File .\dlib\dlib\external\pseudalis\tools\build_windows.ps1 -Tests -Install }
 ```
 
 ```
 git pull --ff-only &&
-python3 dlib/dlib/external/anonymisation/tools/publish_release.py --key ~/keys/anonymisation-feed-signing.key --notes notes.json --push
+python3 dlib/dlib/external/pseudalis/tools/publish_release.py --key ~/keys/pseudalis-feed-signing.key --notes notes.json --push
 ```
 
 Sans installateur nommé, `publish_release.py` prend celui de la copie de la chaîne de production,
-`build-anonymisation\bin\anonymisation-setup.exe` sous `%USERPROFILE%\work\Dlib-Transformer-extensions`, et refuse
+`build-pseudalis\bin\pseudalis-setup.exe` sous `%USERPROFILE%\work\Dlib-Transformer-extensions`, et refuse
 un installateur d'un autre dossier sauf si `--any-folder` est donné.
 
 `publish_release.py` vérifie que l'installateur porte la version de
 [`common/version.h`](common/version.h), que le flux n'en annonce aucune plus récente, que l'installateur
 reste sous les limites de GitHub (il refuse 95 Mo et plus, et avertit à partir de 50 Mo) et que la clé
-correspond à la clé publique des sources, copie l'installateur sous le nom `anonymisation-setup-<version>.exe`,
+correspond à la clé publique des sources, copie l'installateur sous le nom `pseudalis-setup-<version>.exe`,
 écrit le flux avec son nom, sa taille, son SHA-256 et les notes de chaque langue
 (`{"en": "...", "fr": "...", "de": "...", "it": "...", "es": "..."}`), le signe, vérifie la signature avec la
 clé publique des sources, puis met l'installateur, la signature et le flux à la place des fichiers publiés ;
@@ -597,7 +597,7 @@ l'icône. Leurs messages et leurs journaux ne nomment jamais les emplacements qu
 - Anonymisation Community est un logiciel libre et open source sous la Boost Software License 1.0, comme dlib
   et Dlib-Transformer-extensions ; ses composants gardent leurs licences : Mbed TLS (Apache 2.0),
   cpp-httplib (MIT), SQLite (domaine public), zlib (licence zlib), Swagger UI (Apache 2.0).
-- Aucun composant de l'anonymisation n'est sous une licence copyleft, puisque le lecteur n'a besoin d'aucun
+- Aucun composant de Pseudalis n'est sous une licence copyleft, puisque le lecteur n'a besoin d'aucun
   pilote : une édition sous licence propriétaire, une édition pour les entreprises vendue selon ses propres
   conditions par exemple, peut prendre chaque composant tel quel.
 

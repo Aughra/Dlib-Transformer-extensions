@@ -1,7 +1,7 @@
 // Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
 /*
-    Les petits travaux du test de l'anonymisation (tools/test_macos.sh), à la place de ses commandes Python (Anonymisation
+    Les petits travaux du test de Pseudalis (tools/test_macos.sh), à la place de ses commandes Python (Pseudalis
     3.4.0, décision de l'humain du 28 novembre 2026 : tout en C++).  Un programme, une commande par besoin :
 
         pseudalis_essai get SOURCE CHEMIN [DÉFAUT]      une valeur d'un JSON (SOURCE : fichier ou « - »), écrite comme Python
@@ -25,7 +25,7 @@
         pseudalis_essai zip-album ZIP                  « noms|contenu de lettre.txt »
 
     L'écrivain et le lecteur de ZIP sont ceux de ce programme, avec la zlib de macOS : le test ne fabrique pas ses
-    archives avec le code de l'anonymisation qu'il vérifie.
+    archives avec le code de Pseudalis qu'il vérifie.
 */
 
 #include <algorithm>

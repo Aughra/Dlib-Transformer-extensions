@@ -1782,7 +1782,7 @@
               "",
               "not_open"
              ],
-             "description": "not_open quand Pseudalis n’est pas ouvert dans ce service (pas de dossier anonymisation/ dans celui de Gulliver, ou ce dossier tenu par un autre programme) ; vide quand il l’est."
+             "description": "not_open quand Pseudalis n’est pas ouvert dans ce service (pas de dossier pseudalis/ dans celui de Gulliver, ou ce dossier tenu par un autre programme) ; vide quand il l’est."
             },
             "memory": {
              "type": "object"
@@ -8903,7 +8903,7 @@
          "",
          "not_open"
         ],
-        "description": "not_open quand Pseudalis n’est pas ouvert dans ce service (pas de dossier anonymisation/ dans celui de Gulliver, ou ce dossier tenu par un autre programme) ; vide quand il l’est."
+        "description": "not_open quand Pseudalis n’est pas ouvert dans ce service (pas de dossier pseudalis/ dans celui de Gulliver, ou ce dossier tenu par un autre programme) ; vide quand il l’est."
        },
        "memory": {
         "type": "object",

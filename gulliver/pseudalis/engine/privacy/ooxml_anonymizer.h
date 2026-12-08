@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-// Repris de dlib (dlib/privacy/ooxml_anonymizer.h) le 2026-12-02 (phase 2 de la fusion, docs/anonymisation/fusion-plan.md) : la copie du
-// moteur de l'anonymisation, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
+// Repris de dlib (dlib/privacy/ooxml_anonymizer.h) le 2026-12-02 (phase 2 de la fusion, docs/pseudalis/fusion-plan.md) : la copie du
+// moteur de Pseudalis, dans l'espace de noms psd, la seule qui vit pour lui ; dlib garde la sienne.
 #ifndef PSD_OOXML_ANONYMIZER_H_
 #define PSD_OOXML_ANONYMIZER_H_
 
@@ -32,7 +32,7 @@ namespace psd
     namespace privacy_impl
     {
         /*
-            Les marques que l'anonymisation laisse dans les propriétés personnalisées d'un document : "pseudalis"
+            Les marques que Pseudalis laisse dans les propriétés personnalisées d'un document : "pseudalis"
             quand les dates ont été décalées, "pseudalis.sheetN" pour chaque feuille renommée, "pseudalis.created"
             quand la partie des propriétés a été créée pour les porter.  Un document protégé par Gulliver 8.0.0 à
             8.11.2 les porte sous "gulliver.anonymisation…" : ses marques sont donc **lues** sous les deux noms, et

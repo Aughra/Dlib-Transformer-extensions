@@ -187,10 +187,10 @@ if (GULLIVER_PROGRAMS)
       set_target_properties(${target} PROPERTIES LINKER_LANGUAGE CXX)
    endfunction()
 
-   # L'anonymisation, ouverte dans le service (7.37.0, fusion, docs/anonymisation/fusion-plan.md) : le code
+   # Pseudalis, ouvert dans le service (7.37.0, fusion, docs/pseudalis/fusion-plan.md) : le code
    # de son service, compilé ici avec le cpp-httplib et le SQLite de Gulliver ; son moteur reste une bibliothèque
    # chargée par dlopen (lib/libgulliver-pseudalis.dylib).  Seul host/pseudalis.cpp inclut ce code.
-   # Depuis 7.46.2, une seule construction : celle de l'anonymisation (anonymisation/CMakeLists.txt, son moteur, ses tests et
+   # Depuis 7.46.2, une seule construction : celle de Pseudalis (pseudalis/CMakeLists.txt, son moteur, ses tests et
    # ses outils) en fait partie, et son moteur se bâtit directement dans bin/lib.
    set(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/pseudalis")
    add_subdirectory(pseudalis)

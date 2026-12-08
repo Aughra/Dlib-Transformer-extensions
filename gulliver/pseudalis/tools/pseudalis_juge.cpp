@@ -2,7 +2,7 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 
 /*
-    Le juge de la phase 2 de la fusion (docs/anonymisation/fusion-plan.md) : le moteur de l'anonymisation se réécrit sans dlib,
+    Le juge de la phase 2 de la fusion (docs/pseudalis/fusion-plan.md) : le moteur de Pseudalis se réécrit sans dlib,
     morceau par morceau, et chaque morceau doit donner exactement ce que donnait le moteur d'avant.
 
         pseudalis_juge REFERENCE.dylib NOUVEAU.dylib CORPUS [--detail]
