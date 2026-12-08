@@ -242,3 +242,45 @@ l'étape 0 puis l'étape 8, et elle doit être écrite avant le portage :
 Aucun des deux raisonnements ne décide : **seule une mesure alternée avec témoin le fera**, sur le pas entier, avec
 un `ATELIER_ATTN_GPU=0` qui rende les produits au processeur dans le même binaire. C'est la règle que les onze
 étapes du chantier ont suivie, et la seule qui ait jamais tranché juste ici.
+
+---
+
+## Ce que le pas 1 demande vraiment (relevé du code, 2026-12-08)
+
+Les opérandes de l'attention ne sont pas des tampons visibles du GPU. Dans la garde d'une couche
+(`eleve.cpp`, `struct garde`), `q`, `k`, `v` et `P` sont des `std::vector<R>`, et un commentaire de l'étape 4a dit
+même pourquoi : « les autres tableaux de la garde ne servent qu'à l'attention, qui reste sur le processeur — et P,
+qui pèse H · T · T flottants, soit 1,8 Go pour les 28 couches, n'a aucune raison de prendre la mémoire du GPU ».
+Cette phrase devient fausse au pas 1, et elle est à réécrire avec lui.
+
+Le portage commence donc par une conversion, dont le coût se calcule :
+
+| Tableau | T = 400 (leçon moyenne) | T = 1 024 (leçon longue) |
+|---|---|---|
+| `P` (scores, H · T · T) | 10,2 Mo par couche, **0,29 Go** pour 28 couches | 67,1 Mo par couche, **1,88 Go** |
+| `q` (T · Dq) | 1,6 Mo | 4,2 Mo |
+| `k` et `v` (2 · T · Dkv) | 3,3 Mo | 8,4 Mo |
+
+**Ce n'est pas un surcoût de mémoire** : sur cette machine la mémoire est unifiée, et un tampon Metal est la même
+mémoire que celle qu'un `std::vector` occuperait — c'est ce que l'étape 2 avait déjà établi en y mettant les poids,
+leurs gradients et les moments d'AdamW « sans coût ». La conversion change l'allocateur, pas la quantité. Le
+softmax continue donc de lire et d'écrire `P` sur le processeur **sans aucune copie**, entre deux produits que le
+GPU fait sur le même tableau.
+
+Ordre du pas 1, et ce qui se vérifie à chaque étape :
+
+1. **Convertir `q`, `k`, `v` et `P` en `atelier::tampon<R>`**, sans rien porter sur le GPU. *Critère* : les dix
+   premiers pas identiques chiffre pour chiffre (le calcul ne change pas, seul l'allocateur), et le pas d'une
+   durée inchangée en mesure alternée — une conversion qui coûterait du temps serait un défaut à comprendre avant
+   d'aller plus loin.
+2. **Porter les deux produits de l'aller en lots**, derrière un témoin `ATELIER_ATTN_GPU=0` qui les rende au
+   processeur dans le même binaire. *Critère* : la validation à 0,0001 de perte et 0,03 point d'accord près (le
+   critère du chantier depuis le 2026-12-08, le bit n'étant plus tenable dès lors que MPS ne somme pas dans
+   l'ordre d'Accelerate), et une mesure alternée à quatre tours sans chevauchement.
+3. **Porter les quatre produits du retour**, même témoin, mêmes critères. C'est là que pèse le travail déplaçable
+   (84,7 % de la région, 4,5 s sur 9,85).
+4. Le softmax ne passe sur le GPU qu'ensuite, et seulement si le relevé le réclame : il garde 2,35 s, soit 7,5 %
+   du pas, et il demanderait un noyau Metal dont l'`exp` ne rendrait pas le dernier bit de `std::exp`.
+
+Le pas 1 ne se mesure pas sur une machine qui vient d'enchaîner des relevés : la charge était à 6,8 après ceux de
+cette séance, et une mesure alternée dans ces conditions ne vaut rien.
