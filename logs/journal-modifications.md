@@ -1,3 +1,29 @@
+## 2026-12-08 — Localiser les trous du GPU : un seul gisement, pas deux (9.0.2)
+
+- **Quoi** : le relevé de l'atelier dit maintenant *où* le GPU attend le processeur, et non plus seulement
+  combien. Nouvelle fonction du pont Metal (`gpu_gaps()`, en Swift : l'intervalle entre deux tampons de commandes
+  consécutifs), attribution de chaque intervalle à l'un des cinq envois sans attente de l'entraîneur, tableau trié
+  et **contrôle d'intégrité** (la somme doit retomber sur l'écart entre les deux bornes de la 9.0.1 à 2 % près).
+  Résultat : **`dW o` concentre la quasi-totalité des trous, 29,6 % du pas**, et c'est l'envoi après lequel le
+  processeur fait l'attention tête par tête. Le gisement « grouper les envois » est donc écarté : il n'y a qu'un
+  seul gisement, l'attention tête par tête.
+- **Fichiers** : `gulliver/engine/metal_device.swift`, `.cpp` et `.h` (la lecture des intervalles),
+  `gulliver/atelier/eleve.cpp` (les cinq sites nommés, l'attribution, le contrôle, le tableau),
+  `logs/plan-x9-trous-gpu.md` (le plan et son résultat), `docs/feuille-de-route.md`,
+  `gulliver/web/changelog.md`, `logs/reprise.md`, la version (9.0.2).
+- **Pourquoi** : la feuille de route énumérait deux gisements sans les hiérarchiser, et l'un des deux ne demandait
+  aucun noyau Metal — il fallait donc savoir lequel payait avant d'écrire du code. La mesure a montré qu'ils n'en
+  font qu'un.
+- **Étapes** : plan écrit et relu trois fois, avec l'**hypothèse énoncée d'avance** pour qu'elle puisse être
+  réfutée (première passe : retrait d'un paramètre au pont Metal, inutile et touchant l'API du moteur ; deuxième :
+  ajout du contrôle d'intégrité, de la remarque des n−1 trous pour n tampons, de la mesure dans les deux modes et
+  de l'hypothèse écrite ; troisième : contrôle remonté avant l'affichage, et exigence de deux passages au même
+  classement). Puis : pont Metal, attribution, premier passage **refusé par le contrôle** (12,088 s contre
+  9,403 s attendues, les intervalles négatifs étant écartés à tort), passage au comptage algébrique, trois
+  passages concordants, vérifications, consignation.
+
+---
+
 ## 2026-12-08 — Encadrer l'occupation du GPU, et corriger la conclusion prise sur un majorant (9.0.1)
 
 - **Quoi** : le relevé de l'atelier ne donnait qu'un **majorant** de l'occupation du GPU (l'intervalle du premier

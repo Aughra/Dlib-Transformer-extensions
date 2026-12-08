@@ -471,6 +471,24 @@ public func gulliverMtlGpuMilliseconds(_ c: UnsafeMutableRawPointer) -> Double {
 // ci-dessus en donne un majorant.  Entre deux tampons d'une même passe, le GPU attend que le processeur encode la
 // suite, et ce trou est compté par le majorant, pas par celui-ci.  Les deux encadrent donc le temps où le GPU a
 // réellement calculé, et c'est de cet encadrement que dépend la question « le GPU est-il saturé ? ».
+// Les trous d'une passe : pour chaque paire de tampons consécutifs, le temps où le GPU avait fini le premier et
+// attendait le second, en millisecondes, dans l'ordre d'envoi.  Pour n tampons il y a n-1 trous : le dernier n'a
+// pas de trou après lui.  Rend le nombre écrit, borné par max.
+@_cdecl("gulliver_mtl_gpu_gaps")
+public func gulliverMtlGpuGaps(_ c: UnsafeMutableRawPointer, _ out: UnsafeMutablePointer<Double>,
+    _ max: Int) -> Int
+{
+    let cmds = commands(c)
+    var n = 0
+    var i = 1
+    while i < cmds.sent.count && n < max {
+        out[n] = (cmds.sent[i].gpuStartTime - cmds.sent[i - 1].gpuEndTime) * 1000.0
+        n += 1
+        i += 1
+    }
+    return n
+}
+
 @_cdecl("gulliver_mtl_gpu_busy_milliseconds")
 public func gulliverMtlGpuBusyMilliseconds(_ c: UnsafeMutableRawPointer) -> Double {
     let cmds = commands(c)

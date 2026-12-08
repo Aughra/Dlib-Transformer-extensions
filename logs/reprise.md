@@ -4,6 +4,31 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.0.2 — où le GPU attend : un seul gisement, pas deux.** Le relevé disait depuis la
+  9.0.1 *combien* le GPU chôme à l'intérieur d'une passe (~30 % du pas) ; il dit maintenant *où*. Le pont Metal
+  rend l'intervalle entre deux tampons de commandes consécutifs (`gpu_gaps()`), et l'entraîneur l'attribue à celui
+  de ses cinq envois sans attente qui l'a précédé. **Hypothèse écrite d'avance dans le plan**
+  (`logs/plan-x9-trous-gpu.md`), pour qu'elle puisse être réfutée : les trous se concentrent là où le code dit
+  lui-même que « le processeur fait toute l'attention de la couche ». **Confirmée, et nettement** : sur trois
+  passages (deux en mode réel, un sans pipeline), **`dW o` concentre la quasi-totalité des trous — 9,290 et
+  9,301 s, soit 29,6 % du pas** —, contre 8,0 % à `dW qkv`, moins de 1 % à `dW g,u`, et des valeurs **négatives**
+  pour `dE voc` et `dW down` (leurs tampons se chevauchent : là, le GPU n'attend pas). Or `dW o` précède `dO` puis
+  l'attention tête par tête. **Le temps où le GPU chôme (30,5 % du pas) et le temps où le processeur fait
+  l'attention (31,9 %) sont le même temps, vu des deux côtés** : il n'y a donc **pas deux gisements mais un
+  seul**, et « grouper les envois » est **sans objet** — à cet instant, le processeur n'a rien d'autre à envoyer,
+  il est occupé à produire la suite. **Le contrôle d'intégrité du plan a servi dès le premier passage** : il a
+  refusé un tableau qui écartait les intervalles négatifs (12,088 s relevées contre 9,403 s attendues) — ce
+  tableau donnait déjà `dW o` à 76 %, c'est-à-dire la bonne conclusion pour la mauvaise raison. Les trous se
+  comptent donc algébriquement, l'écart entre les deux bornes étant une identité qui compte les chevauchements en
+  moins. **Vérifié** : construction 0 erreur, `test_openapi gulliver` passé, `test_metal` tous contrôles passés,
+  `atelier_eleve verifier` inchangé (6,97·10⁻⁷ / 1,1·10⁻⁵ / 1,26·10⁻¹²), contrôle d'intégrité silencieux aux trois
+  passages, même classement aux trois. **Prochain pas** : l'**attention tête par tête sur le GPU**, maintenant
+  seule candidate et chiffrée des deux côtés (31,9 % du temps du processeur, ~30 % de place libre sur le GPU au
+  même instant). Il y faut un **softmax causal en Metal**, qui n'existe nulle part dans le projet, et dont l'`exp`
+  ne rendra pas le dernier bit de `std::exp` — le critère de justesse du chantier n'étant plus le bit mais la
+  validation (perte à 0,0001 et accord à 0,03 point près), c'est jouable ; commencer par un pas 0 qui mesure, sur
+  les formes réelles (T × T × hd par tête), ce que MPS donne contre les 143 GFLOP/s du processeur.
+
 - **2026-12-08 : Gulliver 9.0.1 — le minorant corrige la conclusion de l'entrée suivante : le GPU n'est pas
   saturé.** L'entrée d'en dessous concluait, sur le chiffre de 91,7 %, que le GPU était devenu le goulot, et
   révisait l'ordre du chantier en conséquence. Ce chiffre est un **majorant** : `gpu_milliseconds()` rend

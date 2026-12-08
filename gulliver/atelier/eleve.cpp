@@ -150,6 +150,26 @@ namespace
     // L'occupation du GPU sans les trous d'une passe : la somme des durées de chaque tampon (minorant).
     std::atomic<uint64_t> gpu_busy_ns{ 0 };
 
+    /*
+        Où le GPU attend (chantier X9, plan logs/plan-x9-trous-gpu.md).  L'écart entre le majorant et le minorant
+        ci-dessus est le temps où le GPU a fini un tampon et attend le suivant de la même passe.  On l'attribue au
+        site d'envoi après lequel il s'est produit : les cinq endroits qui envoient sans attendre, plus « fin de
+        passe » pour ce qui part à l'attente elle-même.  Dire *où* ce temps se trouve départage les deux gisements
+        du chantier : grouper les envois, ou donner l'attention tête par tête au GPU.
+    */
+    enum site_envoi { SE_VOC_DE = 0, SE_MLP_DOWN, SE_MLP_GU, SE_ATTN_DWO, SE_ATTN_DWQKV, SE_FIN, SE_N };
+    const char* const noms_sites[SE_N] = { "dE voc", "dW down", "dW g,u", "dW o", "dW qkv", "fin de passe" };
+    /*
+        Les trous se comptent **algébriquement** : un trou négatif veut dire que les horodatages de deux tampons
+        consécutifs se chevauchent, donc que le GPU n'a pas attendu entre eux.  Les écarter ferait une somme plus
+        grande que l'écart « majorant moins minorant », qui est une identité : ce dernier vaut exactement la somme
+        algébrique des trous.  C'est ce qu'a montré le premier passage, où le contrôle d'intégrité a refusé le
+        tableau (12,088 s relevées contre 9,403 s attendues).
+    */
+    std::atomic<int64_t> trous_ns[SE_N]{};
+    std::atomic<int64_t> trous_perdus_ns{ 0 };     // les trous qu'aucun site ne réclame (contrôle d'intégrité)
+    std::atomic<int64_t> chevauchements_ns{ 0 };   // la part négative, pour information
+
     struct chrono_mural
     {
         int lequel;
@@ -223,10 +243,14 @@ namespace
         gpu_passes = 0;
         gpu_noyaux = 0;
         gpu_busy_ns = 0;
+        for (int i = 0; i < SE_N; ++i) trous_ns[i] = 0;
+        trous_perdus_ns = 0;
+        chevauchements_ns = 0;
         for (std::atomic<uint64_t>& n : ns_phases) n = 0;
     }
 
     void afficher_phases(double mural);   // définie plus bas : le tableau des phases, appelé en fin de relevé
+    void afficher_trous(double mural, double majorant, double minorant);   // définie plus bas : où le GPU attend
 
     // Le tableau des sites, du plus coûteux au moins, avec la part de chacun et la part cumulée : c'est elle qui
     // dit où il devient inutile de porter davantage sur le GPU.
@@ -290,8 +314,50 @@ namespace
                 std::printf("  sans ces trous, le GPU a calculé %.3f s, soit %.1f %% du pas (minorant) :"
                             " il est donc occupé entre %.1f et %.1f %%\n",
                             bns, 100.0 * bns / mural, 100.0 * bns / mural, 100.0 * gns / mural);
+            afficher_trous(mural, gns, bns);
         }
         afficher_phases(mural);
+    }
+
+    /*
+        Où le GPU attend, par site d'envoi (plan logs/plan-x9-trous-gpu.md).  Le contrôle d'intégrité vient
+        d'abord : si la somme des trous relevés ne retombe pas sur l'écart entre le majorant et le minorant, le
+        tableau est faux, et un tableau faux mais plausible est pire que pas de tableau.
+    */
+    void afficher_trous(double mural, double majorant, double minorant)
+    {
+        double total = 0;
+        for (int i = 0; i < SE_N; ++i) total += static_cast<double>(trous_ns[i].load()) / 1e9;
+        const double perdus = static_cast<double>(trous_perdus_ns.load()) / 1e9;
+        const double chev = static_cast<double>(chevauchements_ns.load()) / 1e9;
+        const double attendu = majorant - minorant;
+        if (total + perdus <= 0 || attendu <= 0) return;
+        const double ecart = std::fabs(total + perdus - attendu);
+        std::printf("\n  où le GPU attend le processeur, par site d'envoi (%.3f s en tout, %.1f %% du pas) :\n",
+                    total + perdus, 100.0 * (total + perdus) / mural);
+        if (ecart > 0.02 * attendu)
+        {
+            std::printf("    ATTENTION : la somme des trous (%.3f s) ne retombe pas sur l'écart majorant moins"
+                        " minorant (%.3f s) ; le tableau ci-dessous n'est pas fiable\n", total + perdus, attendu);
+        }
+        if (chev < 0)
+            std::printf("    (dont %.3f s de chevauchements : deux tampons dont les horodatages se recouvrent,"
+                        " comptés en moins)\n", -chev);
+        std::pair<double, const char*> rangs[SE_N];
+        for (int i = 0; i < SE_N; ++i)
+            rangs[i] = { static_cast<double>(trous_ns[i].load()) / 1e9, noms_sites[i] };
+        std::sort(rangs, rangs + SE_N, [](const auto& a, const auto& b) { return a.first > b.first; });
+        // La part se rapporte au pas, non au total des trous : les chevauchements étant comptés en moins, des
+        // parts rapportées à ce total dépasseraient 100 % en s'additionnant.
+        for (int i = 0; i < SE_N; ++i)
+        {
+            if (rangs[i].first == 0) continue;
+            std::printf("    %-14s %7.3f s  %5.1f %% du pas\n", rangs[i].second, rangs[i].first,
+                        100.0 * rangs[i].first / mural);
+        }
+        if (perdus > 0)
+            std::printf("    %-14s %7.3f s  (trous qu'aucun site ne réclame : un envoi non nommé)\n",
+                        "non attribué", perdus);
     }
 
     /*
@@ -666,10 +732,13 @@ namespace
             décalée que l'étape 7 cherchait.  À n'employer que pour un résultat que personne ne lit avant cette
             prochaine attente : les gradients de poids, qui ne servent qu'à la fin du lot.
         */
-        void envoyer_gpu()
+        void envoyer_gpu(site_envoi site)
         {
             if (!cmd_) return;
             if (!recouvrir) { attendre_gpu(PH_ATT_FIN); return; }
+            // L'ordre des envois de la passe : le trou n° i s'est produit après le i-ième tampon, donc après le
+            // site enregistré ici.  Un cran d'écart attribuerait chaque trou au site voisin.
+            if (profil_mm) sites_.push_back(site);
             cmd_->flush();
         }
 
@@ -685,9 +754,24 @@ namespace
                 gpu_ns += static_cast<uint64_t>(cmd_->gpu_milliseconds() * 1e6);
                 gpu_busy_ns += static_cast<uint64_t>(cmd_->gpu_busy_milliseconds() * 1e6);
                 ++gpu_passes;
+                // Les trous de la passe, dans l'ordre d'envoi : le dernier tampon est celui que finish() vient
+                // d'attendre, et il n'a pas de trou après lui, d'où n-1 trous pour n tampons.
+                double gaps[64];
+                const long n = cmd_->gpu_gaps(gaps, 64);
+                for (long i = 0; i < n; ++i)
+                {
+                    const int64_t ns = static_cast<int64_t>(gaps[i] * 1e6);
+                    if (ns < 0) chevauchements_ns += ns;
+                    if (i < static_cast<long>(sites_.size())) trous_ns[sites_[static_cast<size_t>(i)]] += ns;
+                    else trous_perdus_ns += ns;
+                }
+                sites_.clear();
             }
             cmd_.reset();
         }
+
+        // L'ordre des sites d'envoi de la passe courante (relevé seulement).
+        std::vector<site_envoi> sites_;
 
         void tables(long T)
         {
@@ -990,7 +1074,7 @@ namespace
             // dE part sans qu'on l'attende : il ne sera lu qu'à la fin du lot, et z_ comme sel_ ne seront réécrits
             // qu'à la leçon suivante.  L'attente de fin de passe arrière le rattrape, après les 28 couches.
             const bool e1 = produit_gpu(true, false, f.V, D, Rn, ls, z_, 0, f.V, sel_, 0, D, R(1), d.all, d.E, D);
-            envoyer_gpu();
+            envoyer_gpu(SE_VOC_DE);
             if (!e1) mm(true, false, f.V, D, Rn, ls, z_.data(), f.V, sel_.data(), D, R(1), d.p(d.E), D);
             if (!e2) mm(false, false, Rn, D, f.V, ls, z_.data(), f.V, w.p(w.E), D, R(0), dsel_.data(), D);
             std::vector<R> dxf(static_cast<size_t>(T * D), R(0)), dx(static_cast<size_t>(T * D), R(0));
@@ -1053,7 +1137,7 @@ namespace
                     // dW_down part sans qu'on l'attende : il lit da et s du jeu de cette couche, que la couche
                     // suivante ne touche pas (elle emploie l'autre jeu), et l'attente d'après le rattrape.
                     produit_gpu(true, false, D, F, T, R(1), da, 0, D, s, 0, F, R(1), d.all, cd.wd, F);
-                    envoyer_gpu();
+                    envoyer_gpu(SE_MLP_DOWN);
                 }
                 else
                 {
@@ -1093,7 +1177,7 @@ namespace
                     */
                     produit_gpu(true, false, F, D, T, R(1), dg_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wg, D);
                     produit_gpu(true, false, F, D, T, R(1), du_, 0, F, G.xn2, 0, D, R(1), d.all, cd.wu, D);
-                    envoyer_gpu();
+                    envoyer_gpu(SE_MLP_GU);
                 }
                 else
                 {
@@ -1111,7 +1195,7 @@ namespace
                 if (attn_dw_gpu && gpu_possible(D, Dq, T, da, G.O, d.all))
                 {
                     produit_gpu(true, false, D, Dq, T, R(1), da, 0, D, G.O, 0, Dq, R(1), d.all, cd.wo, Dq);
-                    envoyer_gpu();
+                    envoyer_gpu(SE_ATTN_DWO);
                 }
                 else
                     mm(true, false, D, Dq, T, R(1), da.data(), D, G.O.data(), Dq, R(1), d.p(cd.wo), Dq);
@@ -1155,7 +1239,7 @@ namespace
                     produit_gpu(true, false, Dq, D, T, R(1), dq, 0, Dq, G.xn, 0, D, R(1), d.all, cd.wq, D);
                     produit_gpu(true, false, Dkv, D, T, R(1), dk, 0, Dkv, G.xn, 0, D, R(1), d.all, cd.wk, D);
                     produit_gpu(true, false, Dkv, D, T, R(1), dv, 0, Dkv, G.xn, 0, D, R(1), d.all, cd.wv, D);
-                    envoyer_gpu();
+                    envoyer_gpu(SE_ATTN_DWQKV);
                 }
                 else
                 {

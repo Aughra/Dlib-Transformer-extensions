@@ -357,6 +357,14 @@ namespace gulliver
             // attendait que le processeur encode la suite.  Les deux encadrent le temps réellement calculé.
             double gpu_busy_milliseconds() const;
 
+            /*!
+                ensures
+                    - Écrit dans out, dans l'ordre d'envoi, le temps où le GPU avait fini un tampon et attendait
+                      le suivant de la même passe, en millisecondes ; n-1 valeurs pour n tampons envoyés.
+                    - Rend le nombre écrit, borné par max ; n'écrit rien au-delà.
+            !*/
+            long gpu_gaps(double* out, long max) const;
+
         private:
             friend class metal_device;
             commands(metal_device& device);

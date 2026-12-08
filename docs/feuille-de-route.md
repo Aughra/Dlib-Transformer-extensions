@@ -517,9 +517,15 @@ près du tiers du temps. Deux conséquences, et deux gisements au lieu d'un :
    prendre. Il faut toujours un softmax causal en Metal, qui n'existe nulle part dans le projet et dont l'`exp` ne
    rendra pas le dernier bit de `std::exp` — mais le critère de justesse du chantier n'est plus le bit (perte à
    0,0001 et accord à 0,03 point près, treize validations).
-2. **Les trous intérieurs des passes sont un gisement neuf, ~29 % du pas** : le GPU y attend le processeur. Les
-   réduire, c'est grouper davantage d'envois, ce que l'étape 10 a déjà montré payant (« grouper fait gagner,
-   partager fait perdre ») et qui ne demande aucun noyau Metal.
+2. ~~**Les trous intérieurs des passes sont un gisement neuf, ~29 % du pas**~~ — **écarté le 2026-12-08 par la
+   mesure** (Gulliver 9.0.2, plan `logs/plan-x9-trous-gpu.md`). Le relevé dit maintenant *où* le GPU attend, et
+   **`dW o` concentre la quasi-totalité des trous** : 9,290 et 9,301 s sur trois passages, soit **29,6 % du pas**,
+   contre 8,0 % à `dW qkv` et moins de 1 % aux trois autres sites ; `dE voc` et `dW down` sont même **négatifs**
+   (leurs tampons se chevauchent, le GPU n'y attend pas). Or `dW o` est l'envoi après lequel le code dit lui-même
+   que « le processeur enchaîne aussitôt sur `dO` », puis fait l'attention tête par tête. **Le temps où le GPU
+   chôme (30,5 % du pas) et le temps où le processeur fait l'attention (31,9 %) sont le même temps, vu des deux
+   côtés.** Grouper les envois est donc sans objet : à cet instant, le processeur n'a rien d'autre à envoyer. Il
+   n'y a pas deux gisements mais un seul, et le point 1 est la seule issue.
 3. **La demi-précision** passe après : elle vaut sur un GPU saturé, et il ne l'est pas.
 4. **Le travail élémentaire restant** (2,70 s, 5,6 %) en dernier, comme déjà décidé : noyaux Metal partagés avec
    le moteur, et menace sur la justesse.

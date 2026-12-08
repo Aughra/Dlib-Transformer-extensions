@@ -2,6 +2,23 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.0.2 — 8 décembre 2026
+
+### Mesures
+
+- **Le relevé de l'atelier dit maintenant *où* le GPU attend le processeur.** Il donnait le temps total où le GPU
+  chôme à l'intérieur d'une passe (l'écart entre les deux bornes de la 9.0.1) sans dire à quel endroit du pas. Le
+  pont Metal rend désormais, pour chaque paire de tampons de commandes consécutifs, l'intervalle entre la fin du
+  premier et le début du second (`gpu_gaps()`), et l'entraîneur attribue chaque intervalle à celui de ses cinq
+  envois sans attente qui l'a précédé. Le tableau sort trié, avec la part du pas.
+- **Un contrôle d'intégrité accompagne le tableau** : la somme des intervalles doit retomber sur l'écart entre les
+  deux bornes à 2 % près, sinon le relevé le dit et prévient que le tableau n'est pas fiable. Il a servi dès le
+  premier passage, en refusant un tableau qui écartait les intervalles négatifs — ceux où les horodatages de deux
+  tampons se chevauchent, et où le GPU n'a donc pas attendu.
+- Ces compteurs ne tournent que sous le relevé : la mesure de vitesse n'appelle rien de plus.
+
+---
+
 ## 9.0.1 — 8 décembre 2026
 
 ### Mesures
