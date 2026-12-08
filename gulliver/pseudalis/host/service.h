@@ -344,11 +344,11 @@ namespace gulliver::pseudalis
     /*
         Refuse (413, réponse écrite, true) une requête de route de l'anonymisation dont le corps dépasse ce que sa
         route prend : les fichiers jusqu'à la taille des réglages, un corps JSON jusqu'à 16 Mo.  prefix est
-        celui des routes ("/anonymisation" dans Gulliver).
+        celui des routes ("/pseudalis" dans Gulliver).
     */
     bool body_refused(const httplib::Request& req, httplib::Response& res, service& svc, const std::string& prefix);
     /*
-        Installe les routes de l'interface sous prefix ("" : /v1/…, "/anonymisation" : /anonymisation/v1/…), et, avec
+        Installe les routes de l'interface sous prefix ("" : /v1/…, "/pseudalis" : /pseudalis/v1/…), et, avec
         web, l'application web et sa documentation sous prefix + "/".
     */
     void install_routes(httplib::Server& srv, service& svc, const std::string& prefix = std::string(), bool web = true);

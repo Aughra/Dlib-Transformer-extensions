@@ -4,7 +4,7 @@
 /*
     La page de l'interface (fork pour macOS) : un en-tête, une carte de démarrage rapide, puis Swagger UI habillé
     aux couleurs de l'application, en clair et en sombre (préférence du système, ou le bouton de l'en-tête).
-    La même feuille sert à Albireo et à Anonymisation : seules les couleurs de marque changent.
+    La même feuille sert à Albireo et à Pseudalis : seules les couleurs de marque changent.
 */
 :root {
   --brand: #3d6bff;
@@ -32,12 +32,12 @@
   --code: #070b18;
   color-scheme: dark;
 }
-:root.anonymisation {
+:root.pseudalis {
   --brand: #19b3a2;
   --brand-2: #e8a923;
   --head: linear-gradient(90deg, #16446e 0%, #0f2a44 100%);
 }
-:root.anonymisation.dark {
+:root.pseudalis.dark {
   --bg: #08131f;
   --card: #0f1f30;
   --soft: #15283c;

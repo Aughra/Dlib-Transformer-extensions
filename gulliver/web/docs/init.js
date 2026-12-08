@@ -3,7 +3,7 @@
 
 /*
     La page de l'interface du service local (fork pour macOS) : le bouton du thème, le démarrage rapide rempli avec
-    l'adresse et le dossier de données de ce service, le passage à l'interface de l’anonymisation quand il tourne sur ce
+    l'adresse et le dossier de données de ce service, le passage à l'interface de Pseudalis quand il tourne sur ce
     Mac, puis la description par Swagger UI, sans réseau.
 */
 window.addEventListener('load', function () {
@@ -85,14 +85,14 @@ window.addEventListener('load', function () {
     fact('Clé', 'aucune sur le Mac');
   }).catch(function () { fact('Adresse', base); });
 
-  // Anonymisation sur ce Mac : sa propre interface, quand il tourne.
+  // Pseudalis sur ce Mac : sa propre interface, quand il tourne.
   if (local) {
-    fetch('../gulliver/v1/anonymisation', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
+    fetch('../gulliver/v1/pseudalis', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
       if (!p.running || !p.port) return;
       const link = document.getElementById('switch');
       link.href = 'https://localhost:' + p.port + '/docs/';
       link.hidden = false;
-    }).catch(function () { /* Anonymisation absent */ });
+    }).catch(function () { /* Pseudalis absent */ });
   }
 
   window.ui = SwaggerUIBundle({

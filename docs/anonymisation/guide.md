@@ -1,8 +1,8 @@
 # L’anonymisation de Gulliver — guide
 
-L’anonymisation protège les données personnelles des documents : chaque nom, adresse, numéro, identifiant ou date est remplacé par un pseudonyme, le même dans tout le document et un autre ailleurs, sans retour possible ; seul l'original conservé rend un fichier (3.0.0). Ce guide décrit la version du fork pour macOS à puce Apple (Gulliver **8.0.0**) : la construire, la lancer, s'en servir, la tester. Il suit le code ; les choix et l'historique sont dans les [notes de version](../../gulliver/anonymisation/web/changelog.md), le [tableau des différences avec Windows](differences-mac-windows.md) et le [blog de l’anonymisation](../../blog/anonymisation/README.md).
+L’anonymisation protège les données personnelles des documents : chaque nom, adresse, numéro, identifiant ou date est remplacé par un pseudonyme, le même dans tout le document et un autre ailleurs, sans retour possible ; seul l'original conservé rend un fichier (3.0.0). Ce guide décrit la version du fork pour macOS à puce Apple (Gulliver **8.0.0**) : la construire, la lancer, s'en servir, la tester. Il suit le code ; les choix et l'historique sont dans les [notes de version](../../gulliver/pseudalis/web/changelog.md), le [tableau des différences avec Windows](differences-mac-windows.md) et le [blog de l’anonymisation](../../blog/anonymisation/README.md).
 
-L’anonymisation (ex-Pseudalis) fait partie de Gulliver. Son moteur vient de [`dlib/privacy`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/dlib/dlib/privacy.h) et des modèles de reconnaissance de l'exemple `slm_document_anonymizer_ex`, compilés dans le moteur (leurs poids sont copiés dans `engine/modeles/` depuis la 4.0.9 ; un nouvel entraînement se donne par `-DPSEUDALIS_MODELS_HEADER=…`) ; depuis la 4.0.7 (phase 2 de la fusion), il porte sa propre copie de ce code (`engine/base`, `crypto`, `zip`, `documents`, `privacy`, espace de noms `psd`) et ne compile plus une ligne de dlib ; depuis la 4.0.9, sa construction ne lit plus rien de dlib (SQLite de macOS) ; depuis la 4.1.0, il vit dans l'espace de noms `gulliver::anonymisation` et prend le code commun de Gulliver (JSON, journal, plate-forme, erreurs à montrer, chiffrement), sans copie à lui : il ne garde que son journal et son dossier de données (`common/commun.h`) : chiffrement par CommonCrypto, CRC-32 par la zlib de macOS, marqueur de séquences et modèle des passages calculés par lui, avec des résultats identiques au bit près à ceux de dlib.
+L’anonymisation (ex-Pseudalis) fait partie de Gulliver. Son moteur vient de [`dlib/privacy`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/dlib/dlib/privacy.h) et des modèles de reconnaissance de l'exemple `slm_document_anonymizer_ex`, compilés dans le moteur (leurs poids sont copiés dans `engine/modeles/` depuis la 4.0.9 ; un nouvel entraînement se donne par `-DPSEUDALIS_MODELS_HEADER=…`) ; depuis la 4.0.7 (phase 2 de la fusion), il porte sa propre copie de ce code (`engine/base`, `crypto`, `zip`, `documents`, `privacy`, espace de noms `psd`) et ne compile plus une ligne de dlib ; depuis la 4.0.9, sa construction ne lit plus rien de dlib (SQLite de macOS) ; depuis la 4.1.0, il vit dans l'espace de noms `gulliver::pseudalis` et prend le code commun de Gulliver (JSON, journal, plate-forme, erreurs à montrer, chiffrement), sans copie à lui : il ne garde que son journal et son dossier de données (`common/commun.h`) : chiffrement par CommonCrypto, CRC-32 par la zlib de macOS, marqueur de séquences et modèle des passages calculés par lui, avec des résultats identiques au bit près à ceux de dlib.
 
 ## Construire
 
@@ -12,9 +12,9 @@ cmake -S gulliver -B build/macos-gulliver -G Ninja \
 cmake --build build/macos-gulliver
 ```
 
-Depuis Pseudalis 4.0.0, l’anonymisation n’a plus de service à elle : elle vit dans celui de Gulliver. Depuis Pseudalis 4.0.11, sa construction fait partie de celle de Gulliver (`anonymisation/CMakeLists.txt`, inclus par `add_subdirectory` ; lancé seul, il renvoie vers Gulliver) : une commande bâtit tout. Elle donne son moteur, `build/macos-gulliver/bin/lib/libgulliver-pseudalis.dylib` (bibliothèque sans dlib depuis la 4.0.7, qui n'expose que les 12 fonctions `psd_*`), et, dans `build/macos-gulliver/tests/`, les tests `test_anonymisation_engine`, `test_anonymisation_host`, `test_anonymisation_crypto`, `test_anonymisation_unicode`, `test_anonymisation_outils` et `test_anonymisation_modeles` (empreintes des résultats des fonctions de dlib que l’anonymisation remplace, sur les mêmes entrées, depuis la 4.0.8 : chiffrement et base64 du service, outils de texte, petits outils du moteur, les deux modèles appris). Elle ne doit produire aucun avertissement. La même construction compile le code du service de l’anonymisation dans celui de Gulliver et copie sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/anonymisation/`.
+Depuis Pseudalis 4.0.0, l’anonymisation n’a plus de service à elle : elle vit dans celui de Gulliver. Depuis Pseudalis 4.0.11, sa construction fait partie de celle de Gulliver (`anonymisation/CMakeLists.txt`, inclus par `add_subdirectory` ; lancé seul, il renvoie vers Gulliver) : une commande bâtit tout. Elle donne son moteur, `build/macos-gulliver/bin/lib/libgulliver-pseudalis.dylib` (bibliothèque sans dlib depuis la 4.0.7, qui n'expose que les 12 fonctions `psd_*`), et, dans `build/macos-gulliver/tests/`, les tests `test_pseudalis_engine`, `test_pseudalis_host`, `test_pseudalis_crypto`, `test_pseudalis_unicode`, `test_pseudalis_outils` et `test_pseudalis_modeles` (empreintes des résultats des fonctions de dlib que l’anonymisation remplace, sur les mêmes entrées, depuis la 4.0.8 : chiffrement et base64 du service, outils de texte, petits outils du moteur, les deux modèles appris). Elle ne doit produire aucun avertissement. La même construction compile le code du service de l’anonymisation dans celui de Gulliver et copie sa page (`web/`, avec la page de l'interface `web/docs`) dans `bin/web/anonymisation/`.
 
-Depuis Gulliver 8.0.0, l’anonymisation porte la version de Gulliver : `build/macos-gulliver/tools/bump_version` la change pour les deux (il met aussi à jour `anonymisation/web/openapi.json`), et ses changements entrent dans les notes de version de Gulliver. Les notes de l’anonymisation (`anonymisation/web/changelog.md`) gardent son histoire, jusqu’à 4.1.1.
+Depuis Gulliver 8.0.0, l’anonymisation porte la version de Gulliver : `build/macos-gulliver/tools/bump_version` la change pour les deux (il met aussi à jour `pseudalis/web/openapi.json`), et ses changements entrent dans les notes de version de Gulliver. Les notes de l’anonymisation (`anonymisation/web/changelog.md`) gardent son histoire, jusqu’à 4.1.1.
 
 ## Lancer
 
@@ -29,11 +29,11 @@ GULLIVER_HOME=$PWD/build/gulliver-home \
 - Le journal de Gulliver dit « anonymisation: open, data in … », ou pourquoi elle ne l'est pas (« not open: … ») ; celui de l’anonymisation reste dans `anonymisation/logs/service.log`.
 - Un seul programme à la fois tient le dossier (verrou `service.lock`).
 
-L'application s'ouvre à `https://localhost:18443/anonymisation/` sur le Mac, ou par le sélecteur « Gulliver | Anonymisation » sous le logo de Gulliver ; la page de l'interface à `/anonymisation/docs/`.
+L'application s'ouvre à `https://localhost:18443/pseudalis/` sur le Mac, ou par le sélecteur « Gulliver | Pseudalis » sous le logo de Gulliver ; la page de l'interface à `/anonymisation/docs/`.
 
 ### Depuis l'iPad ou le téléphone
 
-Par l'accès réseau de Gulliver (port 8444, onglet Service de Gulliver) : `http://<adresse du Mac>:8444/anonymisation/`, réservé à la session de l'administrateur. Par Internet (passerelle de Cloudflare), L’anonymisation est refusé. Les réglages `port`, `lan`, `lan_port` et `proxy` de l’anonymisation, gardés dans `settings.json`, n'ont plus d'effet depuis la 4.0.0.
+Par l'accès réseau de Gulliver (port 8444, onglet Service de Gulliver) : `http://<adresse du Mac>:8444/pseudalis/`, réservé à la session de l'administrateur. Par Internet (passerelle de Cloudflare), L’anonymisation est refusé. Les réglages `port`, `lan`, `lan_port` et `proxy` de l’anonymisation, gardés dans `settings.json`, n'ont plus d'effet depuis la 4.0.0.
 
 ## L'application
 
@@ -47,7 +47,7 @@ Par l'accès réseau de Gulliver (port 8444, onglet Service de Gulliver) : `http
 | Termes imposés | Des termes toujours protégés, quel que soit le détecteur |
 | Colonnes imposées | Dans un fichier CSV à en-tête, les colonnes nommées (et leur type : personne, e-mail, IP…) dont chaque valeur prend un pseudonyme sans détection (3.2.0) |
 
-Le menu donne aussi l'état du service, le débit du moteur en direct (documents lus et copies protégées écrites, en Ko/s, sur les cinq dernières secondes, avec un « ? » qui explique la mesure), le lien vers la page de l'interface et le thème (système, clair, sombre). L'application et la page de l'interface sont en français seulement ; le service répond en français (descriptions d'images comprises), et son ancien réglage `language` n'a plus d'effet. Le sélecteur « Gulliver | Anonymisation » mène à Gulliver quand il tourne sur le Mac.
+Le menu donne aussi l'état du service, le débit du moteur en direct (documents lus et copies protégées écrites, en Ko/s, sur les cinq dernières secondes, avec un « ? » qui explique la mesure), le lien vers la page de l'interface et le thème (système, clair, sombre). L'application et la page de l'interface sont en français seulement ; le service répond en français (descriptions d'images comprises), et son ancien réglage `language` n'a plus d'effet. Le sélecteur « Gulliver | Pseudalis » mène à Gulliver quand il tourne sur le Mac.
 
 Depuis la 2.0.0, il n'y a plus de jeton d'administration : toutes les sections s'affichent, et toutes les routes répondent sur le Mac sans en-tête particulier.
 
@@ -57,7 +57,7 @@ Le service surveille un dossier de ses données, `drive` : un fichier déposé y
 
 ## L'interface
 
-Les routes principales, sous `/anonymisation` dans Gulliver (`/anonymisation/v1/…`), décrites en détail par `web/openapi.json` et la page de l'interface :
+Les routes principales, sous `/pseudalis` dans Gulliver (`/pseudalis/v1/…`), décrites en détail par `web/openapi.json` et la page de l'interface :
 
 | Route | Rôle |
 |---|---|
@@ -72,13 +72,13 @@ Les routes principales, sous `/anonymisation` dans Gulliver (`/anonymisation/v1/
 Exemple :
 
 ```sh
-curl -k https://localhost:18443/anonymisation/v1/text/anonymize \
+curl -k https://localhost:18443/pseudalis/v1/text/anonymize \
   -H "Content-Type: application/json" -d '{"text": "Jean Dupont habite 12 rue des Lilas à Rennes."}'
 ```
 
 ## Avec Gulliver
 
-**L’anonymisation dans Gulliver (Pseudalis 3.9.0 à 4.0.0, Gulliver 7.37.0 et suivantes).** Gulliver ouvre ce dossier dans son propre service : la page est à `/anonymisation/` de l'adresse de Gulliver, l'interface sous `/anonymisation/v1/…`, et le moteur est `lib/libgulliver-pseudalis.dylib` à côté du programme de Gulliver (bâti là par la construction de Gulliver, dont celle de l’anonymisation fait partie depuis la 4.0.11). Les images y sont décrites par le moteur de Gulliver lui-même. Le sélecteur « Gulliver | Anonymisation » passe d'une page à l'autre dans le même onglet, et la page de l’anonymisation envoie la séance de Gulliver (`js/session.js`, 3.10.0) ; le relais de Gulliver protège ses textes par appel direct. Un seul programme à la fois tient le dossier (verrou). Plan et suite de la fusion : `docs/anonymisation/fusion-plan.md`.
+**L’anonymisation dans Gulliver (Pseudalis 3.9.0 à 4.0.0, Gulliver 7.37.0 et suivantes).** Gulliver ouvre ce dossier dans son propre service : la page est à `/pseudalis/` de l'adresse de Gulliver, l'interface sous `/anonymisation/v1/…`, et le moteur est `lib/libgulliver-pseudalis.dylib` à côté du programme de Gulliver (bâti là par la construction de Gulliver, dont celle de l’anonymisation fait partie depuis la 4.0.11). Les images y sont décrites par le moteur de Gulliver lui-même. Le sélecteur « Gulliver | Pseudalis » passe d'une page à l'autre dans le même onglet, et la page de l’anonymisation envoie la séance de Gulliver (`js/session.js`, 3.10.0) ; le relais de Gulliver protège ses textes par appel direct. Un seul programme à la fois tient le dossier (verrou). Plan et suite de la fusion : `docs/anonymisation/fusion-plan.md`.
 
 Quand l'un des modèles de Gulliver lit les images, chaque image d'un document reçoit une description factuelle, qui ne nomme personne (réglage « description des images », `gulliver`) ; `GET /anonymisation/v1/gulliver` dit quel modèle la donne.
 
@@ -100,20 +100,20 @@ Un `admin.token` laissé par une version antérieure n'est plus lu.
 ## Tester
 
 ```sh
-build/macos-gulliver/tests/test_anonymisation_engine            # le moteur
-build/macos-gulliver/tests/test_anonymisation_host <dossier>    # le service et ses fichiers
-build/macos-gulliver/tests/test_anonymisation_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
-build/macos-gulliver/tests/test_anonymisation_unicode          # outils de texte, comparés à dlib/privacy
-build/macos-gulliver/tests/test_anonymisation_outils    # SHA-256, HMAC, PBKDF2, AES, FF1, CRC-32, base64 du moteur, comparés à dlib
-build/macos-gulliver/tests/test_anonymisation_modeles [graine]   # les deux modèles : empreinte de dlib (une autre graine : empreinte seule)
-bash gulliver/anonymisation/tools/juge_corpus.sh && cmake --build build/macos-gulliver --target pseudalis-engine-juge anonymisation_juge
-build/macos-gulliver/tools/anonymisation_juge build/anonymisation-juge/reference/libgulliver-pseudalis.dylib \
+build/macos-gulliver/tests/test_pseudalis_engine            # le moteur
+build/macos-gulliver/tests/test_pseudalis_host <dossier>    # le service et ses fichiers
+build/macos-gulliver/tests/test_pseudalis_crypto [<dossier des clés>]   # chiffrement et base64, comparés à dlib et Mbed TLS
+build/macos-gulliver/tests/test_pseudalis_unicode          # outils de texte, comparés à dlib/privacy
+build/macos-gulliver/tests/test_pseudalis_outils    # SHA-256, HMAC, PBKDF2, AES, FF1, CRC-32, base64 du moteur, comparés à dlib
+build/macos-gulliver/tests/test_pseudalis_modeles [graine]   # les deux modèles : empreinte de dlib (une autre graine : empreinte seule)
+bash gulliver/pseudalis/tools/juge_corpus.sh && cmake --build build/macos-gulliver --target pseudalis-engine-juge pseudalis_juge
+build/macos-gulliver/tools/pseudalis_juge build/anonymisation-juge/reference/libgulliver-pseudalis.dylib \
   build/macos-gulliver/bin/lib/juge/libgulliver-pseudalis.dylib build/anonymisation-juge/corpus   # phase 2 : 0 différence attendue
 GULLIVER_TEST_PORT=18473 bash gulliver/tools/test_macos_copie.sh   # tout : Gulliver, puis l’anonymisation
-PSEUDALIS_TEST_PORT=18474 bash gulliver/anonymisation/tools/test_macos.sh   # l’anonymisation seule : 41 étapes, par Gulliver
+PSEUDALIS_TEST_PORT=18474 bash gulliver/pseudalis/tools/test_macos.sh   # l’anonymisation seule : 41 étapes, par Gulliver
 ```
 
-`test_macos.sh` construit Gulliver et l’anonymisation d'une seule construction (`build/macos-gulliver`, ou le dossier donné en argument) (une copie des programmes, sans `CMakeCache.txt`, est testée sans être reconstruite ; depuis la 4.1.0, le test complet de Gulliver le lance ainsi à sa fin, au port suivant le sien, et compte ses échecs), et lance un service d'essai isolé de Gulliver avec un dossier de l’anonymisation à lui, au port 18444 par défaut (`PSEUDALIS_TEST_PORT` en donne un autre). Résultat attendu : **41 étapes sur 41**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-gulliver/tools/anonymisation_essai` (C++ depuis 3.4.0, sans Python).
+`test_macos.sh` construit Gulliver et l’anonymisation d'une seule construction (`build/macos-gulliver`, ou le dossier donné en argument) (une copie des programmes, sans `CMakeCache.txt`, est testée sans être reconstruite ; depuis la 4.1.0, le test complet de Gulliver le lance ainsi à sa fin, au port suivant le sien, et compte ses échecs), et lance un service d'essai isolé de Gulliver avec un dossier de l’anonymisation à lui, au port 18444 par défaut (`PSEUDALIS_TEST_PORT` en donne un autre). Résultat attendu : **41 étapes sur 41**. Ses petits travaux (lecture du JSON, encodage des adresses, archives ZIP écrites et lues avec la zlib de macOS) passent par le programme `build/macos-gulliver/tools/pseudalis_essai` (C++ depuis 3.4.0, sans Python).
 
 ## Sécurité
 

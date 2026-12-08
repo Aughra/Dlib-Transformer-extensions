@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 1040" width="480" height="1040">
-  <!-- The side of the installer: the shield of Anonymisation over a field of tags. -->
+  <!-- The side of the installer: the shield of Pseudalis over a field of tags. -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0.3" y2="1">
       <stop offset="0" stop-color="#16446e"/>
@@ -33,7 +33,7 @@
     </g>
   </g>
   <text x="240" y="540" text-anchor="middle" font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="64"
-        font-weight="600" fill="#ffffff">Anonymisation</text>
+        font-weight="600" fill="#ffffff">Pseudalis</text>
   <rect x="190" y="572" width="100" height="5" rx="2.5" fill="url(#gold)"/>
   <text x="240" y="980" text-anchor="middle" font-family="Segoe UI, DejaVu Sans, Arial, sans-serif" font-size="26"
         fill="#9fb6cc">Cydral Technology</text>

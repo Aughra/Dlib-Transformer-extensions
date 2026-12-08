@@ -49,12 +49,12 @@ test('les fichiers de la page ne sont pas l’interface', () => {
   for (const p of ['/v1/models', '/gulliver/v1/status']) assert.equal(isApiPath(p), true, p);
 });
 
-test('l\u2019anonymisation reste au Mac et à la maison', () => {
-  for (const p of ['/anonymisation', '/anonymisation/', '/anonymisation/index.html', '/anonymisation/v1/info', '/anonymisation/v1/anonymize']) {
+test('Pseudalis reste au Mac et à la maison', () => {
+  for (const p of ['/pseudalis', '/pseudalis/', '/pseudalis/index.html', '/pseudalis/v1/info', '/pseudalis/v1/anonymize']) {
     assert.equal(isApiPath(p), true, p);
     for (const m of ['GET', 'POST', 'PUT', 'DELETE']) assert.equal(allowed(m, p), null, m + ' ' + p);
   }
-  assert.equal(isApiPath('/anonymisationx'), false);
+  assert.equal(isApiPath('/pseudalisx'), false);
 });
 
 test("chaque route de l'interface du service est classée", () => {

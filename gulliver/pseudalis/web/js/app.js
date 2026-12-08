@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
 
-// L'application web de l’anonymisation : des fichiers et des textes protégés et restaurés par le service local.
+// L'application web de Pseudalis : des fichiers et des textes protégés et restaurés par le service local.
 (function () {
   'use strict';
 
-  const texts = window.ANONYMISATION_TEXTS;
+  const texts = window.PSEUDALIS_TEXTS;
   // Le français seulement (fork pour macOS, demande de l'humain du 2026-11-15).
   const language = 'fr';
   // La carte du texte est prête : ses marques suivent la langue (renderMarks()).
@@ -748,7 +748,7 @@
   async function exportKey() {
     const r = await sendJson('v1/key/export', {});
     if (!r.ok) return message('key-message', failure(r), true);
-    save(new Blob([r.body.key], { type: 'application/json' }), 'anonymisation-key-' + (fingerprint || 'export') + '.json');
+    save(new Blob([r.body.key], { type: 'application/json' }), 'pseudalis-key-' + (fingerprint || 'export') + '.json');
     message('key-message', t('key_exported'));
   }
 

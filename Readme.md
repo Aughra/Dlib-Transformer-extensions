@@ -6,7 +6,7 @@ Ce dépôt est un fork de [Cydral/Dlib-Transformer-extensions](https://github.co
 
 | Dossier | Contenu |
 |---|---|
-| [`gulliver/`](gulliver) | le code de Gulliver : moteur (processeur et GPU par Metal), service, page web, anonymisation (`gulliver/anonymisation/`), banc des modèles, tests |
+| [`gulliver/`](gulliver) | le code de Gulliver : moteur (processeur et GPU par Metal), service, page web, anonymisation (`gulliver/pseudalis/`), banc des modèles, tests |
 | [`docs/`](docs) | le [manuel](docs/manuel-gulliver.md), le [mémo du portage](docs/memo-portage-macos-arm64.md), la [feuille de route](docs/feuille-de-route.md) et les notes pour l'auteur de l'original |
 | [`blog/`](blog/README.md) | l'histoire du portage, épisode par épisode |
 | [`macos/`](macos) | les agents du Mac (mesure du lundi, veille des modèles, surveillant) et les outils de mesure |

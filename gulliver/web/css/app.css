@@ -918,7 +918,7 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1
 .hub-vision { display: block; font-size: 13px; margin: 6px 0; }
 @media (max-width: 560px) { .hub-file { grid-template-columns: 1fr auto; } .hub-file .meta { grid-column: 1 / -1; } }
 
-/* Le sélecteur Albireo | Anonymisation (fork pour macOS). */
+/* Le sélecteur Gulliver | Pseudalis (fork pour macOS). */
 .app-switch { display: flex; margin: 0 16px 10px; padding: 3px; border: 1px solid var(--border); border-radius: 11px;
   background: var(--bg-elevated); }
 .app-switch[hidden] { display: none; }

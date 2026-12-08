@@ -89,7 +89,7 @@ namespace gulliver::pseudalis
         {
             const std::string l = lower_ascii(name);
             const bool temporary = l.size() > 4 && l.compare(l.size() - 4, 4, ".tmp") == 0;
-            return l.compare(0, 15, ".anonymisation-") == 0 || l.compare(0, 1, "~") == 0 || temporary ||
+            return l.starts_with(".pseudalis-") || l.starts_with("~") || temporary ||
                    l.compare(0, 7, ".~lock.") == 0 || l == "desktop.ini" || l == "thumbs.db" ||
                    l == "ehthumbs.db" || l == ".ds_store";
         }
@@ -553,7 +553,7 @@ namespace gulliver::pseudalis
                             const std::string& name)
         {
             const std::string dir = dir_of(path);
-            const std::string temp = join_path(join_path(f.path, dir), ".anonymisation-" + random_hex(8) + ".part");
+            const std::string temp = join_path(join_path(f.path, dir), ".pseudalis-" + random_hex(8) + ".part");
             const bool same_name = key_of(child_of(dir, name)) == key_of(path);
             {
                 new_file out;

@@ -129,17 +129,17 @@ namespace gulliver::pseudalis
             }
             res.status = 200;
             res.set_header("Content-Disposition", "attachment; filename*=UTF-8''" + percent_encode(name));
-            res.set_header("X-Anonymisation-Name", percent_encode(name));
+            res.set_header("X-Pseudalis-Name", percent_encode(name));
             for (const auto& kv : meta.items())
             {
                 if (kv.first == "report")
-                    res.set_header("X-Anonymisation-Report", percent_encode(report_summary(kv.second).dump()));
+                    res.set_header("X-Pseudalis-Report", percent_encode(report_summary(kv.second).dump()));
                 else if (kv.second.is_string())
-                    res.set_header("X-Anonymisation-" + kv.first, percent_encode(kv.second.str()));
-                else res.set_header("X-Anonymisation-" + kv.first, kv.second.dump());
+                    res.set_header("X-Pseudalis-" + kv.first, percent_encode(kv.second.str()));
+                else res.set_header("X-Pseudalis-" + kv.first, kv.second.dump());
             }
             res.set_header("Access-Control-Expose-Headers",
-                "Content-Disposition, X-Anonymisation-Name, X-Anonymisation-Report");
+                "Content-Disposition, X-Pseudalis-Name, X-Pseudalis-Report");
             res.set_content(bytes, "application/octet-stream");
         }
 

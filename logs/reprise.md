@@ -4,6 +4,29 @@
 
 ## État actuel
 
+- **2026-12-08 : retour à « Pseudalis », étape 3 sur 7 — les routes, les en-têtes et la page.** Tout ce que le
+  module montre à l'extérieur reprend son nom : l'adresse `/pseudalis/` (un seul point la fixe, mais le dossier
+  `bin/web/pseudalis` que la construction remplit **fait** cette adresse, la page étant montée à la racine : les
+  deux changent ensemble), la route d'état `GET /gulliver/v1/pseudalis`, le champ JSON `pseudalis` des réponses,
+  le code d'erreur `pseudalis_unavailable`, la raison « Pseudalis is not opened… », les en-têtes `X-Pseudalis-*`
+  (exposition CORS comprise), les fichiers produits (`.pseudalis-…part`, `pseudalis-key-….json`), et le nom
+  affiché — titres, marque, sélecteur « Gulliver | Pseudalis », classe CSS, `PSEUDALIS_TEXTS`, clé de thème, et
+  trente phrases relues une par une. **Quatre défauts trouvés et corrigés** : la longueur du préfixe des fichiers
+  temporaires écrite **en dur** (`compare(0, 15, …)` : `.pseudalis-` fait onze caractères, un renommage mécanique
+  aurait donné un filtre aveugle, et un fichier en cours d'écriture pris pour un document) ; la clé de thème lue
+  et écrite à **deux** endroits ; la variable `GULLIVER_TEST_NO_ANONYMISATION` manquée à l'étape 1 ; et la page de
+  l'interface du module qui annonçait un certificat **inexistant** (`anonymisation-authority.crt` au lieu de
+  `gulliver-authority.crt`). **Ma première relecture du plan s'était trompée** en jugeant les textes de `i18n.js`
+  « nom commun » : un moteur, une base de données et une ouverture réseau appartiennent au programme ; les sept
+  phrases ont été reprises, le genre avec. **Vérifié** : construction sans erreur ni avertissement, `test_openapi
+  gulliver` tous contrôles passés (296 références), `node --test cloudflare/test/` **7 sur 7** (le contre-exemple
+  passé de `/anonymisationx` à `/pseudalisx`), six tests du module au vert, banc de la page code 0 sur
+  163 contrôles, test complet **0 échec, 136 PASS, 2 SKIP, 41 étapes de module**. Le premier passage du test
+  complet avait échoué pour la bonne raison : le script du module interrogeait encore l'ancienne adresse — la
+  moitié de contrat que le plan annonçait comme le risque de l'étape. **Prochain pas** : étape 4, les sels et les
+  signatures (`"Pseudalis key derivation 1"`, `"pseudalis.pictures"`, `PSDV1`, le marqueur
+  `GulliverAnonymisationLayout` des PDF produits), vérifiés par le juge contre une référence refaite.
+
 - **2026-12-08 : retour à « Pseudalis », étape 2 sur 7 — les fichiers, les dossiers et les cibles.**
   `gulliver/anonymisation/` est devenu `gulliver/pseudalis/`, `host/anonymisation.{h,cpp}` →
   `host/pseudalis.{h,cpp}`, les six tests et les deux outils renommés, les huit images renommées, les dix cibles

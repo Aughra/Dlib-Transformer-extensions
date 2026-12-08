@@ -80,13 +80,13 @@ cat > "$HOME_DIR/settings.json" <<EOF
 {"port": $PORT, "drive_letter": "A", "gulliver": "off"}
 EOF
 # L'anonymisation ouverte dans le service de Gulliver (Pseudalis 4.0.0) : le service d'essai, hors ligne, a son
-# propre dossier de données, et la sert sous /anonymisation.  Son certificat est vérifié par -k : le portier TLS de Gulliver tient
+# propre dossier de données, et la sert sous /pseudalis.  Son certificat est vérifié par -k : le portier TLS de Gulliver tient
 # son identité dans le trousseau, pas dans un fichier.
 echo "{\"port\": $PORT, \"offline\": true, \"default_model\": false}" > "$GULLIVER_DIR/settings.json"
 GULLIVER_HOME=$GULLIVER_DIR "$BUILD/bin/gulliver-service" --console \
   > "$WORK/service.log" 2>&1 &
 SERVICE=$!
-URL=https://localhost:$PORT/anonymisation
+URL=https://localhost:$PORT/pseudalis
 api() { curl -sS -k "$@"; }
 ready=0
 for _ in $(seq 1 60); do
@@ -125,9 +125,9 @@ if [ $ready -eq 1 ]; then
   # Le nom d'un fichier prend des substituts, sans étiquettes.
   api -X POST --data-binary @"$WORK/sample.csv" -D "$WORK/name.headers" -o /dev/null \
     "$URL/v1/anonymize?name=jean.dupont%40exemple.fr.csv"
-  if grep -i '^x-anonymisation-name:' "$WORK/name.headers" | grep -q -v -i -e dupont -e '\[\['; then
-    record "name anonymized" PASS "$(grep -i '^x-anonymisation-name:' "$WORK/name.headers" | tr -d '\r')"
-  else record "name anonymized" FAIL "$(grep -i '^x-anonymisation-name:' "$WORK/name.headers" | tr -d '\r')"
+  if grep -i '^x-pseudalis-name:' "$WORK/name.headers" | grep -q -v -i -e dupont -e '\[\['; then
+    record "name anonymized" PASS "$(grep -i '^x-pseudalis-name:' "$WORK/name.headers" | tr -d '\r')"
+  else record "name anonymized" FAIL "$(grep -i '^x-pseudalis-name:' "$WORK/name.headers" | tr -d '\r')"
   fi
   # Un texte sans type est protégé comme un texte ; un fichier binaire, ou un texte avec des parties
   # encodées, est refusé.
@@ -233,7 +233,7 @@ if [ $ready -eq 1 ]; then
   step "drive content" '^pseudonymized$' pseudonymized "$ANON"
   api -X POST --data-binary @"$ANON" -D "$WORK/back.headers" -o "$WORK/lettre.back.txt" \
     "$URL/v1/restore?name=$("$ESSAI" quote "$(basename "$ANON")")"
-  BACK_NAME=$(grep -i '^x-anonymisation-name:' "$WORK/back.headers" | cut -d: -f2- | tr -d '\r ' |
+  BACK_NAME=$(grep -i '^x-pseudalis-name:' "$WORK/back.headers" | cut -d: -f2- | tr -d '\r ' |
     "$ESSAI" unquote)
   FOLDER=$(find "$DRIVE" -mindepth 1 -maxdepth 1 -type d | head -1)
   if cmp -s "$WORK/lettre.txt" "$WORK/lettre.back.txt" && [ "$BACK_NAME" = "Lettre jean.dupont@exemple.fr.txt" ] &&
@@ -244,7 +244,7 @@ if [ $ready -eq 1 ]; then
 
   # Les fiches des originaux, par l'interface des administrateurs.
   TOKEN=$(cat "$HOME_DIR/admin.token" 2>/dev/null)
-  records() { api -H "X-Anonymisation-Admin: $TOKEN" "$URL/v1/records?limit=1000"; }
+  records() { api -H "X-Pseudalis-Admin: $TOKEN" "$URL/v1/records?limit=1000"; }
   # La fiche d'un fichier protégé, par le SHA-256 de $1 ou par son identifiant $2 :
   # "<id>|<removed>|<original name>".
   record_of() {
@@ -299,7 +299,7 @@ if [ $ready -eq 1 ]; then
   restore_to "$LETTRE" "$WORK/lettre.extrait.txt"
   restore_to "$OUTSIDE" "$WORK/reste.back.txt"
   ZIP_ID=$(record_of "$WORK/envoi.anon.zip" | cut -d'|' -f1)
-  api -X DELETE -H "X-Anonymisation-Admin: $TOKEN" -o /dev/null "$URL/v1/records/$ZIP_ID"
+  api -X DELETE -H "X-Pseudalis-Admin: $TOKEN" -o /dev/null "$URL/v1/records/$ZIP_ID"
   restore_to "$LETTRE" "$WORK/lettre.apres.txt"
   restore_to "$OUTSIDE" "$WORK/reste.apres.txt"
   if grep -q 'Jean Dupont, joignable' "$WORK/lettre.extrait.txt" && grep -q 'Paul Martin' "$WORK/reste.back.txt" &&
@@ -342,7 +342,7 @@ if [ $ready -eq 1 ]; then
   # Les réglages tels que l'application web les enregistre, sans flux ni proxy ; une valeur hors de sa
   # plage refusée.
   admin_json() { # méthode route corps
-    api -X "$1" -H "X-Anonymisation-Admin: $TOKEN" -H "Content-Type: application/json" --data "$3" "$URL$2"
+    api -X "$1" -H "X-Pseudalis-Admin: $TOKEN" -H "Content-Type: application/json" --data "$3" "$URL$2"
   }
   SAVED=$(admin_json PUT /v1/settings '{"language": "auto", "drive_letter": "A", "date_order": "dmy",
     "max_file_mb": 150, "removed_days": 0, "history_mb": 10240, "gulliver": "off"}')
@@ -371,7 +371,7 @@ if [ $ready -eq 1 ]; then
   BAD=$(admin_json PUT /v1/terms '{"terms": [{"term": "Alpha", "type": "DATE"}]}')
   TERMS_TEXT=$(api -X POST -H "Content-Type: application/json" \
     --data '{"text": "Le PROJET-ALPHA suit la reference KX-77, pas kx-77."}' "$URL/v1/text/anonymize")
-  LISTED=$(api -H "X-Anonymisation-Admin: $TOKEN" "$URL/v1/terms")
+  LISTED=$(api -H "X-Pseudalis-Admin: $TOKEN" "$URL/v1/terms")
   if printf '%s' "$SET" | grep -q 'Projet Alpha' && printf '%s' "$BAD" | grep -q '"code":"terms_type"' &&
      printf '%s' "$TERMS_TEXT" | grep -q '\[\[ORG:' && printf '%s' "$TERMS_TEXT" | grep -q '\[\[ID:' &&
      ! printf '%s' "$TERMS_TEXT" | grep -q -e ALPHA -e KX-77 && printf '%s' "$TERMS_TEXT" | grep -q 'kx-77' &&
@@ -449,8 +449,8 @@ if [ $ready -eq 1 ]; then
   for f in album.zip photo.png; do
     api -X POST --data-binary @"$WORK/$f" -D "$WORK/$f.anon.headers" -o "$WORK/$f.anon" \
       "$URL/v1/anonymize?name=$f&record=true"
-    ID=$(grep -i '^x-anonymisation-record:' "$WORK/$f.anon.headers" | tr -dc '0-9')
-    api -X DELETE -H "X-Anonymisation-Admin: $TOKEN" -o /dev/null "$URL/v1/records/$ID"
+    ID=$(grep -i '^x-pseudalis-record:' "$WORK/$f.anon.headers" | tr -dc '0-9')
+    api -X DELETE -H "X-Pseudalis-Admin: $TOKEN" -o /dev/null "$URL/v1/records/$ID"
   done
   api -X POST --data-binary @"$WORK/album.zip.anon" -D "$WORK/album.back.headers" -o "$WORK/album.back.zip" \
     "$URL/v1/restore?name=album.zip"
@@ -486,10 +486,10 @@ if [ $ready -eq 1 ]; then
   printf 'nom;prenom;email\nMarchand;Jeanne;jeanne.marchand@exemple.fr\n' > "$WORK/bare.csv"
   api -X POST --data-binary @"$WORK/bare.csv" -D "$WORK/bare.headers" -o "$WORK/bare.anon.csv" \
     "$URL/v1/anonymize?name=bare.csv&tags=false&record=true"
-  BARE_ID=$(grep -i '^x-anonymisation-record:' "$WORK/bare.headers" | tr -dc '0-9')
+  BARE_ID=$(grep -i '^x-pseudalis-record:' "$WORK/bare.headers" | tr -dc '0-9')
   api -X POST --data-binary @"$WORK/bare.anon.csv" -o "$WORK/bare.back.csv" "$URL/v1/restore?name=bare.csv"
   BARE_TAGS=$(records | "$ESSAI" tags-of "$BARE_ID")
-  api -X DELETE -H "X-Anonymisation-Admin: $TOKEN" -o /dev/null "$URL/v1/records/$BARE_ID"
+  api -X DELETE -H "X-Pseudalis-Admin: $TOKEN" -o /dev/null "$URL/v1/records/$BARE_ID"
   BARE_GONE=$(api -X POST --data-binary @"$WORK/bare.anon.csv" -o "$WORK/bare.gone.json" -w '%{http_code}' \
     "$URL/v1/restore?name=bare.csv")
   if ! grep -q -e '\[\[' -e Marchand "$WORK/bare.anon.csv" && cmp -s "$WORK/bare.csv" "$WORK/bare.back.csv" &&

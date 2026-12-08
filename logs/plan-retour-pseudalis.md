@@ -316,3 +316,141 @@ signature de données.
   que le plan du chantier prévoyait, et il revient ici.
 - **Retiré** : une étape « renommer aussi les cibles de `cloudflare/` ». Vérifié : `cloudflare/` ne nomme que des
   **routes**, qui sont l'étape 3. Rien à y faire ici.
+
+---
+
+## Plan opérationnel de l'étape 3 — les routes, les en-têtes et la page (2026-12-08)
+
+Le plan du chantier dit de l'étape 3 : « les routes, en-têtes et la page (`/anonymisation/` → `/pseudalis/`,
+`X-Anonymisation-*`, sélecteur, `web/openapi.json` des deux côtés) ». Voici le détail. C'est l'étape **la plus
+visible de l'extérieur** des sept : tout ce qu'elle touche est une adresse, un en-tête, un champ de l'interface ou
+un mot affiché. Son risque n'est pas de compiler faux — rien ici ne se compile, pour l'essentiel — mais de laisser
+**les deux moitiés d'un même contrat** en désaccord : l'adresse servie et le dossier qui la nourrit, la route et
+son classement par la passerelle, l'en-tête écrit et l'en-tête lu.
+
+### Ce que l'étape 3 touche
+
+| Catégorie | Où | Action |
+|---|---|---|
+| Préfixe des routes du module | `host/pseudalis.cpp:86` (un seul point) | `/anonymisation` → `/pseudalis` |
+| Dossier qui nourrit cette adresse | `gulliver/CMakeLists.txt:208` → `bin/web/anonymisation` | → `bin/web/pseudalis` |
+| Route d'état de Gulliver | `host/server.cpp:2509` `GET /gulliver/v1/anonymisation` | → `/gulliver/v1/pseudalis` |
+| Classement par la passerelle | `cloudflare/lib/routes.js:32,45` et son test | les deux routes |
+| Champ JSON de l'interface | `service.cpp:1114`, `server.cpp:2979` `r["anonymisation"]` | → `r["pseudalis"]` |
+| Code d'erreur de l'interface | `host/pseudalis.cpp:217` `anonymisation_unavailable` | → `pseudalis_unavailable` |
+| Raison renvoyée par l'interface | `host/pseudonyms.cpp:27` `"Anonymisation is not opened…"` | → `"Pseudalis is not opened…"` |
+| En-têtes HTTP | `pseudalis/host/server.cpp:132-142` et ses lecteurs | `X-Anonymisation-*` → `X-Pseudalis-*` |
+| Noms de fichiers produits | `drive_folders.cpp` `.anonymisation-`, `app.js:751` `anonymisation-key-` | → `.pseudalis-`, `pseudalis-key-` |
+| Nom affiché, sélecteur, titres | `pseudalis/web/index.html`, `web/js/layout.js`… | « Anonymisation » → « Pseudalis » |
+| Les deux `openapi.json` | 12 occurrences chez Gulliver, 7 chez le module | les descriptions suivent |
+
+**Laissé aux étapes suivantes** : les sels et le marqueur des PDF (étape 4) ; le dossier de données
+`anonymisation/` sous `GULLIVER_HOME`, et avec lui le message de journal `service.cpp:517`
+(« anonymisation: open, data in … ») qui le nomme, pour que le message et le dossier restent d'accord (étape 5) ;
+`docs/anonymisation/` et les 46 occurrences du README du module (étape 6).
+
+**Laissé définitivement** : le mot comme nom commun, et il est ici **majoritaire** — les textes de l'application
+(`i18n.js` du module : « l'anonymisation ne traite pas les fichiers de ce type », « la base de données de
+l'anonymisation »), les messages de Gulliver (« pseudonymisé par l'anonymisation »), les noms des fichiers du
+moteur venus de dlib (`document_anonymizer.h`, `ooxml_anonymizer.h`, `pdf_anonymizer.h`) et leurs commentaires.
+
+### L'ordre, et pourquoi il est celui-là
+
+Six groupes, une construction après chacun. L'ordre va du contrat **le plus couplé** au plus isolé, pour qu'une
+moitié oubliée se voie tout de suite.
+
+1. **L'adresse servie et le dossier qui la nourrit, ensemble.** Le dossier web est monté à la racine
+   (`server.cpp:5304`, `set_mount_point("/", web)`) : c'est le nom du dossier `bin/web/<nom>` qui **fait**
+   l'adresse `/<nom>/`. Les séparer donnerait un 404 ou une page servie sous deux adresses. Avec eux : les trois
+   tests de chemin de la page du module (`session.js:11`, `nav.js:55,63`), sans quoi la page se croirait hors de
+   Gulliver, et le lien du sélecteur (`layout.js:250`). Et la **suppression explicite** de l'ancien
+   `build/macos-gulliver/bin/web/anonymisation`, qu'aucune construction n'enlève : laissé là, il servirait encore
+   l'ancienne adresse et le test passerait au vert sans rien prouver — la leçon de la `dylib` de l'étape 2.
+2. **La route d'état de Gulliver et son classement par la passerelle.** `GET /gulliver/v1/anonymisation` est
+   décrite dans `web/openapi.json`, lue par deux pages, et **classée** par `cloudflare/lib/routes.js`. Le
+   classement est le point sensible de toute l'étape : une route absente de la liste des routes d'interface n'est
+   pas refusée par défaut, elle est prise pour **un fichier de la page** — donc servie depuis l'extérieur.
+3. **Le code d'erreur et la raison renvoyés par l'interface** (`anonymisation_unavailable`, « Anonymisation is not
+   opened in this service »), avec leur lecteur dans le test complet et la clé de traduction de `service.js:409`.
+4. **Les en-têtes HTTP**, avec leurs trois lecteurs : l'outil `pseudalis_essai`, le test du module (14 emplois) et
+   l'`Access-Control-Expose-Headers`. Un en-tête exposé dans cette liste mais renommé ailleurs serait invisible du
+   navigateur.
+5. **Les noms de fichiers produits** : le préfixe des fichiers temporaires du lecteur et le nom du fichier de clé
+   exporté par la page.
+6. **Le nom affiché**, partout où il nomme le module, et les descriptions des deux `openapi.json`.
+
+### Critères vérifiables
+
+1. Construction **sans erreur ni avertissement nouveau** (`-- -k 0`), après chaque groupe.
+2. `build/macos-gulliver/tests/test_openapi gulliver` : tous contrôles passés — il vérifie que chaque route
+   installée a sa description et réciproquement, donc il **attrape** une route renommée d'un seul côté.
+3. `node --test cloudflare/test/` : chaque route classée, permise ou refusée, **y compris `/pseudalis`**, et
+   `/pseudalisx` toujours non classé (le test de l'étape d'avant portait sur `/anonymisationx`).
+4. Les six tests du module au vert.
+5. `GULLIVER_TEST_PORT=18473 bash gulliver/tools/test_macos_copie.sh` : 0 échec, et **ses 41 étapes de module**
+   présentes — le compte est le seul garde-fou contre un script qui saute une étape au lieu d'échouer.
+6. `bash gulliver/tools/page_test/page_test.sh` : code 0 — la page du module charge ses scripts et le sélecteur
+   trouve son lien.
+7. `grep -rn '/anonymisation\|X-Anonymisation' --exclude-dir=build` ne rend plus que des mentions historiques
+   (notes de version, journal, blog) et les documents de l'étape 6.
+
+### Ce qui pourrait casser ailleurs
+
+- **La passerelle, et c'est un trou de sécurité, pas une régression d'affichage.** `isApiPath` refuse tout ce
+  qu'elle reconnaît comme interface ; `/pseudalis` oublié dans cette fonction serait traité comme un fichier de
+  la page et donc **servi depuis Internet**, page et routes `v1` comprises. Critère 3.
+- **L'adresse et le dossier.** Vus plus haut : ils ne se séparent pas.
+- **`compare(0, 15, ".anonymisation-")`** dans `drive_folders.cpp` : la longueur est écrite **en dur**.
+  `.pseudalis-` fait onze caractères, pas quinze : remplacer la chaîne sans toucher au nombre donnerait un filtre
+  qui ne reconnaît plus jamais un fichier temporaire — et un fichier en cours d'écriture passerait pour un
+  document à anonymiser. Le nombre disparaît : `starts_with` (C++23) dit la même chose sans le compter.
+- **Le cache CMake** garde les entrées de l'ancien nom (piège rencontré aux étapes 1 et 2) : purge par
+  `cmake -U` au premier échec de configuration.
+- **Le thème choisi dans la page du module** est rangé sous la clé `anonymisation.theme` du navigateur. La
+  renommer **oublie le choix** de l'humain, qui repart à « auto ». C'est un clic à refaire, pas une donnée perdue ;
+  à dire dans les notes de version.
+- **`test_openapi` ne lit pas les descriptions.** Il apparie les routes et leurs entrées ; une description qui
+  cite encore `X-Anonymisation-Report` passerait au vert. Les quinze descriptions concernées se relisent à la
+  main, une par une.
+
+### Première relecture
+
+- **Ajouté** : la suppression explicite de `bin/web/anonymisation` dans le dossier de build. Le premier jet comptait
+  sur la construction pour faire le ménage ; elle ne le fait pas, et le test aurait pu passer en servant l'ancienne
+  copie — exactement ce qui a failli arriver à l'étape 2 avec la `dylib`.
+- **Ajouté** : les trois tests de chemin de la page du module au groupe 1, avec l'adresse. Le premier jet les
+  plaçait dans le groupe « page » (le sixième) : entre les deux, la page du module se serait crue servie hors de
+  Gulliver et aurait caché son sélecteur, sans qu'aucun test ne le dise.
+- **Retiré** : le renommage des textes de `i18n.js` du module. Ils emploient le mot comme nom commun, dix-huit fois
+  sur vingt ; les renommer écrirait « Pseudalis ne traite pas les fichiers de ce type ».
+
+### Deuxième relecture
+
+- **Ajouté** : le champ JSON `"anonymisation"` des réponses de l'interface (`service.cpp:1114`,
+  `server.cpp:2979`), son lecteur `info.anonymisation` dans `service.js:485` et ses deux descriptions d'openapi. Le
+  premier jet ne parlait que des *chemins* et des *en-têtes* : un champ de réponse est tout autant le contrat de
+  l'interface, et je l'aurais laissé.
+- **Ajouté** : la raison `"Anonymisation is not opened in this service"`, valeur rendue par l'interface dans
+  `reason`, que l'étape 1 avait laissée en renommant seulement la constante qui la porte. Avec elle, la clé de
+  traduction de la page, qui est cette chaîne **mot pour mot** : changer l'une sans l'autre afficherait la phrase
+  anglaise à l'écran.
+- **Ajouté** : le point sur `compare(0, 15, …)`. Je l'avais vu en relevant et pas écrit ; c'est le seul endroit de
+  l'étape où un renommage mécaniquement correct donne un programme faux.
+
+### Troisième relecture
+
+- **Changé** : l'ordre des groupes 2 et 3. Le classement par la passerelle était en dernier, avec les tests ; il
+  remonte avec la route qu'il classe, parce qu'une route renommée et non classée est **ouverte sur Internet** entre
+  les deux commits, et que ces deux lignes-là ne doivent jamais être séparées, même une heure.
+- **Changé** : le critère 3 nomme maintenant `/pseudalisx`. Le test actuel vérifie que `/anonymisationx` n'est
+  **pas** classé — un contrôle du préfixe, qui perdrait son sens si on renommait la route en gardant l'ancien
+  contre-exemple.
+- **Retiré** : « renommer `X-Anonymisation-Admin` dans le README du module ». Le README est l'étape 6. Et surtout,
+  en relevant, cet en-tête **n'est plus lu par personne** : aucun `get_header_value` ne le nomme depuis la fusion,
+  où les routes d'administration sont passées sous le contrôle de Gulliver. Le test l'envoie dans le vide. Il est
+  renommé comme les autres par cohérence, et le fait est noté au journal — mais ce n'est pas une correction, et
+  l'étape ne s'en charge pas.
+- **Ajouté** : une trouvaille du relevé, à corriger ici parce qu'elle est dans la page de l'interface du module :
+  `pseudalis/web/docs/init.js:42,92` annonce le certificat sous le nom `certificates/anonymisation-authority.crt`,
+  **qui n'existe pas** — le fichier écrit par `certificates.cpp:537` s'appelle `gulliver-authority.crt` depuis la
+  fusion. La page de l'interface donne donc à l'utilisateur un chemin faux. Corrigé au groupe 6.

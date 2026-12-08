@@ -4,10 +4,10 @@
 /*
     Le menu de la page (fork pour macOS) : une section à la fois, choisie par l'adresse (#protect, #restore…) ; les
     entrées de l'administration suivent les sections qu'app.js montre une fois chargées ; le bouton du
-    thème ; le passage à Gulliver, quand Anonymisation le trouve sur ce Mac.
+    thème ; le passage à Gulliver, quand Pseudalis le trouve sur ce Mac.
 */
 (function () {
-  const texts = window.ANONYMISATION_TEXTS || {};
+  const texts = window.PSEUDALIS_TEXTS || {};
   const language = function () { return 'fr'; };
   const word = function (key) { return (texts.fr || {})[key] || key; };
   const links = Array.prototype.slice.call(document.querySelectorAll('#side-nav a[data-card]'));
@@ -35,7 +35,7 @@
   // Le thème : système, clair, sombre.
   const themes = ['auto', 'light', 'dark'], marks = { auto: '◐', light: '☀', dark: '☾' };
   let choice = 'auto';
-  try { choice = localStorage.getItem('anonymisation.theme') || 'auto'; } catch (e) { /* stockage indisponible */ }
+  try { choice = localStorage.getItem('pseudalis.theme') || 'auto'; } catch (e) { /* stockage indisponible */ }
   const button = document.getElementById('theme');
   function apply() {
     document.documentElement.classList.toggle('dark', choice === 'dark' ||
@@ -45,14 +45,14 @@
   }
   button.addEventListener('click', function () {
     choice = themes[(themes.indexOf(choice) + 1) % themes.length];
-    try { localStorage.setItem('anonymisation.theme', choice); } catch (e) { /* stockage indisponible */ }
+    try { localStorage.setItem('pseudalis.theme', choice); } catch (e) { /* stockage indisponible */ }
     apply();
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', apply);
   apply();
 
   // Ouverte dans Gulliver (3.10.0), la page y revient par sa racine, dans le même onglet.
-  if (location.pathname.indexOf('/anonymisation/') === 0) {
+  if (location.pathname.indexOf('/pseudalis/') === 0) {
     const back = document.getElementById('to-gulliver');
     back.href = '/';
     back.removeAttribute('target');
@@ -60,7 +60,7 @@
   }
   // Gulliver sur ce Mac : par localhost depuis le Mac lui-même, par son accès réseau depuis un autre appareil.
   const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  if (location.pathname.indexOf('/anonymisation/') !== 0) fetch('v1/info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (info) {
+  if (location.pathname.indexOf('/pseudalis/') !== 0) fetch('v1/info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (info) {
     const a = (info && info.gulliver) || {};
     if (!a.found || !a.port) return;
     let href = '';

@@ -5,7 +5,7 @@
 
 /*
     L'anonymisation ouverte dans le service de Gulliver (Gulliver 7.37.0, fusion de l'anonymisation, étape
-    1d de docs/anonymisation/fusion-plan.md).  Ce fichier est le seul de Gulliver à connaître le code de l'anonymisation
+    1d de docs/pseudalis/fusion-plan.md).  Ce fichier est le seul de Gulliver à connaître le code de l'anonymisation
     (namespace pseudalis, ses en-têtes, son JSON) : le reste du service ne voit que cette classe.
 
     L'anonymisation s'ouvre seulement quand son dossier existe (anonymisation/ dans celui de Gulliver, 8.0.0), sur ce
@@ -14,7 +14,7 @@
     service séparé de l'anonymisation, retiré en Pseudalis 4.0.0, non plus).  Son moteur est la bibliothèque
     lib/libgulliver-pseudalis.dylib à côté du programme (ou GULLIVER_PSEUDALIS_ENGINE), chargée par dlopen : Gulliver ne
     compile aucune ligne de dlib.  Ses routes sont celles de
-    l'ancien service séparé, sous /anonymisation/v1, et sa page est servie sous /anonymisation/ (bin/web/anonymisation).
+    l'ancien service séparé, sous /pseudalis/v1, et sa page est servie sous /pseudalis/ (bin/web/pseudalis).
 */
 
 #include <atomic>
@@ -57,19 +57,19 @@ namespace gulliver
         std::string reason() const;
 
         /*
-            Les routes /anonymisation/v1/… et la redirection de /anonymisation vers sa page ; tant que l'anonymisation n'est
-            pas ouvert, ses routes répondent 503 (code anonymisation_unavailable) avec la raison.
+            Les routes /pseudalis/v1/… et la redirection de /pseudalis vers sa page ; tant que l'anonymisation n'est
+            pas ouvert, ses routes répondent 503 (code pseudalis_unavailable) avec la raison.
         */
         void install_routes(httplib::Server& srv);
-        // Une route de l'anonymisation : /anonymisation ou ce qui commence par /anonymisation/.
+        // Une route de l'anonymisation : /pseudalis ou ce qui commence par /pseudalis/.
         static bool is_route(const std::string& path);
-        // Une route de l'interface de l'anonymisation : ce qui commence par /anonymisation/v1/.
+        // Une route de l'interface de l'anonymisation : ce qui commence par /pseudalis/v1/.
         static bool is_api(const std::string& path);
         // Refuse (413, réponse écrite, true) un corps plus gros que ce que prend sa route de l'anonymisation.
         bool body_refused(const httplib::Request& req, httplib::Response& res);
 
         /*
-            Le texte d'une requête du relais, protégé comme /anonymisation/v1/text/anonymize avec "session": true
+            Le texte d'une requête du relais, protégé comme /pseudalis/v1/text/anonymize avec "session": true
             (pseudonymes de la clé de séance, valeurs rendues) : answer reçoit la réponse en JSON.  Attend une place de
             travail de l'anonymisation tant que cancelled ne dit pas d'arrêter.  false avec la raison sinon.
         */

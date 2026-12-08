@@ -2,13 +2,13 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 
 /*
-    Anonymisation ouvert dans Gulliver (Pseudalis 3.10.0, Gulliver 7.38.0) : servie sous /anonymisation/, la page porte la
+    Pseudalis ouvert dans Gulliver (Pseudalis 3.10.0, Gulliver 7.38.0) : servie sous /pseudalis/, la page porte la
     séance de Gulliver, que le service demande depuis le réseau de la maison (en-tête X-Gulliver-Session).  Le jeton
     est celui que la page de Gulliver garde dans localStorage, à la même origine.  Servie par le service séparé de
-    Anonymisation, la page n'a pas de séance : rien ne change.
+    Pseudalis, la page n'a pas de séance : rien ne change.
 */
 (function () {
-  if (location.pathname.indexOf('/anonymisation/') !== 0) return;
+  if (location.pathname.indexOf('/pseudalis/') !== 0) return;
   const token = function () {
     try {
       return localStorage.getItem('gulliver.session') || '';

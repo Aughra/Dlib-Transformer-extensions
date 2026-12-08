@@ -203,9 +203,9 @@ if (GULLIVER_PROGRAMS)
    target_compile_options(gulliver_pseudalis PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(gulliver_pseudalis PUBLIC pseudalis_common gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
       "-framework Security")
-   # Sa page, servie sous /anonymisation/ (un autre moteur se donne par PSEUDALIS_ENGINE, au démarrage).
+   # Sa page, servie sous /pseudalis/ (un autre moteur se donne par PSEUDALIS_ENGINE, au démarrage).
    add_custom_target(gulliver-pseudalis-files ALL
-      COMMAND ${CMAKE_COMMAND} -E copy_directory ${GULLIVER_PSEUDALIS_DIR}/web ${CMAKE_BINARY_DIR}/bin/web/anonymisation
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${GULLIVER_PSEUDALIS_DIR}/web ${CMAKE_BINARY_DIR}/bin/web/pseudalis
       COMMENT "Copying the page of Anonymisation")
    add_dependencies(gulliver-pseudalis-files pseudalis-engine)
 

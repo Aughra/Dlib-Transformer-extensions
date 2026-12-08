@@ -12,7 +12,7 @@
 #   cmake -S gulliver -B build/macos-gulliver -G Ninja -DCMAKE_BUILD_TYPE=Release
 #
 # Elle bâtit le moteur, <build>/bin/lib/libgulliver-pseudalis.dylib, que le service de Gulliver charge, ses tests
-# (<build>/tests/test_anonymisation_*) et ses outils (<build>/tools/anonymisation_*).
+# (<build>/tests/test_pseudalis_*) et ses outils (<build>/tools/pseudalis_*).
 
 if (CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
    message(FATAL_ERROR "Anonymisation is part of the build of Gulliver: cmake -S gulliver")
@@ -37,7 +37,7 @@ endif()
 string(TIMESTAMP PSEUDALIS_BUILD_TIME "%Y%m%d%H%M%S" UTC)
 string(RANDOM LENGTH 8 ALPHABET "0123456789abcdef" PSEUDALIS_BUILD_RANDOM)
 set(PSEUDALIS_BUILD_STAMP "${PSEUDALIS_BUILD_TIME}-${PSEUDALIS_BUILD_RANDOM}")
-set(PSEUDALIS_GENERATED ${CMAKE_BINARY_DIR}/generated/anonymisation)
+set(PSEUDALIS_GENERATED ${CMAKE_BINARY_DIR}/generated/pseudalis)
 configure_file(cmake/build_stamp.h.in ${PSEUDALIS_GENERATED}/build_stamp.h @ONLY)
 
 # Depuis 4.0.7 (phase 2 de la fusion, étape 2.7), le moteur ne compile plus une ligne de dlib.

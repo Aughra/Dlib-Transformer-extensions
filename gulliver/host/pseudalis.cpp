@@ -83,7 +83,7 @@ namespace gulliver
             std::mutex request_m_;
         };
 
-        const std::string prefix = "/anonymisation";
+        const std::string prefix = "/pseudalis";
     }
 
     struct pseudalis_host::impl
@@ -214,7 +214,7 @@ namespace gulliver
             // La forme des erreurs de l'anonymisation (user_error::add_to) : {"error", "code"}.
             gulliver::json j = gulliver::json::object();
             j["error"] = "the anonymisation is not available: " + reason;
-            j["code"] = "anonymisation_unavailable";
+            j["code"] = "pseudalis_unavailable";
             res.status = 503;
             res.set_content(j.dump(), "application/json");
         };

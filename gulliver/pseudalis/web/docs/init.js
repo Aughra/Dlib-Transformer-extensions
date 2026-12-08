@@ -39,7 +39,7 @@ window.addEventListener('load', function () {
 
   // Le démarrage rapide : un texte et un fichier protégés, avec l'adresse de ce service.
   const base = location.origin;
-  let authority = '<dossier des données>/certificates/anonymisation-authority.crt';
+  let authority = '<dossier des données>/certificates/gulliver-authority.crt';
   const samples = {
     'curl (texte)': function () {
       return 'curl --cacert "' + authority + '" \\\n  ' + base + '/v1/text/anonymize \\\n' +
@@ -89,10 +89,10 @@ window.addEventListener('load', function () {
   fetch('../v1/info', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (info) {
     document.getElementById('version').textContent = info.version || '';
     if (info.drive && info.drive.folder) {
-      authority = info.drive.folder.replace(/\/drive$/, '') + '/certificates/anonymisation-authority.crt';
+      authority = info.drive.folder.replace(/\/drive$/, '') + '/certificates/gulliver-authority.crt';
       show();
     }
-    // Gulliver sur ce Mac : sa propre interface, quand Anonymisation le trouve.
+    // Gulliver sur ce Mac : sa propre interface, quand Pseudalis le trouve.
     const a = info.gulliver || {};
     if (a.found && a.port && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
       const link = document.getElementById('switch');

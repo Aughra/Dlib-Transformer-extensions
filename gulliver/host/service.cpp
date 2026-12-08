@@ -1111,7 +1111,7 @@ namespace gulliver
         r["images"] = mode != "none";
         // Claude cherche lui-même sur le web quand une requête le demande (web_search), si l'accès au web le permet.
         r["web"] = st.relay.provider == "claude";
-        if (st.relay.enabled && st.relay.pseudonymize && relay_) r["anonymisation"] = relay_->pseudonymization_status();
+        if (st.relay.enabled && st.relay.pseudonymize && relay_) r["pseudalis"] = relay_->pseudonymization_status();
         return r;
     }
 

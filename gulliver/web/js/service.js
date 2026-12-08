@@ -406,8 +406,8 @@ export function serviceTab(body, env) {
     'offline mode: Ollama needs the Internet': 'hors ligne : Ollama a besoin d’Internet',
     'offline mode: the address of the engine is neither on this computer nor on its local network':
       'hors ligne : l’adresse du moteur n’est ni sur ce Mac ni sur le réseau de la maison',
-    'Anonymisation is not opened in this service':
-      'L’anonymisation n’est pas ouverte dans ce service (pas de dossier anonymisation/ dans celui de Gulliver, ou ce dossier est pris)'
+    'Pseudalis is not opened in this service':
+      'Pseudalis n’est pas ouvert dans ce service (pas de dossier anonymisation/ dans celui de Gulliver, ou ce dossier est pris)'
   };
   const relayCodes = {
     relay_address: 'adresse refusée : un hôte et un port seulement, sans utilisateur, requête ni fragment',
@@ -476,15 +476,15 @@ export function serviceTab(body, env) {
         if (!saved.enabled) return h('p', { class: 'svc-where' }, 'Coupé : toutes les discussions restent sur le Mac.');
         if (!st.ready) return h('p', { class: 'svc-where' }, 'Pas prêt : ' + relayWhy(st.reason) + '.');
         return h('p', { class: 'svc-where' }, 'Prêt : ', h('b', null, (st.name || st.model) + ' (' + st.provider_name + ')'),
-          st.pseudonymize ? ', pseudonymisé par l’anonymisation' : ', sans pseudonymisation : la discussion part telle quelle',
+          st.pseudonymize ? ', pseudonymisé par Pseudalis' : ', sans pseudonymisation : la discussion part telle quelle',
           st.image_mode === 'described' ? ' ; images décrites sur le Mac' : st.image_mode === 'sent'
             ? ' ; images envoyées' : ' ; pas d’images', '.');
       }
 
-      function anonymisationLine() {
-        const p = info.anonymisation || {};
-        if (p.found) return h('small', null, 'L’anonymisation est ouverte dans ce service.');
-        return h('small', null, 'Anonymisation : ' + relayWhy(p.reason || '') + '. Sans elle, aucune question ne part.');
+      function pseudalisLine() {
+        const p = info.pseudalis || {};
+        if (p.found) return h('small', null, 'Pseudalis est ouvert dans ce service.');
+        return h('small', null, 'Pseudalis : ' + relayWhy(p.reason || '') + '. Sans elle, aucune question ne part.');
       }
 
       function paint() {
@@ -577,8 +577,8 @@ export function serviceTab(body, env) {
           openai ? field('Réponse au plus (tokens)', textInput('max_output', '16384', 'number')) : null,
           openai ? check('images', 'Le modèle lit les images') : null,
           openai ? check('reasoning', 'Le modèle raisonne (reasoning_effort)') : null,
-          check('pseudonymize', 'Pseudonymiser par l’anonymisation avant l’envoi'),
-          draft.pseudonymize ? anonymisationLine() : null,
+          check('pseudonymize', 'Pseudonymiser par Pseudalis avant l’envoi'),
+          draft.pseudonymize ? pseudalisLine() : null,
           draft.pseudonymize ? check('keep_substitutes', 'Laisser les pseudonymes dans les réponses (contrôle)') : null,
           h('div', { class: 'svc-input', style: { marginTop: '8px', flexWrap: 'wrap' } }, test, save),
           result);

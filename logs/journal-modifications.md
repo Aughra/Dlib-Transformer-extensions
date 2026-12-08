@@ -1,3 +1,65 @@
+## 2026-12-08 — Retour à « Pseudalis », étape 3 sur 7 : les routes, les en-têtes et la page
+
+- **Quoi** : tout ce que le module montre à l'extérieur reprend son nom. L'**adresse servie** passe de
+  `/anonymisation/` à `/pseudalis/` : un seul point la fixe (`host/pseudalis.cpp`, `prefix`), mais le dossier
+  `bin/web/anonymisation` que la construction remplit **fait** cette adresse (la page est montée à la racine),
+  donc les deux changent ensemble, avec les trois tests de chemin de la page du module. La **route d'état**
+  `GET /gulliver/v1/anonymisation` devient `/gulliver/v1/pseudalis`, et le **champ JSON** `anonymisation` des
+  réponses de l'interface devient `pseudalis`, avec leurs lecteurs. Le **code d'erreur**
+  `anonymisation_unavailable` devient `pseudalis_unavailable`, la **raison** « Anonymisation is not opened in this
+  service » devient « Pseudalis is not opened… », avec sa clé de traduction. Les **en-têtes HTTP**
+  `X-Anonymisation-*` deviennent `X-Pseudalis-*`, exposition CORS comprise. Les **noms de fichiers produits**
+  suivent : les fichiers temporaires du lecteur (`.pseudalis-…part`) et la clé exportée par la page
+  (`pseudalis-key-….json`). Le **nom affiché** devient « Pseudalis » partout où le mot nommait le module : titres,
+  marque, sélecteur « Gulliver | Pseudalis », pied de page, classe CSS, identifiant `PSEUDALIS_TEXTS`, clé de
+  thème du navigateur, et trente phrases relues une par une dans les deux pages et les deux `openapi.json`.
+- **Fichiers** : `gulliver/host/{pseudalis.cpp,pseudalis.h,server.cpp,service.cpp,pseudonyms.cpp}`,
+  `gulliver/CMakeLists.txt`, `gulliver/web/{openapi.json,js/*,docs/*,css/app.css,carnet/carnet.js}`,
+  `gulliver/pseudalis/{CMakeLists.txt,host/server.cpp,host/service.h,host/drive_folders.cpp,web/**,tools/**}`,
+  `gulliver/tools/test_macos.sh`, `cloudflare/{lib/routes.js,test/routes.test.mjs}`, et les documents dont une
+  commande, un chemin ou une adresse devenait faux (`CLAUDE.md`, `Readme.md`, le mémo, le manuel, l'ANSSI, les
+  deux tableaux de différences, la fiche du premier jour, le guide du module).
+- **Pourquoi** : étape 3 sur 7 du retour au nom « Pseudalis » (plan `logs/plan-retour-pseudalis.md`, auquel
+  s'ajoute le plan opérationnel de l'étape et ses trois relectures). Rien ici ne se compile, pour l'essentiel :
+  le risque n'est pas l'erreur de compilation mais **les deux moitiés d'un même contrat** laissées en désaccord.
+- **Ce qui reste, et à quelle étape** : les sels, le marqueur des PDF et la référence du juge
+  (`build/anonymisation-juge`, étape 4) ; le dossier de données `anonymisation/` sous `GULLIVER_HOME`, sa base
+  `anonymisation.db` et le message de journal qui le nomme — gardés ensemble exprès (étape 5) ;
+  `docs/anonymisation/` et les 46 occurrences du README du module (étape 6) ; la version et les notes de version
+  (étape 7 : les sept étapes sont un seul changement pour l'utilisateur). **Et le mot comme nom commun**, qui est
+  ici majoritaire : « le texte anonymisé », « l'anonymisation d'un PDF », et les fichiers du moteur venus de dlib
+  (`document_anonymizer.h`, `pdf_anonymizer.h`, `ooxml_anonymizer.h`).
+- **Quatre défauts trouvés en chemin, et corrigés** :
+  - **`compare(0, 15, ".anonymisation-")`** dans `drive_folders.cpp` : la longueur du préfixe était écrite **en
+    dur**. `.pseudalis-` fait onze caractères : remplacer la chaîne sans toucher au nombre aurait donné un filtre
+    qui ne reconnaît plus jamais un fichier temporaire — et un fichier en cours d'écriture aurait été pris pour un
+    document à anonymiser. Le nombre a disparu : `starts_with` dit la même chose sans le compter.
+  - **La clé de thème était lue et écrite à deux endroits** (`theme.js` et `nav.js`) : n'en renommer qu'un aurait
+    donné un thème écrit sous un nom et relu sous l'autre.
+  - **`GULLIVER_TEST_NO_ANONYMISATION`**, une variable d'environnement que l'étape 1 avait manquée.
+  - **La page de l'interface du module annonçait un certificat qui n'existe pas** :
+    `certificates/anonymisation-authority.crt`, alors que le fichier écrit par `host/certificates.cpp` s'appelle
+    `gulliver-authority.crt` depuis la fusion. Elle donnait donc un chemin faux à l'utilisateur. Corrigé.
+  - En prime, un commentaire du `CMakeLists.txt` du module que l'**étape 2** avait rendu faux (il annonçait
+    encore les cibles `test_anonymisation_*`), et le dossier de génération `generated/anonymisation`.
+- **Deux observations, sans correction** : `X-Anonymisation-Admin` **n'est plus lu par personne** (aucun
+  `get_header_value` ne le nomme depuis la fusion, où les routes d'administration sont passées sous le contrôle de
+  Gulliver) — le test l'envoie dans le vide ; il est renommé par cohérence, rien de plus. Et renommer la clé de
+  thème **oublie le choix** fait dans la page du module, qui repart à « auto » : un clic à refaire.
+- **Ma première relecture du plan s'était trompée** : elle avait retiré du travail les textes de `i18n.js`, les
+  jugeant « nom commun dix-huit fois sur vingt ». En les relisant une à une, aucun ne l'était : un moteur, une
+  base de données et une ouverture aux appareils de la maison appartiennent au **programme**, non à l'action. Les
+  sept phrases ont été reprises, et le genre avec (« Pseudalis n'est pas ouvert »).
+- **Étapes** : six groupes, une construction après chacun. Purge de l'ancien `bin/web/anonymisation` du dossier de
+  build **avant** les tests, sans quoi il aurait servi l'ancienne adresse et le test aurait passé au vert sans rien
+  prouver (la leçon de la `dylib` de l'étape 2). **Vérifié** : construction sans erreur ni avertissement ;
+  `test_openapi gulliver` tous contrôles passés (296 références) ; `node --test cloudflare/test/` **7 sur 7**, dont
+  « Pseudalis reste au Mac et à la maison » et le contre-exemple passé de `/anonymisationx` à `/pseudalisx` ; les
+  six tests du module au vert ; banc de la page **code 0**, 163 contrôles ; test complet **0 échec, 136 PASS et
+  2 SKIP, avec ses 41 étapes de module**. Le premier passage du test complet avait **échoué**, et pour la bonne
+  raison : le script du module interrogeait encore `https://localhost:18474/anonymisation` — exactement la moitié
+  de contrat que le plan annonçait comme le risque de l'étape.
+
 ## 2026-12-08 — Retour à « Pseudalis », étape 2 : les fichiers, les dossiers et les cibles
 
 - **Quoi** : deuxième des sept étapes. L'étape 1 avait laissé un état bâtard assumé (la classe `pseudalis_host`

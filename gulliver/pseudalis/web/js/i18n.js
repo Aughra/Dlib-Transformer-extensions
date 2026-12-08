@@ -2,7 +2,7 @@
 // License: Boost Software License   See LICENSE.txt for the full license.
 
 // Les textes de l'application web, en français seulement (fork pour macOS, demande de l'humain du 2026-11-15).
-window.ANONYMISATION_TEXTS = {
+window.PSEUDALIS_TEXTS = {
   fr: {
     tagline: 'Protection des données personnelles de vos documents',
     theme_auto: 'Thème : système', theme_light: 'Thème : clair', theme_dark: 'Thème : sombre',
@@ -130,7 +130,7 @@ window.ANONYMISATION_TEXTS = {
     set_language_auto: 'Français si la langue du service est le français, anglais sinon',
     set_drive: 'Lettre du lecteur (vide : pas de lecteur)',
     set_gulliver: "Décrire les images avec Gulliver lorsqu'il est installé",
-    set_lan: 'Ouvrir l’anonymisation aux appareils de la maison (iPad, téléphone)',
+    set_lan: 'Ouvrir Pseudalis aux appareils de la maison (iPad, téléphone)',
     set_lan_port: 'Port réseau',
     set_lan_hint: 'En http, sans mot de passe : tout appareil du Wi-Fi peut s’en servir, lire les originaux gardés et ' +
       'changer les réglages. L’adresse est http://adresse-du-Mac:port. Ne pas l’activer sur un Wi-Fi partagé ou public. ' +
@@ -143,20 +143,20 @@ window.ANONYMISATION_TEXTS = {
     err_http: "Le service a répondu par l'erreur {status}.",
     err_busy: "Le service traite d'autres fichiers : réessayez dans un instant.",
     err_settings_publication: "Le proxy n'a pas une forme que le service lit.",
-    err_engine: "Le moteur de l’anonymisation n'est pas prêt.",
+    err_engine: "Le moteur de Pseudalis n'est pas prêt.",
     err_file_too_large: 'Le fichier dépasse {mb} Mo, la limite des réglages.',
     err_protect_failed: 'Le fichier ne peut pas être anonymisé : {error}',
     err_restore_failed: 'Le fichier ne peut pas être restauré : {error}',
-    err_unsupported: 'L’anonymisation ne traite pas les fichiers de ce type.',
+    err_unsupported: 'Pseudalis ne traite pas les fichiers de ce type.',
     err_kind_mismatch: 'Le contenu de ce fichier ne correspond pas à son nom.',
     err_encoded_content: 'Ce fichier contient des parties encodées, pièces jointes, base64 ou RTF par exemple, que ' +
-      'l’anonymisation ne sait pas lire : il n’est pas traité.',
-    err_not_protected: 'Ce fichier ne contient aucune valeur protégée par l’anonymisation avec la clé de cet ordinateur.',
+      'Pseudalis ne sait pas lire : il n’est pas traité.',
+    err_not_protected: 'Ce fichier ne contient aucune valeur protégée par Pseudalis avec la clé de cet ordinateur.',
     err_original_missing: "L'original de ce fichier ne peut plus être lu dans le coffre.",
     err_picture_forgotten: 'L’image de ce fichier, oubliée le {date}, ne peut plus être rendue.',
     err_picture_missing: 'Le coffre de cet ordinateur ne contient pas l’image de ce fichier.',
     err_vault: "L'original ne peut pas être conservé dans le coffre.",
-    err_database: 'La base de données de l’anonymisation ne peut pas être écrite : {e}',
+    err_database: 'La base de données de Pseudalis ne peut pas être écrite : {e}',
     err_authentication: "Le service refuse l'accès : rechargez la page.",
     err_bad_request: "La requête n'est pas valide.",
     err_not_found: "Cet original n'est plus conservé.",
@@ -181,7 +181,7 @@ window.ANONYMISATION_TEXTS = {
       'que le disque manque d’espace libre, les plus anciens sont oubliés en premier.',
     terms_title: 'Termes imposés',
     terms_hint: 'Chaque terme est remplacé par son étiquette avant toute autre détection, dans les fichiers, les ' +
-      'textes et les noms : le nom d’un client, d’un projet, d’un contrat ou d’une organisation que l’anonymisation ne ' +
+      'textes et les noms : le nom d’un client, d’un projet, d’un contrat ou d’une organisation que Pseudalis ne ' +
       'connaît pas. Sans respect de la casse, la casse et les accents sont ignorés. 100 termes au plus.',
     col_term: 'Terme',
     col_case: 'Respect de la casse',

@@ -10,7 +10,7 @@
         pseudalis_essai restore-body                   {"text", "substitutions"} d'une réponse d'anonymisation lue sur l'entrée
         pseudalis_essai quote TEXTE                    urllib.parse.quote
         pseudalis_essai unquote                        urllib.parse.unquote de l'entrée, sans blancs de bord
-        pseudalis_essai report EN-TÊTES                l'en-tête X-Anonymisation-Report d'une réponse, décodé
+        pseudalis_essai report EN-TÊTES                l'en-tête X-Pseudalis-Report d'une réponse, décodé
         pseudalis_essai session A B C TEXTE            la séance du relais : mêmes pseudonymes, valeurs rendues, rien sans séance
         pseudalis_essai record-of SHA ID               « id|removed|original_name » de la fiche, lue dans les fiches sur l'entrée
         pseudalis_essai tags-of ID                     « tags » de la fiche ID, ou « none »
@@ -630,11 +630,11 @@ int main(int argc, char** argv)
     }
     if (cmd == "report" && a.size() == 1)
     {
-        // La première ligne « X-Anonymisation-Report: », comme la boucle de l'outil Python.
+        // La première ligne « X-Pseudalis-Report: », comme la boucle de l'outil Python.
         std::istringstream in(slurp(a[0]));
         std::string line;
         while (std::getline(in, line))
-            if (lower(line).rfind("x-anonymisation-report:", 0) == 0)
+            if (lower(line).rfind("x-pseudalis-report:", 0) == 0)
                 std::printf("%s\n", unquote(strip(line.substr(line.find(':') + 1))).c_str());
         return 0;
     }
@@ -766,9 +766,9 @@ int main(int argc, char** argv)
     {
         const std::vector<zip_item> items = zip_or_die(a[0]);
         value report;
-        if (!parse_json(unquote(header(a[1], "x-anonymisation-report").empty() ? "{}" : header(a[1], "x-anonymisation-report")), report))
+        if (!parse_json(unquote(header(a[1], "x-pseudalis-report").empty() ? "{}" : header(a[1], "x-pseudalis-report")), report))
             report = value();
-        const std::string name = unquote(header(a[1], "x-anonymisation-name"));
+        const std::string name = unquote(header(a[1], "x-pseudalis-name"));
         bool clean = lower(name).find("dupont") == std::string::npos;
         std::string names;
         for (const zip_item& it : items)

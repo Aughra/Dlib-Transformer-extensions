@@ -2316,7 +2316,7 @@ namespace gulliver
             send_error(res, 500, "server_error", what);
         });
 
-        // L'anonymisation, sous /anonymisation (7.37.0, host/pseudalis.h).
+        // Pseudalis, sous /pseudalis (7.37.0, host/pseudalis.h).
         s->pseudalis().install_routes(srv);
 
         // Interface compatible OpenAI.
@@ -2504,9 +2504,9 @@ namespace gulliver
             o["samples"] = samples;
             send_json(res, 200, o);
         });
-        // Anonymisation ouvert dans ce service (7.38.0), pour passer d'une application à l'autre : sa page est /anonymisation/,
+        // Pseudalis ouvert dans ce service (7.38.0), pour passer d'une application à l'autre : sa page est /pseudalis/,
         // jamais par Internet.  Le service séparé de l'anonymisation n'existe plus (7.46.0, fusion, phase 3).
-        srv.Get("/gulliver/v1/anonymisation", [s](const httplib::Request& req, httplib::Response& res) {
+        srv.Get("/gulliver/v1/pseudalis", [s](const httplib::Request& req, httplib::Response& res) {
             json o = json::object();
             o["inside"] = !is_remote(req) && s->pseudalis().is_open();
             send_json(res, 200, o);
@@ -2976,7 +2976,7 @@ namespace gulliver
             json o = relay_catalog();
             o["relay"] = s->relay_status();
             // Si Anonymisation répond sur ce Mac, pour l'application web, qui propose la pseudonymisation.
-            o["anonymisation"] = s->relay().pseudonymization_status();
+            o["pseudalis"] = s->relay().pseudonymization_status();
             send_json(res, 200, o);
         });
         srv.Post("/gulliver/v1/relay/test", [s](const httplib::Request& req, httplib::Response& res) {

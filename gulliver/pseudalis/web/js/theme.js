@@ -5,7 +5,7 @@
 // (fork pour macOS).
 (function () {
   let choice = 'auto';
-  try { choice = localStorage.getItem('anonymisation.theme') || 'auto'; } catch (e) { /* stockage indisponible */ }
+  try { choice = localStorage.getItem('pseudalis.theme') || 'auto'; } catch (e) { /* stockage indisponible */ }
   const dark = choice === 'dark' || (choice === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.classList.toggle('dark', dark);
 }());
