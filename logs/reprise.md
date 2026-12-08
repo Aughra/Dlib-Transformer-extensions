@@ -4,6 +4,29 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.0.3 — pas 0 de l'attention sur le GPU : MPS perd, mais ce n'est pas le GPU qui est en
+  cause.** Avant d'écrire un softmax causal en Metal, le banc des formes mesure ce que le GPU donnerait sur les
+  produits de l'attention tête par tête — petits et nombreux, contrairement à tous ceux déjà portés (20 MFLOP à
+  T = 400 contre 0,015 ms de latence par envoi, d'où la mesure **toutes têtes groupées en un seul envoi**, et
+  parallélisées sur le processeur comme dans l'entraîneur). **Trois passages** (20, 25 et 30 essais), résultats
+  identiques au bit des deux côtés : à T = 400, la leçon moyenne, le GPU est **deux à trois fois plus lent**
+  (scores ×0,20 / ×0,34 / ×0,34 ; sortie ×0,29 / ×0,51 / ×0,51) ; à T = 1 024 il n'est pas fiablement meilleur
+  (×1,11 / ×0,61 / ×1,07 et ×0,98 / ×0,60 / ×0,64). Le processeur est stable à ±2 %, le GPU varie du simple au
+  double : d'où les trois passages, le banc ayant déjà donné ×1,72 puis ×0,71 pour des formes identiques. **La
+  deuxième issue du plan (un seuil sur T) ne tient donc pas non plus.** **Mais conclure « le chantier est fini »
+  serait faux** : cette mesure dit ce que **MPS** fait de seize petits produits à la file, non ce que la puce peut
+  faire. À 562 GF/s là où il en rend 2 161 sur une forme plus grande, MPS ne sature pas ; et **le projet possède
+  déjà un noyau d'attention Metal dédié**, `attention_nax` (`engine/metal_kernels_nax.metal`, organisation reprise
+  de MLX, licence MIT), écrit pour le moteur, qui garde les scores **dans les registres**, fait le softmax en ligne
+  par échanges entre voies, et traite toutes les têtes **en une grille** — pour des têtes de 64 et 128 valeurs,
+  exactement les nôtres. Il n'est pas réutilisable tel quel (clés et valeurs lues par blocs quantifiés, `P` non
+  matérialisé alors que la passe arrière en a besoin, demi-précision, aucune passe arrière), mais il prouve que le
+  mauvais chiffre mesure l'outil et non la machine. **Prochain pas**, du moins coûteux au plus : (1) un **produit
+  MPS par lots** (`batchSize`, une quarantaine de lignes de Swift dans le pont) — les seize têtes en **un** noyau
+  au lieu de seize, c'est-à-dire la leçon de l'étape 10 appliquée à l'intérieur d'un envoi, et la mesure à faire
+  avant tout noyau maison ; (2) un noyau d'attention d'entraînement dérivé d'`attention_nax`, aller puis retour ;
+  (3) la demi-précision, si les deux échouent. Plan et résultat : `logs/plan-x9-attention-gpu.md`.
+
 - **2026-12-08 : Gulliver 9.0.2 — où le GPU attend : un seul gisement, pas deux.** Le relevé disait depuis la
   9.0.1 *combien* le GPU chôme à l'intérieur d'une passe (~30 % du pas) ; il dit maintenant *où*. Le pont Metal
   rend l'intervalle entre deux tampons de commandes consécutifs (`gpu_gaps()`), et l'entraîneur l'attribue à celui

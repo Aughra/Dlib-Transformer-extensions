@@ -1,3 +1,25 @@
+## 2026-12-08 — Pas 0 de l'attention sur le GPU : mesurer avant d'écrire un noyau (9.0.3)
+
+- **Quoi** : le banc des formes (`atelier_eleve gemm`) mesure désormais l'attention tête par tête — les deux
+  formes `T × T × hd` et `T × hd × T`, à 400 et 1 024 positions, toutes les têtes groupées en un seul envoi au GPU
+  et parallélisées sur le processeur, comme dans l'entraîneur. Résultat sur trois passages : le GPU est **deux à
+  trois fois plus lent** aux longueurs réelles, résultats identiques au bit. Mais la mesure porte sur MPS, qui en
+  fait seize noyaux successifs, et le projet a déjà un noyau d'attention Metal dédié (`attention_nax`) qui traite
+  toutes les têtes en une grille : la voie n'est donc pas fermée, c'est l'outil qui ne convient pas.
+- **Fichiers** : `gulliver/atelier/eleve.cpp` (le bloc de mesure), `logs/plan-x9-attention-gpu.md` (le plan et son
+  résultat), `gulliver/web/changelog.md`, `logs/reprise.md`, la version (9.0.3).
+- **Pourquoi** : le dernier gisement du chantier X9 vaut jusqu'à 31,9 % du temps du processeur, et y toucher
+  demande un softmax causal en Metal, qui n'existe pas pour l'entraînement. Un chantier de cette taille ne se
+  lance pas sur une espérance de gain.
+- **Étapes** : plan écrit et relu trois fois, avec ses **trois issues énoncées d'avance**, y compris celle où le
+  chantier s'arrête (première passe : retrait de la mesure du produit isolé, inutile, et des six produits ramenés
+  à deux formes ; deuxième : ajout de la parallélisation côté processeur — sans elle le gain aurait été surévalué
+  d'un ordre de grandeur —, de la longueur 1 024, des vingt essais et de la comparaison des résultats ; troisième :
+  remontée en tête de la raison « petits et nombreux », et ajout du temps par couche, seul chiffre comparable au
+  relevé). Puis : bloc de mesure, trois passages, lecture du noyau du moteur, consignation.
+
+---
+
 ## 2026-12-08 — Localiser les trous du GPU : un seul gisement, pas deux (9.0.2)
 
 - **Quoi** : le relevé de l'atelier dit maintenant *où* le GPU attend le processeur, et non plus seulement

@@ -1708,6 +1708,84 @@ namespace
             std::fflush(stdout);
         }
 
+
+        /*
+            L'attention tête par tête (chantier X9, pas 0 du plan logs/plan-x9-attention-gpu.md).
+
+            Ces produits ne ressemblent à aucun de ceux déjà portés : ils sont **petits et nombreux**, un par tête
+            et par couche, là où le vocabulaire et le MLP sont gros et rares.  À T = 400 et hd = 64, un produit
+            fait 20 MFLOP, que le GPU calculerait en 0,010 ms à 2 000 GF/s — pour 0,015 ms de latence par envoi
+            (mesurée plus haut).  Un produit par envoi coûterait donc plus en péage qu'en calcul, et la seule
+            forme qui ait un sens est de **grouper toutes les têtes dans un seul envoi**.  C'est ce qui est
+            mesuré ici.
+
+            Côté processeur, les H produits tournent dans une région parallèle, comme dans l'entraîneur : les
+            mesurer sur un seul cœur comparerait le GPU à un processeur bridé et surévaluerait le gain d'un ordre
+            de grandeur.
+        */
+        std::printf("\n  l'attention tête par tête, H = %ld têtes groupées en un seul envoi :\n", f.H);
+        std::printf("  configuration              T    hd      processeur       GPU    rapport   par couche"
+                    "   écart relatif\n");
+        struct cas_tete { const char* quoi; long T; bool scores; };
+        const cas_tete tetes[] = {
+            { "scores Q.K^T", 400, true },
+            { "sortie P.V", 400, false },
+            { "scores Q.K^T", 1024, true },
+            { "sortie P.V", 1024, false },
+        };
+        for (const cas_tete& c : tetes)
+        {
+            // scores : (T, T, hd) ; sortie : (T, hd, T).  Une tête après l'autre dans le même tampon.
+            const long M = c.T, N = c.scores ? c.T : f.hd, K = c.scores ? f.hd : c.T;
+            const size_t na = static_cast<size_t>(M) * K, nb = static_cast<size_t>(N) * K,
+                         nc = static_cast<size_t>(M) * N;
+            const long H = f.H;
+            metal_buffer A = gpu->allocate(4 * na * static_cast<size_t>(H));
+            metal_buffer B = gpu->allocate(4 * nb * static_cast<size_t>(H));
+            metal_buffer C = gpu->allocate(4 * nc * static_cast<size_t>(H));
+            float* a = static_cast<float*>(A.contents());
+            float* b = static_cast<float*>(B.contents());
+            float* cg = static_cast<float*>(C.contents());
+            std::mt19937 rng(11);
+            std::uniform_real_distribution<float> u(-0.05f, 0.05f);
+            for (size_t i = 0; i < na * static_cast<size_t>(H); ++i) a[i] = u(rng);
+            for (size_t i = 0; i < nb * static_cast<size_t>(H); ++i) b[i] = u(rng);
+            std::vector<float> ref(nc * static_cast<size_t>(H), 0.0f);
+            double tc = 1e30, tg = 1e30;
+            for (long e = 0; e < essais; ++e)
+            {
+                auto t0 = clock_type::now();
+                pour(H, [&](long h) {
+                    mm(false, true, M, N, K, 1.0f, a + static_cast<size_t>(h) * na, K,
+                       b + static_cast<size_t>(h) * nb, K, 0.0f, ref.data() + static_cast<size_t>(h) * nc, N);
+                });
+                tc = std::min(tc, std::chrono::duration<double>(clock_type::now() - t0).count());
+                std::fill_n(cg, nc * static_cast<size_t>(H), 0.0f);
+                t0 = clock_type::now();
+                auto cmd = gpu->begin();
+                for (long h = 0; h < H; ++h)
+                    cmd->gemm(metal_view(A, 4 * static_cast<size_t>(h) * na), static_cast<unsigned>(M),
+                              static_cast<unsigned>(K), static_cast<unsigned>(K),
+                              metal_view(B, 4 * static_cast<size_t>(h) * nb), static_cast<unsigned>(N),
+                              static_cast<unsigned>(K), metal_view(C, 4 * static_cast<size_t>(h) * nc),
+                              static_cast<unsigned>(N), 1.0f, 0.0f, false, true);
+                cmd->finish();
+                tg = std::min(tg, std::chrono::duration<double>(clock_type::now() - t0).count());
+            }
+            double worst = 0, echelle = 0;
+            for (size_t i = 0; i < nc * static_cast<size_t>(H); ++i)
+            {
+                worst = std::max(worst, std::fabs(static_cast<double>(cg[i]) - ref[i]));
+                echelle = std::max(echelle, std::fabs(static_cast<double>(ref[i])));
+            }
+            const double flops = 2.0 * static_cast<double>(M) * N * K * static_cast<double>(H);
+            // Le temps par couche est le chiffre qui se compare au relevé : 9,3 s de trou sur 8 pas, 28 couches.
+            std::printf("  %-22s %5ld %5ld  %6.0f GF/s %6.0f GF/s  ×%5.2f  %6.2f ms  %8.1e  (échelle %.3f)\n",
+                        c.quoi, c.T, c.scores ? f.hd : c.T, 1e-9 * flops / tc, 1e-9 * flops / tg, tc / tg,
+                        1e3 * std::min(tc, tg), echelle > 0 ? worst / echelle : -1.0, echelle);
+            std::fflush(stdout);
+        }
+
         /*
             Les deux en même temps (chantier X9, étape 9) : la même forme, calculée par le processeur **pendant**
             que le GPU la calcule de son côté, chacun chronométrant sa propre boucle.

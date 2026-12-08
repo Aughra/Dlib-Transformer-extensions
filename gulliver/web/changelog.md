@@ -2,6 +2,23 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.0.3 — 8 décembre 2026
+
+### Mesures
+
+- **Le banc des formes de l'atelier mesure l'attention tête par tête.** `atelier_eleve gemm` comparait le
+  processeur et le GPU sur les produits larges (vocabulaire, réseau intermédiaire, projections de l'attention),
+  mais pas sur les produits par tête, qui sont petits et nombreux : `T × T × hd` et `T × hd × T`, un par tête et
+  par couche. Le banc les mesure maintenant pour les deux formes et deux longueurs de leçon (400 et 1 024
+  positions), toutes les têtes groupées dans un seul envoi au GPU et parallélisées sur le processeur, comme dans
+  l'entraîneur. Il affiche le débit des deux côtés, leur rapport, le temps par couche et l'écart entre les deux
+  résultats.
+- **Résultat** : aux longueurs réelles, le GPU est **deux à trois fois plus lent** que le processeur sur ces
+  formes-là, résultats identiques au bit. La mesure porte sur MPS, qui en fait seize noyaux successifs ; elle ne
+  dit donc pas ce qu'un noyau d'attention unique donnerait.
+
+---
+
 ## 9.0.2 — 8 décembre 2026
 
 ### Mesures
