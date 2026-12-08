@@ -2023,13 +2023,18 @@ ne disent rien du milleème.
   que l'écart est encore sous la précision d'affichage. Le critère utile n'est pas l'égalité au bit — hors de
   portée dès qu'on calcule sur un GPU — mais la **reproduction du résultat dans une tolérance écrite**, mesurée
   sur un entraînement entier.
-- **Vérifié** (sur le Mac) : les 570 pas et onze validations comparés automatiquement à la trace de référence ;
-  les trois témoins joués sur trente pas. **Non vérifié** : la douzième validation intermédiaire et la mesure
-  finale sur 239 leçons, que deux passages ont perdues — le programme a été tué par un signal dans sa dernière
-  minute. **Cette entrée a d'abord conclu que la cause était « sans rapport avec le Mac ni avec le calcul » : elle
-  avait tort.** L'absence de rapport de plantage et de trace du surveillant avait été lue comme une absence de
-  cause locale, alors que le manque de mémoire tue précisément sans rien écrire. La cause est une fuite de mémoire
-  du chemin Metal, trouvée et corrigée le même jour : voir le changement 76.
+- **La mesure finale, obtenue au quatrième passage** : `after: validation (239 lessons) loss 1.4014, agreement
+  66.20 %`, contre **1,4014 / 66,22 %** à la référence — perte identique au dix-millième, accord à 0,02 point. Avec
+  elle, les **treize** validations de l'entraînement s'écartent au plus de **0,0001** de perte et **0,03 point**
+  d'accord. La validation est complète.
+- **Vérifié** (sur le Mac) : les 570 pas et les treize validations comparés automatiquement à la trace de
+  référence ; les trois témoins joués sur trente pas. **Non vérifié** : rien de ce qui précède ne dit comment
+  l'écart se comporterait sur un entraînement dix fois plus long, ni sur un modèle d'une autre taille.
+- **Les trois premiers passages** avaient perdu cette mesure finale, et cette entrée a d'abord conclu que la cause
+  était « sans rapport avec le Mac ni avec le calcul » : **elle avait tort**. L'absence de rapport de plantage et
+  de trace du surveillant avait été lue comme une absence de cause locale, alors que le manque de mémoire tue
+  précisément sans rien écrire. La cause est une fuite de mémoire du chemin Metal, trouvée et corrigée le même
+  jour : voir le changement 76.
 - **Mac ou Windows** : **aussi sous Windows**, et ce n'est pas un détail de plateforme. Tout entraîneur qui
   confie une partie de ses produits de matrices à un accélérateur perd l'égalité au bit avec son chemin
   processeur, pour la seule raison que les deux bibliothèques ne somment pas dans le même ordre ; et une

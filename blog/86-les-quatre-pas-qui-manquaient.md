@@ -66,7 +66,9 @@ La première : le second passage a été lancé en écrivant dans le **même fic
 
 La seconde : on a d'abord cru l'entraînement long de 1 140 pas, parce que chaque ligne affiche « pas N sur 570 » et qu'il y a deux époques. En réalité il fait 285 pas par époque, numérotés de 1 à 570 **au total** — 4 549 leçons d'entraînement par paquets de seize. Ce chiffre faux était déjà parti dans deux documents ; il a été rectifié.
 
-Il y a enfin une chose qu'on ne s'explique pas, et qu'on ne cachera pas : deux passages ont été **arrêtés net dans leur dernière minute**, après avoir pourtant franchi les 570 pas, juste avant d'écrire leur évaluation finale. Ce n'est ni la mémoire du Mac, ni la surveillance thermique qu'on y a installée — son journal est muet, et l'atelier figure dans la liste des programmes qu'elle épargne —, ni un plantage, puisque le système n'en a enregistré aucun. L'arrêt vient de l'extérieur de la machine.
+Il y a enfin une chose qu'on ne s'expliquait pas en écrivant ces lignes, et qu'on ne cachera pas : deux passages ont été **arrêtés net dans leur dernière minute**, après avoir pourtant franchi les 570 pas, juste avant d'écrire leur évaluation finale. Le journal de la surveillance thermique est muet, et l'atelier figure dans la liste des programmes qu'elle épargne ; le système n'a enregistré aucun plantage. On en avait conclu que l'arrêt venait de l'extérieur de la machine.
+
+**Correction, ajoutée à l'étape suivante** (le reste de l'épisode est inchangé) : c'était bien la mémoire du Mac, et la phrase ci-dessus était fausse. Le programme fuyait 161 mégaoctets par pas et finissait par dépasser les soixante-quatre gigaoctets de la machine ; le système tue alors le plus gros consommateur sans laisser de rapport, et c'est précisément cette absence de trace qu'on avait prise pour une preuve d'innocence. Le récit de cette méprise, et du défaut qui la causait, est [l'épisode 87](87-la-corbeille-quon-ne-vidait-jamais.md).
 
 ## Une corroboration qu'on ne cherchait pas
 

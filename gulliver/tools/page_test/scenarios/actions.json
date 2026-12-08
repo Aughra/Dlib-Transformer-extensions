@@ -137,7 +137,7 @@
  },
  {
   "name": "stop a long answer",
-  "eval": "T.ask('Écris une histoire très longue, d\\'au moins deux mille mots, sur un phare.'); await T.sleep(2500); const b=document.querySelector('button.send'); const title=b.title; b.click(); await T.sleep(1500); return title",
+  "eval": "T.ask('Écris une histoire très longue, d\\'au moins deux mille mots, sur un phare.'); const b=document.querySelector('button.send'); let title=''; for(let i=0;i<160&&title!=='Arrêter';++i){ await T.sleep(250); title=b.title; } b.click(); await T.sleep(1500); return title",
   "expect": "Arrêter"
  },
  {

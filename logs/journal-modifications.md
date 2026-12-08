@@ -1,3 +1,57 @@
+## 2026-12-08 — Attendre la condition, non le chronomètre (sujet 1.11)
+
+- **Quoi** : l'étape « stop a long answer » du scénario `actions` du banc de la page attendait **2 500 ms fixes**
+  après avoir posé une longue question, puis lisait le titre du bouton d'envoi — qui ne dit « Arrêter » que si le
+  modèle a commencé à répondre. Une course au temps fixe, perdue dès que la machine est occupée : l'étape échouait
+  une fois sur trois. Elle attend maintenant *jusqu'à* ce que le bouton porte « Arrêter », par pas de 250 ms et
+  40 s au plus.
+- **Pourquoi ainsi** : une attente plus longue n'aurait rendu la course que plus improbable ; attendre la condition
+  la supprime. Le banc ne ralentit pas pour autant, puisqu'il repart dès que la réponse commence.
+- **Fichiers** : `gulliver/tools/page_test/scenarios/actions.json` (une étape), `logs/sujets-ouverts-2026-12-06.md`,
+  `logs/reprise.md`.
+- **Vérifié** : `bash gulliver/tools/page_test/page_test.sh` au complet, **code de sortie 0, 163 contrôles,
+  0 échec** ; puis trois passages du seul scénario `actions` (34 contrôles chacun), tous à 0. Quatre passages de
+  suite sans échec, pour un défaut qui frappait une fois sur trois. Le test complet de Gulliver
+  (`test_macos_copie.sh`, 136 contrôles, anonymisation comprise) passe aussi : **0 échec**, ce qui couvre le
+  correctif de mémoire du moteur de la même séance.
+- **Pas d'incrément de version** : l'outil de test seul, comme les sujets 1.8 et 1.10.
+
+---
+
+## 2026-12-08 — Capturer la mesure finale de l'élève : la validation du chantier X9 est complète
+
+- **Quoi** : le quatrième entraînement complet, le premier sur le binaire dont la fuite de mémoire est corrigée
+  (entrée ci-dessous), est allé au bout de ses 570 pas, a écrit son modèle et livré la mesure qui manquait depuis
+  trois passages : `after: validation (239 lessons) loss 1.4014, agreement 66.20 %`, contre **1,4014 / 66,22 %** à
+  la référence du binaire 8.6.0 d'avant le portage sur le GPU. **Perte identique au dix-millième, accord à
+  0,02 point.**
+- **Ce que cela clôt** : avec elle, les **treize** validations de l'entraînement (douze sur 120 leçons, la finale
+  sur 239) s'écartent au plus de **0,0001** de perte et **0,03 point** d'accord. Le critère de la feuille de route
+  — la reproduction du résultat dans une tolérance écrite, et non l'égalité au bit, hors de portée dès qu'un
+  produit part au GPU — est **atteint**. Les 458 pas sur 570 qui diffèrent, et leur écart maximal (0,0083 de perte
+  au pas 392, 0,88 de norme au pas 455), restent ce qu'ils sont : une trajectoire autre, pas un résultat autre.
+- **Mémoire** : 8 790 Mo au premier pas, 10 295 au cinq cent soixante-dixième. Il reste donc une montée résiduelle
+  d'environ 2,6 Mo par pas — soixante fois moins que les 161 Mo d'avant le correctif, et sans danger pour un
+  entraînement de cette longueur, mais elle n'est pas nulle et n'est pas revendiquée comme telle.
+- **Vitesse** : médiane de 1 296 tokens/s sur les 570 pas (de 1 173 à 1 619) contre 523 à la référence, soit
+  ×2,48 ; le passage précédent donnait ×2,77. Ni l'un ni l'autre n'est une mesure (séances différentes, aucune
+  alternance) : celui-ci portait en plus un relevé de mémoire toutes les trois minutes. Le chiffre établi du
+  chantier reste le ×2,82 des quatre tours alternés.
+- **Fichiers** : `docs/feuille-de-route.md` (section « La validation du chantier »), `docs/notes-pour-l-auteur.md`
+  (changement 75), `docs/differences-mac-windows.md` (ligne du changement 75), `logs/reprise.md`,
+  `logs/sujets-ouverts-2026-12-06.md` (1.1), `blog/87-la-corbeille-quon-ne-vidait-jamais.md` (section « Le chiffre
+  qui manquait »), et **`blog/86-les-quatre-pas-qui-manquaient.md`**, où une **erreur de fait** est corrigée : il
+  affirmait « ce n'est ni la mémoire du Mac […] l'arrêt vient de l'extérieur de la machine ». C'était la mémoire.
+  La correction est ajoutée en toutes lettres sous la phrase fausse, qui reste lisible ; le reste de l'épisode est
+  inchangé, comme le veut la règle du blog.
+- **Pourquoi** : sans ce chiffre, le chantier X9 restait validé « à l'exception de son résultat final » — c'est-à-dire
+  de la seule chose que l'entraînement produit.
+- **Étapes** : entraînement relancé détaché (4ᵉ passage, 04 h 44) ; comparaison automatique des 570 pas et des
+  treize validations à la trace de référence ; six documents mis à jour ; modèle gardé sous
+  `build/atelier/granite-4.0-350m-eleve5-pipeline.gguf` (378 Mo, hors du dépôt).
+
+---
+
 ## 2026-12-08 — Vider la corbeille du GPU : la fuite qui tuait les entraînements, et faisait enfler le service
 
 - **Quoi** : les fonctions de `metal_device.swift` appelées depuis le C++ fabriquaient des objets de Metal et de

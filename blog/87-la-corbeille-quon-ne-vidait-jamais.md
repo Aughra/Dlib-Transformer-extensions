@@ -108,8 +108,19 @@ build/macos-gulliver/tests/perplexity_runtime \
 
 Le détail du défaut, avec le relevé complet et le pourquoi du pool d'autorelease, est au changement 76 des notes du portage.
 
-## La suite
+## Le chiffre qui manquait
 
-L'entraînement complet tourne de nouveau, sur un programme qui ne s'étrangle plus. Le chiffre qui manque depuis trois passages — la mesure finale sur 239 leçons — devrait enfin s'écrire, et avec lui la dernière ligne de la vérification commencée à l'épisode 86.
+L'entraînement complet a été relancé sur le programme corrigé, et il est allé au bout : 570 pas, puis l'écriture du modèle, puis la mesure finale. La mémoire a culminé à 10,3 gigaoctets, contre plus de cent réclamés par la version qui fuyait.
+
+```
+epoch 2 written to build/atelier/granite-4.0-350m-eleve5-pipeline.gguf
+after: validation (239 lessons) loss 1.4014, agreement 66.20 %
+```
+
+La référence, calculée avant que l'atelier ne passe sur le GPU, disait **1,4014 et 66,22 %**. La perte est identique au dix-millième, l'accord s'écarte de deux centièmes de point. C'est la dernière ligne de la vérification commencée à l'épisode 86, et elle dit ce qu'on cherchait à savoir : treize évaluations, de la première à la dernière, s'accordent à un dix-millième de perte et trois centièmes de point près.
+
+L'élève instruit par le GPU ne suit pas la même route que celui du processeur — on l'avait établi, pas après pas — mais il arrive au même endroit.
+
+## La suite
 
 Une remarque pour finir, qui n'est pas technique. Deux fois dans cette histoire, une absence de preuve a été lue comme une preuve d'absence : pas de rapport de plantage, donc pas de cause locale ; pas de différence sur dix pas, donc pas de différence. Les deux fois, la correction a tenu en quelques minutes de mesure. C'est un bon rappel du coût réel d'une conclusion tirée trop vite : non pas une erreur de calcul, mais trois entraînements de quarante minutes, et une phrase fausse publiée deux fois.

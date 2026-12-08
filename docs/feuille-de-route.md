@@ -511,15 +511,30 @@ affichée pendant treize pas.
 570) : **458 pas sur 570 diffèrent**, et l'écart grandit, comme dans tout système qui accumule — au maximum
 **0,0083** sur la perte (pas 392), **0,40 point** sur l'accord (pas 466), **0,88** sur la norme du gradient
 (pas 455, environ 20 % de sa valeur) ; sur les cent premiers pas, 0,0001 et 0,0010 seulement. **Mais le
-résultat, lui, se suit** : aux onze validations intermédiaires comparées, la perte et l'accord ne s'écartent
-jamais de plus de **0,0001** et **0,02 point**, et le dernier pas donne 0,9834 / 78,09 % / 7,105 contre
-0,9838 / 78,14 % / 7,121 à la référence.
+résultat, lui, se suit** : aux **treize** validations de l'entraînement — douze intermédiaires sur 120 leçons et
+la mesure finale sur les 239 leçons mises de côté —, la perte et l'accord ne s'écartent jamais de plus de
+**0,0001** et **0,03 point**, et le dernier pas donne 0,9834 / 78,09 % / 7,105 contre 0,9838 / 78,14 % / 7,121 à
+la référence.
+
+**La mesure finale, obtenue au quatrième passage (2026-12-08)** : `after: validation (239 lessons) loss 1.4014,
+agreement 66.20 %`, contre **1,4014 / 66,22 %** à la référence. La perte est **identique au dix-millième**, l'accord
+à **0,02 point**. C'est le chiffre qui dit ce que l'élève a appris, et c'est lui qui clôt la validation : le modèle
+obtenu par le chemin GPU vaut celui du chemin processeur, à une tolérance que l'on sait maintenant écrire.
+
+Les trois premiers passages n'avaient pas perdu ce chiffre pour une cause extérieure, comme cette section l'a
+d'abord écrit : ils étaient tués faute de mémoire, par une fuite du chemin Metal trouvée et corrigée le même jour
+(changement 76 des notes pour l'auteur, Gulliver 8.11.2). L'entraîneur perdait 161 Mo par pas ; les 570 pas
+demandaient plus que les 64 Go de la machine, et le manque de mémoire tue sans laisser de rapport de plantage —
+ce qui avait été lu comme une absence de cause locale.
 
 **Ce que ce passage apporte en plus, et qui n'était pas son but** : une corroboration indépendante du ×2,82.
 Sur les 570 pas, la vitesse médiane va de **523 tokens/s** à la référence (8.6.0, de 517 à 554) à **1 447** ici
 (8.11.1, de 1 429 à 1 607), soit **×2,77** sur un entraînement entier au lieu de dix pas. Ce n'est **pas une
 mesure** — deux séances différentes, aucune alternance, la règle du projet l'interdit —, mais c'est un ordre de
 grandeur qui tombe à 2 % du chiffre établi par quatre tours alternés, et il porte sur 570 pas plutôt que dix.
+Le quatrième passage, celui qui a livré la mesure finale, donne une médiane de **1 296 tokens/s** (de 1 173 à
+1 619), soit ×2,48 : la machine portait en plus un relevé de mémoire toutes les trois minutes et une charge de
+fond plus élevée. Deux ordres de grandeur sur deux séances, ni l'un ni l'autre n'étant une mesure.
 
 **Ce que le chantier doit en retenir** : son critère de justesse n'est pas l'égalité au bit, qui est hors de
 portée dès qu'on calcule sur le GPU, mais la **reproduction du résultat dans une tolérance écrite**. C'est

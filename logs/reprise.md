@@ -35,12 +35,14 @@
   0,9834 / 78,09 % contre 0,9838 / 78,14 %. Corrigé en conséquence : feuille de route (section « La validation du
   chantier »), mémo, notes pour l'auteur (changement 75), tableau des différences (sept formules ramenées à ce
   qui avait été vérifié). **Corroboration non cherchée** : ×2,77 de vitesse sur 570 pas, à 2 % du ×2,82 annoncé.
-  **La mesure finale sur 239 leçons a manqué trois fois** : les trois passages, après avoir franchi les 570 pas,
-  ont été tués d'un signal muet. On avait conclu « l'arrêt vient de l'extérieur du Mac » faute de rapport de
-  plantage : **c'était faux**, et la cause a été trouvée le 2026-12-08 (fuite de mémoire du chemin Metal, entrée
-  ci-dessus). Un quatrième passage tourne sur le binaire corrigé. **En attente de vérification** : la correction du
-  sujet 1.11 (attente *jusqu'à* la condition au lieu de 2 500 ms fixes dans le scénario `actions`), écrite et non
-  commitée, dont l'épreuve demande la machine.
+  **La mesure finale sur 239 leçons est arrivée au quatrième passage**, sur le binaire dont la fuite de mémoire
+  est corrigée (entrée ci-dessus) : **1,4014 / 66,20 %** contre **1,4014 / 66,22 %** à la référence — perte
+  identique au dix-millième, accord à 0,02 point. Avec elle, les **treize** validations s'écartent au plus de
+  0,0001 de perte et 0,03 point d'accord : **la validation du chantier X9 est complète, son critère est atteint**.
+  Les trois premiers passages avaient été tués faute de mémoire, non « par un signal venu de l'extérieur du Mac »
+  comme on l'avait écrit. **Sujet 1.11 clos le 2026-12-08** : l'attente *jusqu'à* la
+  condition (au lieu de 2 500 ms fixes) a tenu quatre passages de suite, dont un test complet de la page à
+  163 contrôles.
 - **2026-12-07 : le test de la page rend enfin 0 quand tout passe (1.10 clos).** `page_test.sh` rendait **1** en
   toutes circonstances : Chrome écrit une erreur de page pour **toute** réponse ≥ 400, et trois étapes font
   refuser une requête **exprès** (401 sans session, 401 sur un mot de passe faux, 422 sur un PDF scanné). La
