@@ -34,7 +34,7 @@
 #include "proxy.h"
 #include "service.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {
@@ -250,7 +250,7 @@ namespace gulliver::anonymisation
         srv.Get(prefix + "/v1/health", [](const httplib::Request&, httplib::Response& res) {
             json j = json::object();
             j["status"] = "ok";
-            j["version"] = ANONYMISATION_VERSION;
+            j["version"] = PSEUDALIS_VERSION;
             send_json(res, 200, j);
         });
         srv.Get(prefix + "/v1/info", [s](const httplib::Request&, httplib::Response& res) {

@@ -2409,7 +2409,7 @@ int main(int argc, char** argv)
                 mode = mock.mode;
             }
             // Un Anonymisation antérieur à 3.1.0 ignore session et ne donne aucune valeur.
-            if (session && mode != "old_anonymisation") o["values"] = values;
+            if (session && mode != "old_pseudalis") o["values"] = values;
             res.set_content(o.dump(), "application/json");
         });
         auto event = [](const json& data) { return "data: " + data.dump() + "\n\n"; };
@@ -2554,7 +2554,7 @@ int main(int argc, char** argv)
         check(relay_listening, "the server of the relay listens on the port " + std::to_string(relay_port));
         {
             // Le faux Anonymisation, joint comme l'anonymisation ouvert dans le service : par un appel direct (7.46.0).
-            gulliver::anonymisation_client::direct_access fake;
+            gulliver::pseudalis_client::direct_access fake;
             fake.available = []() { return true; };
             fake.anonymize = [origin](const std::string& text, gulliver::cancellable*, std::string& answer,
                 std::string& error) {
@@ -2571,14 +2571,14 @@ int main(int argc, char** argv)
                 answer = r->body;
                 return true;
             };
-            gulliver::anonymisation_client::direct_for_tests(fake);
+            gulliver::pseudalis_client::direct_for_tests(fake);
         }
         gulliver::relay_origin_for_tests("claude", origin);
         gulliver::relay_origin_for_tests("ollama", origin);
 
         // La mémoire de la pseudonymisation : un texte servi de nouveau sans l'anonymisation, ses valeurs oubliées.
         {
-            gulliver::anonymisation_client client;
+            gulliver::pseudalis_client client;
             gulliver::pseudonym_memory::limits limits;
             limits.values = 3;
             limits.max_idle = 100;
@@ -2606,7 +2606,7 @@ int main(int argc, char** argv)
             // Un Anonymisation qui ne donne pas les valeurs (antérieur à 3.1.0) : le texte ne part pas.
             {
                 std::lock_guard<std::mutex> lock(mock.m);
-                mock.mode = "old_anonymisation";
+                mock.mode = "old_pseudalis";
             }
             std::map<std::string, std::string> none;
             std::string out3, old_error;
@@ -3008,10 +3008,10 @@ int main(int argc, char** argv)
                 || line.find("Jean Dupont") != std::string::npos;
         check(!leaked, "the log names no key and no value of the discussions");
         relay.stop();
-        gulliver::anonymisation_client::direct_for_tests(gulliver::anonymisation_client::direct_access());
+        gulliver::pseudalis_client::direct_for_tests(gulliver::pseudalis_client::direct_access());
         // Sans l'anonymisation ouvert dans le service, l'état le dit par son code, et aucun texte ne part.
         {
-            gulliver::anonymisation_client client;
+            gulliver::pseudalis_client client;
             const json s = client.status();
             std::string out, error;
             std::vector<std::pair<std::string, std::string>> values;
@@ -3022,10 +3022,10 @@ int main(int argc, char** argv)
         }
         // Anonymisation ouvert dans le service (7.38.0) : le relais passe par lui, sans HTTPS, tant qu'il est ouvert.
         {
-            gulliver::anonymisation_client client;
+            gulliver::pseudalis_client client;
             bool open = true;
             std::string seen;
-            gulliver::anonymisation_client::direct_access d;
+            gulliver::pseudalis_client::direct_access d;
             d.available = [&open]() { return open; };
             d.anonymize = [&seen](const std::string& text, gulliver::cancellable*, std::string& answer, std::string&) {
                 seen = text;

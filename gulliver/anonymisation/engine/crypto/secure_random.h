@@ -25,12 +25,12 @@ namespace psd
     {
         if (size == 0)
             return;
-#ifdef ANONYMISATION_JUDGE_BUILD
+#ifdef PSEUDALIS_JUDGE_BUILD
         /*
             Le moteur du juge seulement (cible anonymisation-engine-juge, étape 2.1) : une suite figée (splitmix64 à
             partir d'une graine constante), la même que celle de dlib/crypto/secure_random.h sous
-            ANONYMISATION_DETERMINISTIC_RANDOM_FOR_TESTS, pour que deux moteurs donnent les mêmes octets.  Jamais dans un
-            vrai moteur (engine_api.cpp refuse de compiler sans ANONYMISATION_JUDGE_BUILD) : ces octets n'ont rien de
+            PSEUDALIS_DETERMINISTIC_RANDOM_FOR_TESTS, pour que deux moteurs donnent les mêmes octets.  Jamais dans un
+            vrai moteur (engine_api.cpp refuse de compiler sans PSEUDALIS_JUDGE_BUILD) : ces octets n'ont rien de
             hasardeux.
         */
         static unsigned long long state = 0x9E3779B97F4A7C15ull;

@@ -4,6 +4,22 @@
 
 ## État actuel
 
+- **2026-12-08 : retour à « Pseudalis », étape 1 sur 7 — les identifiants du code.** Accord de l'humain pour
+  reprendre le chantier (sujet 1.5, plan `logs/plan-retour-pseudalis.md`, auquel s'ajoute le plan opérationnel de
+  l'étape et ses trois relectures). Changés : les gardes d'en-tête, les variables CMake et d'environnement
+  (`PSEUDALIS_TEST_PORT`, `GULLIVER_PSEUDALIS_ENGINE`, `PSEUDALIS_MODELS_HEADER`…), les macros, l'espace de noms
+  `gulliver::pseudalis`, les classes `pseudalis_host` et `pseudalis_client`, les membres et l'accesseur
+  `service::pseudalis()` (« pseudaliser » n'est pas un mot). **Non changés, et c'est voulu** : les cibles et les
+  fichiers (étape 2), les routes et en-têtes (étape 3), le marqueur `GulliverAnonymisationLayout` écrit dans les
+  PDF produits (étape 4, avec les sels : le changer rendrait méconnaissables les PDF déjà produits), les mentions
+  historiques et le mot comme nom commun. L'étape laisse donc un état volontairement bâtard — la classe
+  `pseudalis_host` vit dans `host/anonymisation.h` — qui compile et passe tout. **Deux pièges** : le cache CMake
+  gardait les entrées `PSEUDALIS_*` de l'époque Pseudalis et pointait vers l'ancien chemin (purge par
+  `cmake -U "PSEUDALIS_*"`, à prévoir aux étapes suivantes) ; et 62 usages non qualifiés `anonymisation::` que
+  seule la compilation a révélés. **Vérifié** : construction sans erreur ni avertissement, les six tests du module
+  au vert, test complet de Gulliver 0 échec sur 136 contrôles (41 étapes du module comprises). **Prochain pas** :
+  étape 2, les fichiers, les dossiers et les cibles (`git mv`).
+
 - **2026-12-08 : Gulliver 8.11.2 — la corbeille du GPU qu'on ne vidait jamais.** Les fonctions de
   `metal_device.swift` appelées depuis le C++ fabriquaient des objets de Metal et de MPS **sans jamais ouvrir de
   pool d'autorelease** : ces objets sont relâchés au prochain vidage du pool du fil, et un programme qui part d'un

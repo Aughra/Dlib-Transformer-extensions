@@ -192,20 +192,20 @@ if (GULLIVER_PROGRAMS)
    # chargée par dlopen (lib/libgulliver-anonymisation.dylib).  Seul host/anonymisation.cpp inclut ce code.
    # Depuis 7.46.2, une seule construction : celle de l'anonymisation (anonymisation/CMakeLists.txt, son moteur, ses tests et
    # ses outils) en fait partie, et son moteur se bâtit directement dans bin/lib.
-   set(GULLIVER_ANONYMISATION_DIR "${CMAKE_CURRENT_SOURCE_DIR}/anonymisation")
+   set(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/anonymisation")
    add_subdirectory(anonymisation)
    add_library(gulliver_anonymisation STATIC
-      ${GULLIVER_ANONYMISATION_DIR}/common/engine_loader.cpp ${GULLIVER_ANONYMISATION_DIR}/host/service.cpp
-      ${GULLIVER_ANONYMISATION_DIR}/host/server.cpp ${GULLIVER_ANONYMISATION_DIR}/host/settings.cpp
-      ${GULLIVER_ANONYMISATION_DIR}/host/store.cpp ${GULLIVER_ANONYMISATION_DIR}/host/vault.cpp
-      ${GULLIVER_ANONYMISATION_DIR}/host/keys.cpp
-      ${GULLIVER_ANONYMISATION_DIR}/host/drive_folders.cpp ${GULLIVER_ANONYMISATION_DIR}/host/proxy.cpp)
+      ${GULLIVER_PSEUDALIS_DIR}/common/engine_loader.cpp ${GULLIVER_PSEUDALIS_DIR}/host/service.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/server.cpp ${GULLIVER_PSEUDALIS_DIR}/host/settings.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/store.cpp ${GULLIVER_PSEUDALIS_DIR}/host/vault.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/keys.cpp
+      ${GULLIVER_PSEUDALIS_DIR}/host/drive_folders.cpp ${GULLIVER_PSEUDALIS_DIR}/host/proxy.cpp)
    target_compile_options(gulliver_anonymisation PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(gulliver_anonymisation PUBLIC anonymisation_common gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
       "-framework Security")
-   # Sa page, servie sous /anonymisation/ (un autre moteur se donne par ANONYMISATION_ENGINE, au démarrage).
+   # Sa page, servie sous /anonymisation/ (un autre moteur se donne par PSEUDALIS_ENGINE, au démarrage).
    add_custom_target(gulliver-anonymisation-files ALL
-      COMMAND ${CMAKE_COMMAND} -E copy_directory ${GULLIVER_ANONYMISATION_DIR}/web ${CMAKE_BINARY_DIR}/bin/web/anonymisation
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${GULLIVER_PSEUDALIS_DIR}/web ${CMAKE_BINARY_DIR}/bin/web/anonymisation
       COMMENT "Copying the page of Anonymisation")
    add_dependencies(gulliver-anonymisation-files anonymisation-engine)
 

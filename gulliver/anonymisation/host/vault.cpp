@@ -10,7 +10,7 @@
 #include "../common/commun.h"
 #include "keys.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {

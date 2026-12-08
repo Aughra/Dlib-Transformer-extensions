@@ -1,18 +1,18 @@
 // Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef GULLIVER_HOST_ANONYMISATION_H_
-#define GULLIVER_HOST_ANONYMISATION_H_
+#ifndef GULLIVER_HOST_PSEUDALIS_H_
+#define GULLIVER_HOST_PSEUDALIS_H_
 
 /*
     L'anonymisation ouverte dans le service de Gulliver (Gulliver 7.37.0, fusion de l'anonymisation, étape
     1d de docs/anonymisation/fusion-plan.md).  Ce fichier est le seul de Gulliver à connaître le code de l'anonymisation
-    (namespace anonymisation, ses en-têtes, son JSON) : le reste du service ne voit que cette classe.
+    (namespace pseudalis, ses en-têtes, son JSON) : le reste du service ne voit que cette classe.
 
     L'anonymisation s'ouvre seulement quand son dossier existe (anonymisation/ dans celui de Gulliver, 8.0.0), sur ce
     dossier de données (clés, coffre, base,
     lecteur), qu'un verrou réserve à un seul programme : deux services ne le tiennent jamais ensemble (l'ancien
     service séparé de l'anonymisation, retiré en Pseudalis 4.0.0, non plus).  Son moteur est la bibliothèque
-    lib/libgulliver-anonymisation.dylib à côté du programme (ou GULLIVER_ANONYMISATION_ENGINE), chargée par dlopen : Gulliver ne
+    lib/libgulliver-anonymisation.dylib à côté du programme (ou GULLIVER_PSEUDALIS_ENGINE), chargée par dlopen : Gulliver ne
     compile aucune ligne de dlib.  Ses routes sont celles de
     l'ancien service séparé, sous /anonymisation/v1, et sa page est servie sous /anonymisation/ (bin/web/anonymisation).
 */
@@ -26,7 +26,7 @@ namespace httplib { class Server; struct Request; struct Response; }
 
 namespace gulliver
 {
-    class anonymisation_host
+    class pseudalis_host
     {
     public:
         /*
@@ -36,10 +36,10 @@ namespace gulliver
         using describe_fn = std::function<bool(const std::string& data_url, const std::string& system,
             const std::atomic<bool>& cancelled, std::string& description, std::string& error)>;
 
-        anonymisation_host();
-        ~anonymisation_host();
-        anonymisation_host(const anonymisation_host&) = delete;
-        anonymisation_host& operator=(const anonymisation_host&) = delete;
+        pseudalis_host();
+        ~pseudalis_host();
+        pseudalis_host(const pseudalis_host&) = delete;
+        pseudalis_host& operator=(const pseudalis_host&) = delete;
 
         /*
             Ouvre l'anonymisation quand son dossier existe.  Renvoie false avec la raison (reason()) quand il
@@ -82,4 +82,4 @@ namespace gulliver
     };
 }
 
-#endif // GULLIVER_HOST_ANONYMISATION_H_
+#endif // GULLIVER_HOST_PSEUDALIS_H_

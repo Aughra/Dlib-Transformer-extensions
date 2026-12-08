@@ -12,7 +12,7 @@
 #include "zip/deflate.h"
 #include "zip/zip_archive.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
 
     namespace

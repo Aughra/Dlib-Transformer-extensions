@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_HOST_VAULT_H_
-#define ANONYMISATION_HOST_VAULT_H_
+#ifndef PSEUDALIS_HOST_VAULT_H_
+#define PSEUDALIS_HOST_VAULT_H_
 
 #include <string>
 #include <vector>
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     class vault
     {
@@ -52,4 +52,4 @@ namespace gulliver::anonymisation
     };
 }
 
-#endif // ANONYMISATION_HOST_VAULT_H_
+#endif // PSEUDALIS_HOST_VAULT_H_

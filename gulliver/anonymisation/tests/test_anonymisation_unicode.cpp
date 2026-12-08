@@ -17,10 +17,10 @@
 #include "../common/unicode_text.h"
 #include "empreinte.h"
 
-// Anonymisation vit dans gulliver::anonymisation depuis 4.1.0 (un seul code avec Gulliver).
-namespace anonymisation = gulliver::anonymisation;
+// Anonymisation vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+namespace pseudalis = gulliver::pseudalis;
 
-namespace a = anonymisation::unicode;
+namespace a = pseudalis::unicode;
 
 namespace
 {

@@ -22,10 +22,10 @@ namespace gulliver
             Les images des documents décrites par le moteur de Gulliver lui-même, sans passer par son interface
             comme le faisait le service séparé de l'anonymisation, retiré en 4.0.0 : mêmes bornes, même consigne.
         */
-        class engine_describer : public anonymisation::picture_describer
+        class engine_describer : public pseudalis::picture_describer
         {
         public:
-            engine_describer(anonymisation_host::describe_fn describe, std::function<std::string()> model)
+            engine_describer(pseudalis_host::describe_fn describe, std::function<std::string()> model)
                 : describe_(std::move(describe)), model_(std::move(model))
             {
             }
@@ -76,7 +76,7 @@ namespace gulliver
             void stop() { stopping_ = true; }
 
         private:
-            anonymisation_host::describe_fn describe_;
+            pseudalis_host::describe_fn describe_;
             std::function<std::string()> model_;
             std::atomic<bool> enabled_{ true };
             std::atomic<bool> stopping_{ false };
@@ -86,37 +86,37 @@ namespace gulliver
         const std::string prefix = "/anonymisation";
     }
 
-    struct anonymisation_host::impl
+    struct pseudalis_host::impl
     {
-        std::unique_ptr<anonymisation::service> svc;
+        std::unique_ptr<pseudalis::service> svc;
         std::shared_ptr<engine_describer> describer;
         // Vrai d'open() à close() : les routes gardent le service fermé, sans plus s'en servir.
         std::atomic<bool> open{ false };
         std::string reason = "the anonymisation is not open";
     };
 
-    anonymisation_host::anonymisation_host() : p_(new impl()) {}
+    pseudalis_host::pseudalis_host() : p_(new impl()) {}
 
-    anonymisation_host::~anonymisation_host()
+    pseudalis_host::~pseudalis_host()
     {
         close();
     }
 
-    bool anonymisation_host::open(describe_fn describe, std::function<std::string()> image_model, std::function<void()> restart)
+    bool pseudalis_host::open(describe_fn describe, std::function<std::string()> image_model, std::function<void()> restart)
     {
         // L'anonymisation s'ouvre quand son dossier existe dans celui de Gulliver (8.0.0) : rien ne le crée, si bien
         // que les services d'essai, qui ont leur propre dossier de données, n'y touchent jamais.
-        const std::string folder = anonymisation::data_dir();
+        const std::string folder = pseudalis::data_dir();
         if (!gulliver::dir_exists(folder))
         {
             p_->reason = "no folder " + folder + " (create it to open the anonymisation)";
             return false;
         }
-        std::unique_ptr<anonymisation::service> svc(new anonymisation::service());
+        std::unique_ptr<pseudalis::service> svc(new pseudalis::service());
         auto describer = std::make_shared<engine_describer>(std::move(describe), std::move(image_model));
         svc->set_describer(describer);
         // Un redémarrage que l'anonymisation demande (réglages) redémarre Gulliver, une fois ; un arrêt ordinaire, rien.
-        anonymisation::service* raw = svc.get();
+        pseudalis::service* raw = svc.get();
         auto fired = std::make_shared<std::atomic<bool>>(false);
         svc->set_stop_hook([raw, restart, fired]() {
             if (raw->restart_requested() && restart && !fired->exchange(true)) restart();
@@ -134,39 +134,39 @@ namespace gulliver
         return true;
     }
 
-    void anonymisation_host::close()
+    void pseudalis_host::close()
     {
         p_->open = false;
         if (p_->describer) p_->describer->stop();
         if (p_->svc) p_->svc->close();
     }
 
-    bool anonymisation_host::is_open() const
+    bool pseudalis_host::is_open() const
     {
         return p_->open;
     }
 
-    std::string anonymisation_host::reason() const
+    std::string pseudalis_host::reason() const
     {
         return p_->reason;
     }
 
-    bool anonymisation_host::is_route(const std::string& path)
+    bool pseudalis_host::is_route(const std::string& path)
     {
         return path == prefix || path.compare(0, prefix.size() + 1, prefix + "/") == 0;
     }
 
-    bool anonymisation_host::is_api(const std::string& path)
+    bool pseudalis_host::is_api(const std::string& path)
     {
         return path.compare(0, prefix.size() + 4, prefix + "/v1/") == 0;
     }
 
-    bool anonymisation_host::body_refused(const httplib::Request& req, httplib::Response& res)
+    bool pseudalis_host::body_refused(const httplib::Request& req, httplib::Response& res)
     {
-        return p_->svc && anonymisation::body_refused(req, res, *p_->svc, prefix);
+        return p_->svc && pseudalis::body_refused(req, res, *p_->svc, prefix);
     }
 
-    bool anonymisation_host::relay_text(const std::string& text, const std::function<bool()>& cancelled, std::string& answer,
+    bool pseudalis_host::relay_text(const std::string& text, const std::function<bool()>& cancelled, std::string& answer,
         std::string& error)
     {
         if (!p_->open)
@@ -174,7 +174,7 @@ namespace gulliver
             error = "the anonymisation is not open";
             return false;
         }
-        anonymisation::service& svc = *p_->svc;
+        pseudalis::service& svc = *p_->svc;
         // Une place de travail, comme la route ; attendue tant que la réponse du relais n'est pas annulée.
         while (!svc.work().acquire(std::chrono::milliseconds(250)))
         {
@@ -186,7 +186,7 @@ namespace gulliver
         }
         struct release_at_exit
         {
-            anonymisation::work_slots& w;
+            pseudalis::work_slots& w;
             ~release_at_exit() { w.release(); }
         } release{ svc.work() };
         gulliver::json out;
@@ -200,12 +200,12 @@ namespace gulliver
         return true;
     }
 
-    void anonymisation_host::install_routes(httplib::Server& srv)
+    void pseudalis_host::install_routes(httplib::Server& srv)
     {
         srv.Get(prefix, [](const httplib::Request&, httplib::Response& res) { res.set_redirect(prefix + "/"); });
         if (p_->svc)
         {
-            anonymisation::install_routes(srv, *p_->svc, prefix, false);
+            pseudalis::install_routes(srv, *p_->svc, prefix, false);
             return;
         }
         // Sans l'anonymisation, ses routes disent pourquoi plutôt qu'un 404.

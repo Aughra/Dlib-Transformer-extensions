@@ -2210,7 +2210,7 @@ namespace gulliver
                 la passerelle de Cloudflare, ni pour sa page.  Leurs corps sont ceux de l'anonymisation (fichiers envoyés en
                 multipart, jusqu'à la taille de ses réglages), vérifiés par lui.
             */
-            if (anonymisation_host::is_route(req.path))
+            if (pseudalis_host::is_route(req.path))
             {
                 if (is_remote(req))
                 {
@@ -2218,8 +2218,8 @@ namespace gulliver
                         "admin_required");
                     return httplib::Server::HandlerResponse::Handled;
                 }
-                if (anonymisation_host::is_api(req.path)
-                    && (!require_manager(*s, req, res) || s->anonymiser().body_refused(req, res)))
+                if (pseudalis_host::is_api(req.path)
+                    && (!require_manager(*s, req, res) || s->pseudalis().body_refused(req, res)))
                     return httplib::Server::HandlerResponse::Handled;
                 return httplib::Server::HandlerResponse::Unhandled;
             }
@@ -2296,7 +2296,7 @@ namespace gulliver
                     "data:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; "
                     "form-action 'none'");
             if (req.path.compare(0, 4, "/v1/") == 0 || req.path.compare(0, 11, "/gulliver/v1") == 0
-                || anonymisation_host::is_api(req.path))
+                || pseudalis_host::is_api(req.path))
                 res.set_header("Cache-Control", "no-store");
         });
         srv.set_exception_handler([](const httplib::Request& req, httplib::Response& res, std::exception_ptr ep) {
@@ -2317,7 +2317,7 @@ namespace gulliver
         });
 
         // L'anonymisation, sous /anonymisation (7.37.0, host/anonymisation.h).
-        s->anonymiser().install_routes(srv);
+        s->pseudalis().install_routes(srv);
 
         // Interface compatible OpenAI.
         srv.Get("/v1/models", [s](const httplib::Request&, httplib::Response& res) {
@@ -2508,7 +2508,7 @@ namespace gulliver
         // jamais par Internet.  Le service séparé de l'anonymisation n'existe plus (7.46.0, fusion, phase 3).
         srv.Get("/gulliver/v1/anonymisation", [s](const httplib::Request& req, httplib::Response& res) {
             json o = json::object();
-            o["inside"] = !is_remote(req) && s->anonymiser().is_open();
+            o["inside"] = !is_remote(req) && s->pseudalis().is_open();
             send_json(res, 200, o);
         });
         // Le carnet du portage (fork pour macOS, host/carnet.h) : son sommaire, puis un fichier de sa liste.

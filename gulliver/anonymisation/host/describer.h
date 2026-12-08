@@ -1,13 +1,13 @@
 // Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_HOST_DESCRIBER_H_
-#define ANONYMISATION_HOST_DESCRIBER_H_
+#ifndef PSEUDALIS_HOST_DESCRIBER_H_
+#define PSEUDALIS_HOST_DESCRIBER_H_
 
 #include <string>
 
 #include "../../common/json.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     /*
         Qui décrit les images des documents (Pseudalis 3.8.0) : Gulliver, qui ouvre Anonymisation dans son propre service,
@@ -47,4 +47,4 @@ namespace gulliver::anonymisation
     };
 }
 
-#endif // ANONYMISATION_HOST_DESCRIBER_H_
+#endif // PSEUDALIS_HOST_DESCRIBER_H_

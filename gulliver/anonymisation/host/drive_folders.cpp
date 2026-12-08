@@ -61,7 +61,7 @@
 #include "keys.h"
 #include "service.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {

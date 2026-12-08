@@ -1331,7 +1331,7 @@ namespace gulliver
 
     json relay_service::pseudonymization_status()
     {
-        json j = anonymisation_.status();
+        json j = pseudalis_.status();
         j["memory"] = memory_.stats();
         return j;
     }
@@ -1426,7 +1426,7 @@ namespace gulliver
                 {
                     if (p.image || p.text.empty()) continue;
                     std::string out, error;
-                    if (j->control.cancelled() || !memory_.protect(p.text, false, anonymisation_, &j->control, out,
+                    if (j->control.cancelled() || !memory_.protect(p.text, false, pseudalis_, &j->control, out,
                             values, error))
                     {
                         const bool cancelled = j->control.cancelled();

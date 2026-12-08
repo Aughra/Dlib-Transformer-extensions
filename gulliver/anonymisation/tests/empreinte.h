@@ -1,7 +1,7 @@
 // Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_TESTS_EMPREINTE_H_
-#define ANONYMISATION_TESTS_EMPREINTE_H_
+#ifndef PSEUDALIS_TESTS_EMPREINTE_H_
+#define PSEUDALIS_TESTS_EMPREINTE_H_
 
 /*
     L'empreinte d'une suite de résultats (fusion, phase 3, étape 3.2) : un SHA-256 de chaque résultat, précédé de
@@ -77,4 +77,4 @@ namespace anonymisation_tests
     };
 }
 
-#endif // ANONYMISATION_TESTS_EMPREINTE_H_
+#endif // PSEUDALIS_TESTS_EMPREINTE_H_

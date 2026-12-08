@@ -27,7 +27,7 @@
 #include "../common/commun.h"
 
 using namespace gulliver;
-using namespace gulliver::anonymisation;
+using namespace gulliver::pseudalis;
 
 namespace
 {

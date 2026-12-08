@@ -1,11 +1,11 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_HOST_PROXY_H_
-#define ANONYMISATION_HOST_PROXY_H_
+#ifndef PSEUDALIS_HOST_PROXY_H_
+#define PSEUDALIS_HOST_PROXY_H_
 
 #include <string>
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     struct proxy_address
     {
@@ -22,4 +22,4 @@ namespace gulliver::anonymisation
     bool valid_proxy_setting(const std::string& setting);
 }
 
-#endif // ANONYMISATION_HOST_PROXY_H_
+#endif // PSEUDALIS_HOST_PROXY_H_

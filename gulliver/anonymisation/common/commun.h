@@ -1,12 +1,12 @@
 // Copyright (C) 2026  papy cyber
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef GULLIVER_ANONYMISATION_COMMON_COMMUN_H_
-#define GULLIVER_ANONYMISATION_COMMON_COMMUN_H_
+#ifndef GULLIVER_PSEUDALIS_COMMON_COMMUN_H_
+#define GULLIVER_PSEUDALIS_COMMON_COMMUN_H_
 
 /*
     Ce que l'anonymisation prend du code commun de Gulliver (Pseudalis 4.1.0, demande de l'humain du 2026-12-03 : un seul
     code pour les deux) : le JSON, le journal, la plate-forme, les erreurs à montrer et le chiffrement sont ceux de
-    Gulliver (common/, host/), et l'anonymisation vit dans gulliver::anonymisation, où ils se lisent sans préfixe.
+    Gulliver (common/, host/), et l'anonymisation vit dans gulliver::pseudalis, où ils se lisent sans préfixe.
 
     Seuls deux points restent à Anonymisation, parce qu'il partage le service de Gulliver sans partager ses fichiers :
       - son journal, un autre exemplaire du journal de Gulliver, écrit dans son dossier (logs/service.log) ;
@@ -19,7 +19,7 @@
 #include "../../common/log.h"
 #include "../../common/platform.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
 
     // Le journal de l'anonymisation, distinct de celui de Gulliver (log_file::instance()).
@@ -36,4 +36,4 @@ namespace gulliver::anonymisation
 
 }
 
-#endif // GULLIVER_ANONYMISATION_COMMON_COMMUN_H_
+#endif // GULLIVER_PSEUDALIS_COMMON_COMMUN_H_

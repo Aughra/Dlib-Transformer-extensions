@@ -22,8 +22,8 @@
 #include "../common/version.h"
 #include "../engine/archives.h"
 
-// Anonymisation vit dans gulliver::anonymisation depuis 4.1.0 (un seul code avec Gulliver).
-namespace anonymisation = gulliver::anonymisation;
+// Anonymisation vit dans gulliver::pseudalis depuis 4.1.0 (un seul code avec Gulliver).
+namespace pseudalis = gulliver::pseudalis;
 
 using gulliver::json;
 
@@ -159,11 +159,11 @@ namespace
 
 int main()
 {
-    CHECK(psd_api_version() == ANONYMISATION_ENGINE_API_VERSION);
+    CHECK(psd_api_version() == PSEUDALIS_ENGINE_API_VERSION);
     // La version et le build, que le service exige identiques aux siens.
     const std::string build = psd_build();
-    CHECK(build.compare(0, std::strlen(ANONYMISATION_VERSION "+"), ANONYMISATION_VERSION "+") == 0 &&
-          build.size() > std::strlen(ANONYMISATION_VERSION "+"));
+    CHECK(build.compare(0, std::strlen(PSEUDALIS_VERSION "+"), PSEUDALIS_VERSION "+") == 0 &&
+          build.size() > std::strlen(PSEUDALIS_VERSION "+"));
     psd_buffer err = { nullptr, 0 };
     CHECK(psd_create("short", 5, "{}", &err) == nullptr && err.data && std::strstr(err.data, "32 bytes"));
     psd_free(&err);
@@ -292,11 +292,11 @@ int main()
 
     // Une archive ZIP : documents protégés, images en texte, autres entrées laissées de côté, un TAR.GZ
     // à l'intérieur.
-    std::vector<anonymisation::archive_entry> inner(1);
+    std::vector<pseudalis::archive_entry> inner(1);
     inner[0].name = std::string(120, 'd') + "/note.txt";   // un nom plus long que ce que contient un en-tête TAR
     inner[0].data = "Note de Marie Curie, 12 rue des Lilas, 75005 Paris.\n";
-    const std::string tgz = anonymisation::write_archive(anonymisation::archive_kind::tar_gz, inner);
-    const std::vector<anonymisation::archive_entry> again = anonymisation::read_archive(anonymisation::archive_kind::tar_gz, tgz);
+    const std::string tgz = pseudalis::write_archive(pseudalis::archive_kind::tar_gz, inner);
+    const std::vector<pseudalis::archive_entry> again = pseudalis::read_archive(pseudalis::archive_kind::tar_gz, tgz);
     CHECK(again.size() == 1 && again[0].name == inner[0].name && again[0].data == inner[0].data);
     psd::zip_archive_writer w;
     w.add("dossier/", "", false);
@@ -317,8 +317,8 @@ int main()
         CHECK(z.contains("dossier/photo (2).png.txt") || z.contains("dossier/photo.png (2).txt"));
         CHECK(z.read("dossier/photo.png.txt") == "already there");
         CHECK(z.read("dossier/lettre.txt").find("Dupont") == std::string::npos);
-        const std::vector<anonymisation::archive_entry> t =
-            anonymisation::read_archive(anonymisation::archive_kind::tar_gz, z.read("archive.tar.gz"));
+        const std::vector<pseudalis::archive_entry> t =
+            pseudalis::read_archive(pseudalis::archive_kind::tar_gz, z.read("archive.tar.gz"));
         CHECK(t.size() == 1 && t[0].name == inner[0].name && t[0].data.find("Curie") == std::string::npos);
         /* Chaque entrée écrite, grâce à laquelle une copie extraite de l'archive est reconnue : ses
            chemins dans les deux archives, le SHA-256 de ce qui a été écrit et son type, les entrées
@@ -353,21 +353,21 @@ int main()
         CHECK(z.read("dossier/lettre.txt") == letter);
         // Le fichier texte de l'image, qu'aucune restauration ne rend, quitte l'archive.
         CHECK(res["report"]["pictures_removed"].as_int() == 1 && z.read("dossier/photo.png.txt") == "already there");
-        for (const anonymisation::archive_entry& x : anonymisation::read_archive(anonymisation::archive_kind::zip, back))
+        for (const pseudalis::archive_entry& x : pseudalis::read_archive(pseudalis::archive_kind::zip, back))
             CHECK(x.data.find("[Image@") == std::string::npos);
-        const std::vector<anonymisation::archive_entry> t =
-            anonymisation::read_archive(anonymisation::archive_kind::tar_gz, z.read("archive.tar.gz"));
+        const std::vector<pseudalis::archive_entry> t =
+            pseudalis::read_archive(pseudalis::archive_kind::tar_gz, z.read("archive.tar.gz"));
         CHECK(t.size() == 1 && t[0].data == inner[0].data);
     }
 
     // Une restauration garde telles quelles les entrées d'un autre type, et lit un texte sous
     // n'importe quel nom.
     {
-        std::vector<anonymisation::archive_entry> entries = anonymisation::read_archive(anonymisation::archive_kind::zip, out);
+        std::vector<pseudalis::archive_entry> entries = pseudalis::read_archive(pseudalis::archive_kind::zip, out);
         std::string tagged;
-        for (const anonymisation::archive_entry& x : entries)
+        for (const pseudalis::archive_entry& x : entries)
             if (x.name == "dossier/lettre.txt") tagged = x.data;
-        anonymisation::archive_entry tool, script;
+        pseudalis::archive_entry tool, script;
         tool.name = "outil.exe";
         tool.data = std::string("MZ\x90\0\x03\0\0\0", 8) + std::string(64, '\0');
         script.name = "dossier/script.py";
@@ -375,7 +375,7 @@ int main()
         entries.push_back(tool);
         entries.push_back(script);
         std::string zback;
-        CHECK(process(e, "restore", "envoi.zip", anonymisation::write_archive(anonymisation::archive_kind::zip, entries), res,
+        CHECK(process(e, "restore", "envoi.zip", pseudalis::write_archive(pseudalis::archive_kind::zip, entries), res,
                       zback));
         const psd::zip_archive_reader z(zback);
         CHECK(z.contains("outil.exe") && z.read("outil.exe") == tool.data);

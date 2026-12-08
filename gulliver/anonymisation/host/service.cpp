@@ -21,7 +21,7 @@
 #include "drive.h"
 #include "keys.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {
@@ -201,7 +201,7 @@ namespace gulliver::anonymisation
     {
         started_ = now_unix();
         program_dir_ = executable_dir();
-        data_dir_ = anonymisation::data_dir();
+        data_dir_ = pseudalis::data_dir();
         std::string e;
         if (!secure_folder(data_dir_, e))
         {
@@ -223,7 +223,7 @@ namespace gulliver::anonymisation
         }
         make_dirs(join_path(data_dir_, "logs"));
         journal().open(join_path(join_path(data_dir_, "logs"), "service.log"));
-        log_info("service: " + std::string(ANONYMISATION_FULL_NAME) + " " + ANONYMISATION_VERSION + " starts, data in " +
+        log_info("service: " + std::string(PSEUDALIS_FULL_NAME) + " " + PSEUDALIS_VERSION + " starts, data in " +
                  data_dir_);
         settings_.reset(new settings_store(join_path(data_dir_, "settings.json")));
         const host_settings st = settings_->get();
@@ -360,11 +360,11 @@ namespace gulliver::anonymisation
     json service::status()
     {
         json j = json::object();
-        j["product"] = ANONYMISATION_PRODUCT_NAME;
-        j["edition"] = ANONYMISATION_EDITION;
-        j["version"] = ANONYMISATION_VERSION;
-        j["copyright"] = ANONYMISATION_COPYRIGHT;
-        j["author"] = ANONYMISATION_AUTHOR_NAME;
+        j["product"] = PSEUDALIS_PRODUCT_NAME;
+        j["edition"] = PSEUDALIS_EDITION;
+        j["version"] = PSEUDALIS_VERSION;
+        j["copyright"] = PSEUDALIS_COPYRIGHT;
+        j["author"] = PSEUDALIS_AUTHOR_NAME;
         j["started"] = iso_time(started_);
         j["port"] = port_;
         j["language"] = language();

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_HOST_KEYS_H_
-#define ANONYMISATION_HOST_KEYS_H_
+#ifndef PSEUDALIS_HOST_KEYS_H_
+#define PSEUDALIS_HOST_KEYS_H_
 
 #include <string>
 
@@ -17,7 +17,7 @@
     copie ou de déplacer l'installation vers un autre ordinateur.
 */
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     struct key_set
     {
@@ -68,4 +68,4 @@ namespace gulliver::anonymisation
     std::string to_hex(const std::string& bytes);
 }
 
-#endif // ANONYMISATION_HOST_KEYS_H_
+#endif // PSEUDALIS_HOST_KEYS_H_

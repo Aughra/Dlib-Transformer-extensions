@@ -8,7 +8,7 @@
 #include <cctype>
 #include <cstdlib>
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {

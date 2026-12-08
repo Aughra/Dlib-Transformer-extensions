@@ -11,7 +11,7 @@
 # Dossier de build par défaut : build/macos-gulliver à la racine du dépôt, la construction unique de Gulliver, dont
 # Anonymisation fait partie depuis 4.0.11.  Les tests du moteur et de l'hôte passent d'abord ;
 # un service d'essai de Gulliver tourne ensuite, avec un dossier de données de l'anonymisation à lui, sur le port
-# 18444 (ANONYMISATION_TEST_PORT), anonymise et restaure par son interface un texte, un fichier CSV, un
+# 18444 (PSEUDALIS_TEST_PORT), anonymise et restaure par son interface un texte, un fichier CSV, un
 # nom et l'archive d'un dossier telle que l'application web l'envoie, puis des fichiers et un dossier
 # par son lecteur, dont les originaux reviennent par l'interface, une archive extraite sur le
 # lecteur, une archive dont l'original a été oublié qui revient et les copies d'un fichier,
@@ -26,7 +26,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SOURCE=$(cd "$HERE/.." && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
 BUILD=${1:-$ROOT/build/macos-gulliver}
-PORT=${ANONYMISATION_TEST_PORT:-18444}
+PORT=${PSEUDALIS_TEST_PORT:-18444}
 WORK=$(mktemp -d)
 RESULTS=()
 FAILED=0

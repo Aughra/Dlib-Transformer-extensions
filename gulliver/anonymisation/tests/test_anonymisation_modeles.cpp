@@ -23,7 +23,7 @@
 #include "../engine/privacy/pii_recognizers.h"
 #include "empreinte.h"
 
-#include ANONYMISATION_MODELS_HEADER
+#include PSEUDALIS_MODELS_HEADER
 
 namespace
 {

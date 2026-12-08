@@ -506,8 +506,8 @@ namespace gulliver
         }
         // L'anonymisation, avant les routes qui la servent (7.37.0) : sans son dossier (anonymisation/ dans celui de
         // Gulliver, 8.0.0), ou quand ce dossier ou son moteur ne s'ouvre pas, Gulliver continue sans elle, et ses routes disent pourquoi.
-        anonymisation_.reset(new anonymisation_host());
-        if (anonymisation_->open(
+        pseudalis_.reset(new pseudalis_host());
+        if (pseudalis_->open(
                 [this](const std::string& data_url, const std::string& system, const std::atomic<bool>& cancelled,
                     std::string& description, std::string& error) {
                     return describe_image(data_url, cancelled, description, error, system);
@@ -516,17 +516,17 @@ namespace gulliver
                 [this]() { request_restart(); }))
             log_info("anonymisation: open, data in " + join_path(data_dir(), "anonymisation"));
         else
-            log_info("anonymisation: not open: " + anonymisation_->reason());
+            log_info("anonymisation: not open: " + pseudalis_->reason());
         // Les textes pseudonymisés du relais passent par elle quand elle est ouverte, sans HTTPS (7.38.0).
         {
-            anonymisation_client::direct_access d;
-            anonymisation_host* a = anonymisation_.get();
+            pseudalis_client::direct_access d;
+            pseudalis_host* a = pseudalis_.get();
             d.available = [a]() { return a->is_open(); };
             d.anonymize = [a](const std::string& text, cancellable* cancel, std::string& answer, std::string& error) {
                 return a->relay_text(text, [cancel]() { return cancel && cancel->cancelled(); }, answer, error);
             };
             std::lock_guard<std::mutex> lock(server_m_);
-            relay_->set_anonymisation_direct(std::move(d));
+            relay_->set_pseudalis_direct(std::move(d));
         }
         install_routes(*server_, *this);
         start_lan_server(settings_->get());
@@ -571,7 +571,7 @@ namespace gulliver
         if (background_.joinable()) background_.join();
         if (library_.joinable()) library_.join();
         if (lan_thread_.joinable()) lan_thread_.join();
-        if (anonymisation_) anonymisation_->close();
+        if (pseudalis_) pseudalis_->close();
         std::unique_ptr<model_manager> models;
         {
             std::lock_guard<std::mutex> lock(server_m_);

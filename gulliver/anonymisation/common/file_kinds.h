@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_COMMON_FILE_KINDS_H_
-#define ANONYMISATION_COMMON_FILE_KINDS_H_
+#ifndef PSEUDALIS_COMMON_FILE_KINDS_H_
+#define PSEUDALIS_COMMON_FILE_KINDS_H_
 
 #include <algorithm>
 #include <cctype>
@@ -18,7 +18,7 @@
     nom sans extension va au moteur, qui prend son contenu pour ce qu'il est.
 */
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     enum class name_kind { unsupported, document, picture, archive };
 
@@ -155,4 +155,4 @@ namespace gulliver::anonymisation
     }
 }
 
-#endif // ANONYMISATION_COMMON_FILE_KINDS_H_
+#endif // PSEUDALIS_COMMON_FILE_KINDS_H_

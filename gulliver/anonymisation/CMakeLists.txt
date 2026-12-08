@@ -26,30 +26,30 @@ set_property(DIRECTORY PROPERTY LINK_LIBRARIES "")
 
 # Les modèles du détecteur : l'en-tête qu'écrit l'exemple slm_document_anonymizer_ex de dlib (« embed », après un
 # entraînement), copié dans engine/modeles (3.3) ; le remplacer par celui d'un nouvel entraînement.
-set(ANONYMISATION_MODELS_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/engine/modeles/slm_document_anonymizer_ex.h" CACHE FILEPATH
+set(PSEUDALIS_MODELS_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/engine/modeles/slm_document_anonymizer_ex.h" CACHE FILEPATH
    "Header of the models compiled into the engines (slm_document_anonymizer_ex embed)")
-if (NOT EXISTS "${ANONYMISATION_MODELS_HEADER}")
-   message(FATAL_ERROR "No models header at ${ANONYMISATION_MODELS_HEADER}: set ANONYMISATION_MODELS_HEADER")
+if (NOT EXISTS "${PSEUDALIS_MODELS_HEADER}")
+   message(FATAL_ERROR "No models header at ${PSEUDALIS_MODELS_HEADER}: set PSEUDALIS_MODELS_HEADER")
 endif()
 
 # Le build du moteur, nouveau à chaque configuration de l'arbre de build : psd_build() le donne avec la version,
 # et Gulliver l'écrit dans le journal de l'anonymisation au démarrage (le chargeur vérifie la version de l'interface).
-string(TIMESTAMP ANONYMISATION_BUILD_TIME "%Y%m%d%H%M%S" UTC)
-string(RANDOM LENGTH 8 ALPHABET "0123456789abcdef" ANONYMISATION_BUILD_RANDOM)
-set(ANONYMISATION_BUILD_STAMP "${ANONYMISATION_BUILD_TIME}-${ANONYMISATION_BUILD_RANDOM}")
-set(ANONYMISATION_GENERATED ${CMAKE_BINARY_DIR}/generated/anonymisation)
-configure_file(cmake/build_stamp.h.in ${ANONYMISATION_GENERATED}/build_stamp.h @ONLY)
+string(TIMESTAMP PSEUDALIS_BUILD_TIME "%Y%m%d%H%M%S" UTC)
+string(RANDOM LENGTH 8 ALPHABET "0123456789abcdef" PSEUDALIS_BUILD_RANDOM)
+set(PSEUDALIS_BUILD_STAMP "${PSEUDALIS_BUILD_TIME}-${PSEUDALIS_BUILD_RANDOM}")
+set(PSEUDALIS_GENERATED ${CMAKE_BINARY_DIR}/generated/anonymisation)
+configure_file(cmake/build_stamp.h.in ${PSEUDALIS_GENERATED}/build_stamp.h @ONLY)
 
 # Depuis 4.0.7 (phase 2 de la fusion, étape 2.7), le moteur ne compile plus une ligne de dlib.
-set(ANONYMISATION_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp)
-set(ANONYMISATION_ENGINE_DEFINITIONS ANONYMISATION_ENGINE_BUILD "ANONYMISATION_MODELS_HEADER=\"${ANONYMISATION_MODELS_HEADER}\"")
+set(PSEUDALIS_ENGINE_SOURCES engine/engine.cpp engine/archives.cpp engine/engine_api.cpp)
+set(PSEUDALIS_ENGINE_DEFINITIONS PSEUDALIS_ENGINE_BUILD "PSEUDALIS_MODELS_HEADER=\"${PSEUDALIS_MODELS_HEADER}\"")
 
 # Le moteur, en bibliothèque à part (3.7.0) : lib/libgulliver-anonymisation.dylib, à côté du service qui la charge.  Ses
 # symboles restent cachés, sauf les fonctions psd_* de engine_api.h.  Sans dlib depuis 4.0.7.
 function(anonymisation_engine target dir)
-   add_library(${target} SHARED ${ARGN} ${ANONYMISATION_ENGINE_SOURCES})
-   target_include_directories(${target} PRIVATE ${ANONYMISATION_GENERATED})
-   target_compile_definitions(${target} PRIVATE ${ANONYMISATION_ENGINE_DEFINITIONS})
+   add_library(${target} SHARED ${ARGN} ${PSEUDALIS_ENGINE_SOURCES})
+   target_include_directories(${target} PRIVATE ${PSEUDALIS_GENERATED})
+   target_compile_definitions(${target} PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
    target_compile_options(${target} PRIVATE ${GULLIVER_WARNINGS})
    target_link_libraries(${target} PRIVATE Threads::Threads z)
    set_target_properties(${target} PROPERTIES CXX_VISIBILITY_PRESET hidden C_VISIBILITY_PRESET hidden
@@ -63,7 +63,7 @@ anonymisation_engine(anonymisation-engine ${CMAKE_BINARY_DIR}/bin/lib)
 add_library(anonymisation_common STATIC common/commun.cpp)
 target_compile_options(anonymisation_common PRIVATE ${GULLIVER_WARNINGS})
 target_link_libraries(anonymisation_common PUBLIC gulliver_common)
-set(ANONYMISATION_GULLIVER_CRYPTO ${CMAKE_CURRENT_SOURCE_DIR}/../host/crypto.cpp)
+set(PSEUDALIS_GULLIVER_CRYPTO ${CMAKE_CURRENT_SOURCE_DIR}/../host/crypto.cpp)
 
 # Place un programme de l'anonymisation avec ceux de Gulliver : tests/ ou tools/.
 function(anonymisation_program target dir)
@@ -74,21 +74,21 @@ endfunction()
 
 if (GULLIVER_TESTS)
    # Le moteur, compilé dans le test.
-   add_executable(test_anonymisation_engine tests/test_anonymisation_engine.cpp ${ANONYMISATION_ENGINE_SOURCES})
-   target_include_directories(test_anonymisation_engine PRIVATE ${ANONYMISATION_GENERATED})
-   target_compile_definitions(test_anonymisation_engine PRIVATE ${ANONYMISATION_ENGINE_DEFINITIONS})
+   add_executable(test_anonymisation_engine tests/test_anonymisation_engine.cpp ${PSEUDALIS_ENGINE_SOURCES})
+   target_include_directories(test_anonymisation_engine PRIVATE ${PSEUDALIS_GENERATED})
+   target_compile_definitions(test_anonymisation_engine PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
    target_link_libraries(test_anonymisation_engine PRIVATE Threads::Threads z)
    anonymisation_program(test_anonymisation_engine tests)
    # Le coffre, les clés, le magasin et les réglages du service.
    add_executable(test_anonymisation_host tests/test_anonymisation_host.cpp host/vault.cpp host/keys.cpp host/store.cpp
-      ${ANONYMISATION_GULLIVER_CRYPTO} host/settings.cpp)
-   target_include_directories(test_anonymisation_host PRIVATE ${ANONYMISATION_GENERATED})
+      ${PSEUDALIS_GULLIVER_CRYPTO} host/settings.cpp)
+   target_include_directories(test_anonymisation_host PRIVATE ${PSEUDALIS_GENERATED})
    target_link_libraries(test_anonymisation_host PRIVATE anonymisation_common gulliver_sqlite "-framework Security" "-framework CoreFoundation")
    anonymisation_program(test_anonymisation_host tests)
    # Les primitives de chiffrement venues de macOS (3.5.0) : l'empreinte de leurs résultats, égale à celle de dlib et de
    # Mbed TLS sur les mêmes entrées (sans eux depuis la phase 3, tests/empreinte.h).
    add_executable(test_anonymisation_crypto tests/test_anonymisation_crypto.cpp host/keys.cpp
-      ${ANONYMISATION_GULLIVER_CRYPTO})
+      ${PSEUDALIS_GULLIVER_CRYPTO})
    target_link_libraries(test_anonymisation_crypto PRIVATE anonymisation_common "-framework Security" "-framework CoreFoundation")
    anonymisation_program(test_anonymisation_crypto tests)
    # Les outils de texte copiés de dlib/privacy (3.6.0) : l'empreinte de leurs résultats, égale à celle de l'original
@@ -103,7 +103,7 @@ if (GULLIVER_TESTS)
    # Les deux modèles appris du moteur (marqueur de séquences, modèle des passages) : l'empreinte de leurs passages,
    # égale à celle de dlib sur les mêmes textes, confiance au bit près (4.0.5, phase 2 ; sans dlib depuis la phase 3).
    add_executable(test_anonymisation_modeles tests/test_anonymisation_modeles.cpp)
-   target_compile_definitions(test_anonymisation_modeles PRIVATE ${ANONYMISATION_ENGINE_DEFINITIONS})
+   target_compile_definitions(test_anonymisation_modeles PRIVATE ${PSEUDALIS_ENGINE_DEFINITIONS})
    target_link_libraries(test_anonymisation_modeles PRIVATE z)
    anonymisation_program(test_anonymisation_modeles tests)
    # Les petits travaux de tools/test_macos.sh (3.4.0, à la place de ses commandes Python) : JSON, adresses,
@@ -117,9 +117,9 @@ if (GULLIVER_TESTS)
    # demande, jamais livré) tire son hasard d'une suite figée, pour que deux versions donnent les mêmes octets.
    anonymisation_engine(anonymisation-engine-juge ${CMAKE_BINARY_DIR}/bin/lib/juge)
    set_target_properties(anonymisation-engine-juge PROPERTIES EXCLUDE_FROM_ALL ON)
-   target_compile_definitions(anonymisation-engine-juge PRIVATE ANONYMISATION_JUDGE_BUILD)
+   target_compile_definitions(anonymisation-engine-juge PRIVATE PSEUDALIS_JUDGE_BUILD)
    add_executable(anonymisation_juge tools/anonymisation_juge.cpp common/engine_loader.cpp)
-   target_include_directories(anonymisation_juge PRIVATE ${ANONYMISATION_GENERATED})
+   target_include_directories(anonymisation_juge PRIVATE ${PSEUDALIS_GENERATED})
    target_link_libraries(anonymisation_juge PRIVATE anonymisation_common)
    anonymisation_program(anonymisation_juge tools)
 endif()

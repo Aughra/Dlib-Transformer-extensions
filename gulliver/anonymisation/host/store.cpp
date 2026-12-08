@@ -8,7 +8,7 @@
 
 #include "../common/commun.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {

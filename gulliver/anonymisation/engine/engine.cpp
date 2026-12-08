@@ -26,12 +26,12 @@
     slm_document_anonymizer_ex (examples/slm_document_anonymizer_ex.h), dont le build donne le
     chemin.
 */
-#ifndef ANONYMISATION_MODELS_HEADER
-#define ANONYMISATION_MODELS_HEADER "slm_document_anonymizer_ex.h"
+#ifndef PSEUDALIS_MODELS_HEADER
+#define PSEUDALIS_MODELS_HEADER "slm_document_anonymizer_ex.h"
 #endif
-#include ANONYMISATION_MODELS_HEADER
+#include PSEUDALIS_MODELS_HEADER
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
 
     namespace
@@ -98,7 +98,7 @@ namespace gulliver::anonymisation
         */
         void split_extension(const std::string& base, std::string& stem, std::string& ext)
         {
-            ext = anonymisation::kind_of_name(base) == name_kind::unsupported ? std::string() : name_extension(base);
+            ext = pseudalis::kind_of_name(base) == name_kind::unsupported ? std::string() : name_extension(base);
             if (ext.size() >= base.size()) ext.clear();
             ext = base.substr(base.size() - ext.size());
             stem = base.substr(0, base.size() - ext.size());
@@ -1691,7 +1691,7 @@ namespace gulliver::anonymisation
 
     file_kind engine::kind_of_name(const std::string& name)
     {
-        switch (anonymisation::kind_of_name(name))
+        switch (pseudalis::kind_of_name(name))
         {
             case name_kind::document: return file_kind::document;
             case name_kind::picture: return file_kind::picture;

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_COMMON_ENGINE_API_H_
-#define ANONYMISATION_COMMON_ENGINE_API_H_
+#ifndef PSEUDALIS_COMMON_ENGINE_API_H_
+#define PSEUDALIS_COMMON_ENGINE_API_H_
 
 /*
     L'interface des bibliothèques du moteur : anonymisation-engine.dll, construite pour tout
@@ -77,7 +77,7 @@
 #define PSD_API __attribute__((visibility("default")))
 #define PSD_CALL
 
-#define ANONYMISATION_ENGINE_API_VERSION 5
+#define PSEUDALIS_ENGINE_API_VERSION 5
 
 #ifdef __cplusplus
 extern "C" {
@@ -150,4 +150,4 @@ PSD_API void PSD_CALL psd_free(psd_buffer* buffer);
 }
 #endif
 
-#endif // ANONYMISATION_COMMON_ENGINE_API_H_
+#endif // PSEUDALIS_COMMON_ENGINE_API_H_

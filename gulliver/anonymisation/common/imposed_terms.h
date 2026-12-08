@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_COMMON_IMPOSED_TERMS_H_
-#define ANONYMISATION_COMMON_IMPOSED_TERMS_H_
+#ifndef PSEUDALIS_COMMON_IMPOSED_TERMS_H_
+#define PSEUDALIS_COMMON_IMPOSED_TERMS_H_
 
 #include <cstddef>
 #include <set>
@@ -12,7 +12,7 @@
 
 #include "../../common/json.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     /*
         Les termes que les administrateurs imposent : le nom d'un client, d'un projet, d'un
@@ -59,7 +59,7 @@ namespace gulliver::anonymisation
     inline bool parse_imposed_terms(const json& list, std::vector<imposed_term>& terms, std::string& message,
                                     std::string& code, long long& index)
     {
-        using namespace anonymisation::unicode;
+        using namespace pseudalis::unicode;
         terms.clear();
         index = -1;
         if (!list.is_array())
@@ -141,4 +141,4 @@ namespace gulliver::anonymisation
     }
 }
 
-#endif // ANONYMISATION_COMMON_IMPOSED_TERMS_H_
+#endif // PSEUDALIS_COMMON_IMPOSED_TERMS_H_

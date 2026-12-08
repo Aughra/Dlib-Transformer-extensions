@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_HOST_SETTINGS_H_
-#define ANONYMISATION_HOST_SETTINGS_H_
+#ifndef PSEUDALIS_HOST_SETTINGS_H_
+#define PSEUDALIS_HOST_SETTINGS_H_
 
 #include <functional>
 #include <mutex>
@@ -9,7 +9,7 @@
 
 #include "../../common/json.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     struct host_settings
     {
@@ -90,4 +90,4 @@ namespace gulliver::anonymisation
     };
 }
 
-#endif // ANONYMISATION_HOST_SETTINGS_H_
+#endif // PSEUDALIS_HOST_SETTINGS_H_

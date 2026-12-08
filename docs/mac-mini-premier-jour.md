@@ -42,7 +42,7 @@ Pour le grand modèle à experts, le télécharger directement sur le Mac mini d
 
 ```sh
 GULLIVER_TEST_PORT=18453 bash gulliver/tools/test_macos.sh      # 60 étapes sur le M2 (accès réseau d'essai sur 18454)
-ANONYMISATION_TEST_PORT=18456 bash gulliver/anonymisation/tools/test_macos.sh   # 41 étapes
+PSEUDALIS_TEST_PORT=18456 bash gulliver/anonymisation/tools/test_macos.sh   # 41 étapes
 build/macos-gulliver/tests/test_metal                                             # noyaux Metal contre le processeur
 bash gulliver/tools/page_test/page_test.sh                      # ESLint et 131 vérifications de la page
 ```

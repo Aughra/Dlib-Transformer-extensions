@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_COMMON_IMPOSED_COLUMNS_H_
-#define ANONYMISATION_COMMON_IMPOSED_COLUMNS_H_
+#ifndef PSEUDALIS_COMMON_IMPOSED_COLUMNS_H_
+#define PSEUDALIS_COMMON_IMPOSED_COLUMNS_H_
 
 #include <cstddef>
 #include <set>
@@ -12,7 +12,7 @@
 
 #include "../../common/json.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     /*
         Les colonnes que les administrateurs imposent aux fichiers CSV à en-tête : la colonne des
@@ -62,7 +62,7 @@ namespace gulliver::anonymisation
     inline bool parse_imposed_columns(const json& list, std::vector<imposed_column>& columns, std::string& message,
                                       std::string& code, long long& index)
     {
-        using namespace anonymisation::unicode;
+        using namespace pseudalis::unicode;
         columns.clear();
         index = -1;
         if (!list.is_array())
@@ -140,4 +140,4 @@ namespace gulliver::anonymisation
     }
 }
 
-#endif // ANONYMISATION_COMMON_IMPOSED_COLUMNS_H_
+#endif // PSEUDALIS_COMMON_IMPOSED_COLUMNS_H_

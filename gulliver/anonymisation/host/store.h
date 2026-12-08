@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_HOST_STORE_H_
-#define ANONYMISATION_HOST_STORE_H_
+#ifndef PSEUDALIS_HOST_STORE_H_
+#define PSEUDALIS_HOST_STORE_H_
 
 #include <cstdint>
 #include <mutex>
@@ -14,7 +14,7 @@
 
 struct sqlite3;
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     struct file_record
     {
@@ -217,4 +217,4 @@ namespace gulliver::anonymisation
     };
 }
 
-#endif // ANONYMISATION_HOST_STORE_H_
+#endif // PSEUDALIS_HOST_STORE_H_

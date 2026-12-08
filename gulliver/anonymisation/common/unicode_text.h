@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_COMMON_UNICODE_TEXT_H_
-#define ANONYMISATION_COMMON_UNICODE_TEXT_H_
+#ifndef PSEUDALIS_COMMON_UNICODE_TEXT_H_
+#define PSEUDALIS_COMMON_UNICODE_TEXT_H_
 
 /*
     Les outils de texte de l'anonymisation, repris tels quels de dlib/privacy/unicode_text.h (Pseudalis 3.6.0) : le
@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace unicode
     {
@@ -389,4 +389,4 @@ namespace gulliver::anonymisation
     }
 }
 
-#endif // ANONYMISATION_COMMON_UNICODE_TEXT_H_
+#endif // PSEUDALIS_COMMON_UNICODE_TEXT_H_

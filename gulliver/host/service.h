@@ -24,7 +24,7 @@
 namespace httplib { class Server; }
 namespace gulliver { class tls_gate; }
 namespace gulliver { class relay_service; }
-namespace gulliver { class anonymisation_host; }
+namespace gulliver { class pseudalis_host; }
 
 namespace gulliver
 {
@@ -158,7 +158,7 @@ namespace gulliver
         // Le relais de l'inférence vers un moteur extérieur (relay.h, repris de l'original 1.0.23), fait par run().
         relay_service& relay() { return *relay_; }
         // L'anonymisation (anonymisation.h, 7.37.0), ouverte par run() quand son dossier existe (8.0.0).
-        anonymisation_host& anonymiser() { return *anonymisation_; }
+        pseudalis_host& pseudalis() { return *pseudalis_; }
         /*
             Le relais tel que l'interface le donne (relay_description()), avec image_mode : "sent"
             quand les images partent vers le modèle extérieur, "described" quand un modèle du Mac
@@ -389,7 +389,7 @@ namespace gulliver
         // Fait après les réglages par run(), et détruit avant le moteur, dont ses images se servent.
         std::unique_ptr<relay_service> relay_;
         // Faite par run() avant les routes, fermée après l'arrêt du serveur et des tâches de fond.
-        std::unique_ptr<anonymisation_host> anonymisation_;
+        std::unique_ptr<pseudalis_host> pseudalis_;
         // Écrit une fois par start_engines(), puis lu par les routes une fois engines_ready_
         // vrai.
         std::vector<engine_candidate> candidates_;

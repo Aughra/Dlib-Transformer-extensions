@@ -1,3 +1,57 @@
+## 2026-12-08 — Retour à « Pseudalis », étape 1 : les identifiants du code
+
+- **Quoi** : première des sept étapes du retour au nom **Pseudalis** (décision de l'humain du 2026-12-06, accord
+  de reprise du 2026-12-08). Seuls les **identifiants du code** changent ; les noms de cibles, de fichiers et de
+  chemins restent pour l'étape 2, les routes et en-têtes pour l'étape 3, les signatures pour l'étape 4.
+- **Fait, par groupes, chacun suivi d'une compilation** :
+
+  | Groupe | Changement | Occurrences |
+  |---|---|---|
+  | 1 | gardes d'en-tête `ANONYMISATION_*_H_` → `PSEUDALIS_*_H_` (y compris `GULLIVER_HOST_ANONYMISATION_H_` et le gabarit `build_stamp.h.in`) | 59 |
+  | 2 | variables CMake et d'environnement : `PSEUDALIS_ENGINE_SOURCES`, `PSEUDALIS_MODELS_HEADER`, `PSEUDALIS_TEST_PORT`, `GULLIVER_PSEUDALIS_ENGINE`… | 83 |
+  | 3 | macros du préprocesseur restées dans les fichiers du module (`PSEUDALIS_VERSION`, `_FULL_NAME`, `_EDITION`…) | 19 |
+  | 4 | espace de noms `gulliver::pseudalis`, classes `pseudalis_host` et `pseudalis_client`, membres `pseudalis_`, accesseur `pseudalis()`, `set_pseudalis_direct`, mode de test `old_pseudalis` | 115 + 62 |
+
+  « Pseudaliser » n'étant pas un mot, l'accesseur `service::anonymiser()` devient `service::pseudalis()`.
+- **Deux pièges rencontrés, qui valent d'être notés** :
+  1. **Le cache CMake gardait les anciennes entrées de l'époque Pseudalis.** La configuration a échoué sur
+     « No models header at …/gulliver/pseudalis/engine/modeles/… » : `PSEUDALIS_MODELS_HEADER` existait encore dans
+     `CMakeCache.txt`, avec la valeur d'avant le 3 décembre, et CMake l'a retrouvée au lieu d'en créer une neuve.
+     Revenir à un ancien nom réveille les vieilles entrées de cache. Résolu par `cmake -U "PSEUDALIS_*"
+     -U "pseudalis_*"`. **À prévoir aux étapes suivantes.**
+  2. **Les usages non qualifiés de l'espace de noms** (`anonymisation::engine`, 62 occurrences) n'étaient pas
+     couverts par le motif `gulliver::anonymisation` : la compilation les a tous signalés d'un coup, ce qui est
+     précisément ce que le découpage en groupes devait produire.
+- **Les commandes des documents ont été corrigées dans la même étape**, bien que le plan place les documents en
+  étape 6 : `ANONYMISATION_TEST_PORT` est cité dans `CLAUDE.md`, le mémo, le guide du module et la fiche du
+  premier jour. Une commande citée qui ne marche plus est un défaut immédiat, et la règle « la documentation suit
+  le code » primait sur le découpage. La prose de ces documents attend bien l'étape 6.
+- **Ce qui reste, et pourquoi** (critère 4 du plan, pour que le tri soit jugeable) :
+  - **noms de cibles et de fichiers** (étape 2) : `anonymisation_essai`, `anonymisation_juge`,
+    `anonymisation_openapi`, `anonymisation_common`, `anonymisation_doc`, `anonymisation_tests`,
+    `test_anonymisation_{engine,host,crypto,unicode,outils,modeles}`, et tous les chemins
+    `gulliver/anonymisation/…` des `#include` et des `CMakeLists.txt` ;
+  - **routes et en-têtes** (étape 3) : `/anonymisation/`, `/anonymisation/v1`, `X-Anonymisation-*`, et le dossier
+    `web/anonymisation` où la page est copiée ;
+  - **signature de données** (étape 4) : `GulliverAnonymisationLayout`, le marqueur écrit **dans les PDF
+    produits** par le module (`engine/documents/pdf_text.h`, `pdf_rewrite.h`). Ce n'est pas un identifiant : le
+    changer rendrait méconnaissables les PDF déjà produits, y compris ceux que l'humain aurait gardés hors du
+    coffre. À traiter avec les sels, où le plan a vérifié qu'il n'y a rien à perdre côté données ;
+  - **mentions historiques**, qui ne se récrivent pas : les notes de version 8.0.0 et l'entrée du journal du
+    2026-12-03, qui décrivent le renommage inverse ;
+  - **le mot comme nom commun**, partout : « anonymise le texte », « anonymisé », « anonymiseur », « détecteurs
+    d'anonymisation ».
+- **Fichiers** : 50 fichiers de `gulliver/` (code, `CMakeLists.txt`, scripts de test), plus les quatre documents
+  pour leurs seules commandes ; `logs/plan-retour-pseudalis.md` (plan opérationnel de l'étape et ses trois
+  relectures).
+- **Pas d'incrément de version** : aucun comportement ne change, et le nom affiché ne bouge qu'à l'étape 6.
+- **Vérifié** : construction **sans erreur ni avertissement** ; les six tests du module au vert
+  (`test_anonymisation_engine` « all tests passed (baseline) », `_host`, `_crypto`, `_unicode`, `_outils` et
+  `_modeles` « identique à dlib, 0 différence ») ; **test complet de Gulliver : 0 échec, 136 contrôles**, dont les
+  41 étapes du module — ce qui prouve que `PSEUDALIS_TEST_PORT` est lu des deux côtés.
+
+---
+
 ## 2026-12-08 — Attendre la condition, non le chronomètre (sujet 1.11)
 
 - **Quoi** : l'étape « stop a long answer » du scénario `actions` du banc de la page attendait **2 500 ms fixes**

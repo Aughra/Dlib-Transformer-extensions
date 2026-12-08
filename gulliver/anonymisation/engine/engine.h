@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_ENGINE_ENGINE_H_
-#define ANONYMISATION_ENGINE_ENGINE_H_
+#ifndef PSEUDALIS_ENGINE_ENGINE_H_
+#define PSEUDALIS_ENGINE_ENGINE_H_
 
 #include <functional>
 #include <memory>
@@ -12,7 +12,7 @@
 #include "../common/imposed_terms.h"
 #include "../../common/json.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     /*
         Les types de fichiers que le moteur traite : les documents de dlib/privacy (texte brut,
@@ -291,4 +291,4 @@ namespace gulliver::anonymisation
     };
 }
 
-#endif // ANONYMISATION_ENGINE_ENGINE_H_
+#endif // PSEUDALIS_ENGINE_ENGINE_H_

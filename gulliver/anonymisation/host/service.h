@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_HOST_SERVICE_H_
-#define ANONYMISATION_HOST_SERVICE_H_
+#ifndef PSEUDALIS_HOST_SERVICE_H_
+#define PSEUDALIS_HOST_SERVICE_H_
 
 #include <atomic>
 #include <chrono>
@@ -26,7 +26,7 @@
 
 namespace httplib { class Server; struct Request; struct Response; }
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     class drive_host;
 
@@ -354,4 +354,4 @@ namespace gulliver::anonymisation
     void install_routes(httplib::Server& srv, service& svc, const std::string& prefix = std::string(), bool web = true);
 }
 
-#endif // ANONYMISATION_HOST_SERVICE_H_
+#endif // PSEUDALIS_HOST_SERVICE_H_

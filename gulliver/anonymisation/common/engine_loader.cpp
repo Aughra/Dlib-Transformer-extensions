@@ -13,7 +13,7 @@
 #include "commun.h"
 #include "version.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {
@@ -84,15 +84,15 @@ namespace gulliver::anonymisation
 
     std::string engine_library::default_path()
     {
-        // ANONYMISATION_ENGINE désigne une autre bibliothèque (les tests) ; sinon celle du dossier lib à côté du programme.
-        const char* env = std::getenv("GULLIVER_ANONYMISATION_ENGINE");
+        // PSEUDALIS_ENGINE désigne une autre bibliothèque (les tests) ; sinon celle du dossier lib à côté du programme.
+        const char* env = std::getenv("GULLIVER_PSEUDALIS_ENGINE");
         if (env && *env) return env;
         return join_path(join_path(executable_dir(), "lib"), "libgulliver-anonymisation.dylib");
     }
 
     bool engine_library::load(const std::string& path, std::string& error)
     {
-#ifdef ANONYMISATION_ENGINE_STATIC
+#ifdef PSEUDALIS_ENGINE_STATIC
         (void)error;
         api_version = psd_api_version;
         variant = psd_variant;
@@ -134,10 +134,10 @@ namespace gulliver::anonymisation
         get(set_columns, "psd_set_columns");
         get(alloc, "psd_alloc");
         get(free_buffer, "psd_free");
-        if (!all || api_version() != ANONYMISATION_ENGINE_API_VERSION)
+        if (!all || api_version() != PSEUDALIS_ENGINE_API_VERSION)
         {
             error = "the engine library " + path + " is not an engine of this version (interface " +
-                    std::to_string(ANONYMISATION_ENGINE_API_VERSION) + " expected)";
+                    std::to_string(PSEUDALIS_ENGINE_API_VERSION) + " expected)";
             create = nullptr;
             return false;
         }

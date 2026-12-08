@@ -3,7 +3,7 @@
 
 #include "commun.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
 
     log_file& journal()

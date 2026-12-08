@@ -166,7 +166,7 @@ namespace gulliver
         void stop();
 
         // Anonymisation ouvert dans le service (7.38.0) : les textes pseudonymisés passent par lui, sans HTTPS.
-        void set_anonymisation_direct(anonymisation_client::direct_access d) { anonymisation_.set_direct(std::move(d)); }
+        void set_pseudalis_direct(pseudalis_client::direct_access d) { pseudalis_.set_direct(std::move(d)); }
 
         /*!
             ensures
@@ -207,7 +207,7 @@ namespace gulliver
 
         settings_source settings_;
         image_describer describe_;
-        anonymisation_client anonymisation_;
+        pseudalis_client pseudalis_;
         pseudonym_memory memory_;
 
         std::mutex jobs_m_;

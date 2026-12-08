@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_ENGINE_ARCHIVES_H_
-#define ANONYMISATION_ENGINE_ARCHIVES_H_
+#ifndef PSEUDALIS_ENGINE_ARCHIVES_H_
+#define PSEUDALIS_ENGINE_ARCHIVES_H_
 
 #include <cstdint>
 #include <stdexcept>
@@ -14,7 +14,7 @@
     clair.
 */
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     enum class archive_kind { none, zip, tar, tar_gz };
 
@@ -72,4 +72,4 @@ namespace gulliver::anonymisation
     std::string gzip_decompress(const std::string& data, uint64_t max_size);
 }
 
-#endif // ANONYMISATION_ENGINE_ARCHIVES_H_
+#endif // PSEUDALIS_ENGINE_ARCHIVES_H_

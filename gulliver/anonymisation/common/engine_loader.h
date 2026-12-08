@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Cydral Technology (cydraltechnology@gmail.com)
 // License: Boost Software License   See LICENSE.txt for the full license.
-#ifndef ANONYMISATION_COMMON_ENGINE_LOADER_H_
-#define ANONYMISATION_COMMON_ENGINE_LOADER_H_
+#ifndef PSEUDALIS_COMMON_ENGINE_LOADER_H_
+#define PSEUDALIS_COMMON_ENGINE_LOADER_H_
 
 #include <atomic>
 #include <deque>
@@ -15,7 +15,7 @@
 #include "engine_api.h"
 #include "../../common/json.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     class engine_library
     {
@@ -23,7 +23,7 @@ namespace gulliver::anonymisation
             WHAT THIS OBJECT REPRESENTS
                 Le moteur du service : les fonctions de engine_api.h, que load() récupère dans la
                 bibliothèque libgulliver-anonymisation.dylib (Pseudalis 3.7.0), ou dans le programme
-                lui-même quand il compile le moteur (ANONYMISATION_ENGINE_STATIC, les tests).  La
+                lui-même quand il compile le moteur (PSEUDALIS_ENGINE_STATIC, les tests).  La
                 bibliothèque porte dlib ; le programme qui la charge n'en compile rien.
         !*/
     public:
@@ -32,7 +32,7 @@ namespace gulliver::anonymisation
         engine_library(const engine_library&) = delete;
         engine_library& operator=(const engine_library&) = delete;
 
-        // La bibliothèque du moteur : ANONYMISATION_ENGINE, sinon lib/libgulliver-anonymisation.dylib à côté du programme.
+        // La bibliothèque du moteur : PSEUDALIS_ENGINE, sinon lib/libgulliver-anonymisation.dylib à côté du programme.
         static std::string default_path();
         // Charge la bibliothèque et récupère ses fonctions ; false avec la raison quand elle manque, ne se
         // charge pas, ou n'a pas l'interface de cette version.
@@ -117,4 +117,4 @@ namespace gulliver::anonymisation
     };
 }
 
-#endif // ANONYMISATION_COMMON_ENGINE_LOADER_H_
+#endif // PSEUDALIS_COMMON_ENGINE_LOADER_H_

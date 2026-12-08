@@ -21,7 +21,7 @@ namespace gulliver
     {
         // Le faux Anonymisation des tests (direct_for_tests), pris par les clients sans accès direct à eux.
         std::mutex test_direct_m;
-        anonymisation_client::direct_access test_direct;
+        pseudalis_client::direct_access test_direct;
 
         // La raison de ne pas joindre Anonymisation, que la page traduit.
         const char* const anonymisation_not_open = "Anonymisation is not opened in this service";
@@ -157,19 +157,19 @@ namespace gulliver
 
     // ----------------------------------------------------------------------------------------
 
-    void anonymisation_client::direct_for_tests(direct_access d)
+    void pseudalis_client::direct_for_tests(direct_access d)
     {
         std::lock_guard<std::mutex> lock(test_direct_m);
         test_direct = std::move(d);
     }
 
-    void anonymisation_client::set_direct(direct_access d)
+    void pseudalis_client::set_direct(direct_access d)
     {
         std::lock_guard<std::mutex> lock(m_);
         direct_ = std::move(d);
     }
 
-    bool anonymisation_client::direct(direct_access& d)
+    bool pseudalis_client::direct(direct_access& d)
     {
         {
             std::lock_guard<std::mutex> lock(m_);
@@ -183,7 +183,7 @@ namespace gulliver
         return d.available && d.anonymize && d.available();
     }
 
-    json anonymisation_client::status()
+    json pseudalis_client::status()
     {
         direct_access d;
         const bool inside = direct(d);
@@ -196,7 +196,7 @@ namespace gulliver
         return j;
     }
 
-    bool anonymisation_client::protect(const std::string& text, bool tags, cancellable* cancel, std::string& out,
+    bool pseudalis_client::protect(const std::string& text, bool tags, cancellable* cancel, std::string& out,
         std::vector<std::pair<std::string, std::string>>& values, std::string& error)
     {
         // Des pseudonymes seuls, sans étiquettes (fork pour macOS, Pseudalis 3.1.0) : tags est toujours faux ici.
@@ -294,7 +294,7 @@ namespace gulliver
         }
     }
 
-    bool pseudonym_memory::protect(const std::string& text, bool tags, anonymisation_client& client,
+    bool pseudonym_memory::protect(const std::string& text, bool tags, pseudalis_client& client,
         cancellable* cancel, std::string& out, std::map<std::string, std::string>& values, std::string& error)
     {
         const std::string key = sha256_hex(std::string(tags ? "1" : "0") + text);

@@ -494,7 +494,7 @@ Le script construit chaque programme dans `build-anonymisation\bin` ; l'installa
 `build-anonymisation\bin\anonymisation-setup.exe`, les embarque tous, avec la bibliothèque d'exécution liée
 statiquement. Les moteurs compilent les modèles de l'en-tête
 [`examples/slm_document_anonymizer_ex.h`](https://github.com/Aughra/Dlib-Transformer-extensions/blob/archive/dlib-2026-12-03/examples/slm_document_anonymizer_ex.h)
-(`ANONYMISATION_MODELS_HEADER`). `-Tests` construit et lance aussi les tests.
+(`PSEUDALIS_MODELS_HEADER`). `-Tests` construit et lance aussi les tests.
 
 Le build vérifie, avant d'empaqueter l'installateur et une fois l'édition de liens faite, que chaque
 programme et chaque moteur n'importe que les bibliothèques de Windows, trouvées dans System32, ou ses
@@ -545,7 +545,7 @@ Chaque version passe par trois étapes, chacune sur le système qui détient ce 
 s'arrêtant à son premier échec :
 
 1. Linux : les sources changent et y sont testées (`tools/test_linux.sh`), la clé est vérifiée, puis les
-   sources sont commitées et poussées. `ANONYMISATION_VERSION` de [`common/version.h`](common/version.h)
+   sources sont commitées et poussées. `PSEUDALIS_VERSION` de [`common/version.h`](common/version.h)
    augmente pour chaque version que les copies installées doivent recevoir : un flux qui annonce la version
    qu'une copie a déjà n'installe rien.
 2. Windows, dans la copie de la chaîne de production, `%USERPROFILE%\work\Dlib-Transformer-extensions` :

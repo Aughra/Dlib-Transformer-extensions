@@ -19,7 +19,7 @@
 #include "../common/commun.h"
 #include "../../host/crypto.h"
 
-namespace gulliver::anonymisation
+namespace gulliver::pseudalis
 {
     namespace
     {

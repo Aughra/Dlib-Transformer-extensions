@@ -55,7 +55,7 @@ namespace gulliver
         std::shared_ptr<httplib::Client> client_;
     };
 
-    class anonymisation_client
+    class pseudalis_client
     {
         /*!
             WHAT THIS OBJECT REPRESENTS
@@ -151,7 +151,7 @@ namespace gulliver
                   et ajoute à values chaque substitut de out avec sa valeur.
                 - Renvoie false avec error quand client échoue.
         !*/
-        bool protect(const std::string& text, bool tags, anonymisation_client& client, cancellable* cancel,
+        bool protect(const std::string& text, bool tags, pseudalis_client& client, cancellable* cancel,
             std::string& out, std::map<std::string, std::string>& values, std::string& error);
 
         // Oublie tout, les valeurs effacées.
