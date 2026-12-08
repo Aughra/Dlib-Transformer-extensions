@@ -4,6 +4,31 @@
 
 ## État actuel
 
+- **2026-12-08 : Gulliver 9.0.1 — le minorant corrige la conclusion de l'entrée suivante : le GPU n'est pas
+  saturé.** L'entrée d'en dessous concluait, sur le chiffre de 91,7 %, que le GPU était devenu le goulot, et
+  révisait l'ordre du chantier en conséquence. Ce chiffre est un **majorant** : `gpu_milliseconds()` rend
+  l'intervalle du **premier** tampon de commandes envoyé au bout du **dernier** d'une passe, et le compteur de
+  produits ajouté dans la même séance montre qu'une passe en envoie **3,04** en moyenne (44 820 produits pour
+  14 720 passes) — entre deux tampons, le GPU attend que le processeur encode la suite, et ce trou était compté
+  comme du calcul. Un **minorant** a donc été écrit (`gpu_busy_milliseconds()`, dix lignes de Swift : la somme des
+  durées de chaque tampon), et il dit tout autre chose : **le GPU est occupé entre 62,0 % et 91,7 %** (deux
+  passages : minorant 62,7 % puis 62,0 %, majorant 91,7 % puis 91,5 %), donc **il chôme vraisemblablement près du
+  tiers du temps**. L'ordre révisé de l'entrée suivante est donc **annulé**, et la feuille de route corrigée :
+  (1) l'**attention tête par tête** redevient la candidate n° 1 — 31,9 % du temps du processeur, et le GPU a la
+  place de la prendre ; il faut toujours un softmax causal en Metal, qui n'existe nulle part, mais le critère de
+  justesse n'est plus le bit ; (2) **gisement neuf : les trous intérieurs des passes, ~29 % du pas**, où le GPU
+  attend le processeur — les réduire, c'est grouper les envois, sans un noyau Metal de plus, ce que l'étape 10 a
+  montré payant ; (3) la demi-précision passe après, puisqu'elle vaut sur un GPU saturé ; (4) le travail
+  élémentaire en dernier. **Vérifié** : construction 0 erreur, `test_openapi gulliver` passé, `test_metal` tous
+  contrôles passés (dont les pas non alignés, 7 à 9·10⁻⁸), `atelier_eleve verifier` inchangé (pire écart relatif
+  6,97·10⁻⁷ sur le token choisi, 1,1·10⁻⁵ sur la distribution du maître, 1,26·10⁻¹² sur le mélange). Les
+  compteurs ne tournent que sous `ATELIER_PROFIL=1` : aucune mesure de vitesse n'appelle rien de plus.
+  **Prochain pas** : trancher entre les deux gisements par la mesure, et non par le raisonnement — le groupement
+  des envois est sans risque de justesse et sans noyau neuf, l'attention tête par tête pèse trois fois plus ;
+  commencer par chiffrer où sont les 29 % de trous (quelle passe, quel site d'appel), ce que le relevé ne dit pas
+  encore. **La leçon, pour la troisième fois de ce chantier** (étapes 0, 8, et ici) : une conclusion tirée d'une
+  seule borne a été écrite, commitée, et corrigée une heure plus tard ; un encadrement coûte dix lignes.
+
 - **2026-12-08 : chantier X9, le relevé qui renverse l'étape suivante — le GPU est devenu le goulot.** Avant
   d'écrire une ligne pour l'attention tête par tête (ce que la feuille de route donnait comme prochaine étape),
   un relevé a été pris sur huit pas, machine calme (charge 1,4), dans les deux modes. **L'attention tête par tête

@@ -496,25 +496,38 @@ pas, machine calme (charge 1,4), sur l'apprenti Granite 350M et les leçons mixt
 | **Temps où le GPU calcule** | 26,09 s sur 47,95 s = **54,4 %** | 28,65 s sur 31,23 s = **91,7 %** |
 
 L'attention tête par tête est donc **le plus gros poste du processeur**, deux fois et demie ce que la feuille de
-route annonçait : le pipeline a rogné tout le reste, et elle est restée. Mais la dernière ligne interdit l'étape
-qu'on allait écrire : **le GPU calcule déjà 91,7 % du temps** (un majorant : les trous d'une même passe y sont
-comptés). Lui confier l'attention allongerait la file de celui qui est devenu le goulot, et la règle tirée de
-l'étape 8 — « un calcul va au calculateur libre, pas au plus rapide » — dit alors que c'est le processeur qui est
-libre, pas le GPU. Porter l'attention sur Metal se ferait, au mieux, pour rien.
+route annonçait : le pipeline a rogné tout le reste, et elle est restée.
 
-**Ce que la mesure désigne à la place** : réduire le travail du GPU, puisque c'est lui qui est saturé. C'est
-exactement ce que fait l'**entraînement en demi-précision** (moitié de bande passante et de FLOP sur les mêmes
-produits), qui passe donc devant l'attention tête par tête. Ordre révisé du reste du chantier :
+**Le 91,7 % de la dernière ligne a d'abord été lu comme « le GPU est saturé », et c'était faux.** Ce chiffre est un
+majorant : `gpu_milliseconds()` rend l'intervalle du **premier** tampon envoyé au bout du **dernier**, et une passe
+en envoie 3,04 en moyenne (44 820 produits pour 14 720 passes) ; entre deux tampons, le GPU attend que le
+processeur encode la suite, et ce trou est compté comme du calcul. Un **minorant** a donc été ajouté le même jour
+(`gpu_busy_milliseconds()`, la somme des durées de chaque tampon, Gulliver 9.0.1) :
 
-1. **La demi-précision**, en commençant par un pas 0 qui mesure, sur les formes réelles de l'entraînement, ce que
-   le GPU gagne en `__fp16` ou en `bfloat16` contre `float32`, et ce que la justesse coûte (critère de la
-   validation : perte à 0,0001 et accord à 0,03 point près, treize validations).
-2. **L'occupation réelle du GPU**, à chiffrer par un minorant (somme des durées des noyaux) avant de conclure
-   quoi que ce soit sur la saturation : 91,7 % est un majorant, et tout l'ordre ci-dessus en dépend.
-3. **L'attention tête par tête**, seulement si le point 2 montre que le GPU a de la place, ou après que la
-   demi-précision lui en a rendu.
+| Occupation du GPU, huit pas, pipeline actif | Deux passages |
+|---|---|
+| Majorant (intervalle premier → dernier) | 91,7 % et 91,5 % |
+| **Minorant (somme des durées des tampons)** | **62,7 % et 62,0 %** |
+| Trous intérieurs (le GPU attend le processeur) | ~29 % du pas |
+
+**Le GPU n'est donc pas saturé** : il a entre 8,5 et 37,3 points de marge, et le plus probable est qu'il chôme
+près du tiers du temps. Deux conséquences, et deux gisements au lieu d'un :
+
+1. **L'attention tête par tête reste la candidate n° 1** (31,9 % du temps du processeur) : le GPU a la place de la
+   prendre. Il faut toujours un softmax causal en Metal, qui n'existe nulle part dans le projet et dont l'`exp` ne
+   rendra pas le dernier bit de `std::exp` — mais le critère de justesse du chantier n'est plus le bit (perte à
+   0,0001 et accord à 0,03 point près, treize validations).
+2. **Les trous intérieurs des passes sont un gisement neuf, ~29 % du pas** : le GPU y attend le processeur. Les
+   réduire, c'est grouper davantage d'envois, ce que l'étape 10 a déjà montré payant (« grouper fait gagner,
+   partager fait perdre ») et qui ne demande aucun noyau Metal.
+3. **La demi-précision** passe après : elle vaut sur un GPU saturé, et il ne l'est pas.
 4. **Le travail élémentaire restant** (2,70 s, 5,6 %) en dernier, comme déjà décidé : noyaux Metal partagés avec
    le moteur, et menace sur la justesse.
+
+**La leçon, pour la troisième fois de ce chantier** : les étapes 0 et 8 avaient déjà été jugées sur des relevés
+qui ne mesuraient pas ce qu'on croyait. Ici, une conclusion — « le GPU est le goulot, donc demi-précision d'abord »
+— a été écrite, consignée et commitée sur un majorant, puis corrigée une heure plus tard par le minorant. Un
+encadrement coûte dix lignes de Swift ; une conclusion tirée d'une seule borne coûte un chantier.
 
 
 **La validation du chantier (2026-12-08) — ce que onze étapes de contrôles sur dix pas ne pouvaient pas voir.**

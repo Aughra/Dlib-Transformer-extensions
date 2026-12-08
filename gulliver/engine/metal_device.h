@@ -350,7 +350,12 @@ namespace gulliver
             void flush();
 
             // Le temps que le GPU a mis pour les commandes, en millisecondes, une fois finish() revenu.
+            // Majorant : l'intervalle du début du premier tampon au bout du dernier, trous compris.
             double gpu_milliseconds() const;
+
+            // La somme des durées de chaque tampon : minorant de l'occupation du GPU, sans les trous où il
+            // attendait que le processeur encode la suite.  Les deux encadrent le temps réellement calculé.
+            double gpu_busy_milliseconds() const;
 
         private:
             friend class metal_device;

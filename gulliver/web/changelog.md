@@ -2,6 +2,22 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.0.1 — 8 décembre 2026
+
+### Mesures
+
+- **L'occupation du GPU est désormais encadrée, et non plus surestimée.** Le relevé de l'atelier
+  (`ATELIER_PROFIL=1`) donnait un seul chiffre, l'intervalle du premier tampon de commandes envoyé au bout du
+  dernier d'une passe ; une passe en envoyant trois en moyenne, les intervalles où le GPU attend que le
+  processeur encode la suite y étaient comptés comme du calcul. Le relevé donne maintenant aussi la **somme des
+  durées de chaque tampon** (`gpu_busy_milliseconds()` du pont Metal, en Swift), c'est-à-dire un minorant, ainsi
+  que le nombre de produits encodés par passe. Sur l'entraînement de l'apprenti, le GPU est occupé **entre 62,0 %
+  et 91,7 % du temps** là où le seul chiffre d'avant annonçait 91,7 % : il n'est pas saturé, et une décision
+  d'architecture prise sur ce seul chiffre aurait été fausse.
+- Ces compteurs ne tournent que sous le relevé : la mesure de vitesse n'appelle rien de plus.
+
+---
+
 ## 9.0.0 — 8 décembre 2026
 
 ### Nom

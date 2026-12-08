@@ -1,3 +1,27 @@
+## 2026-12-08 — Encadrer l'occupation du GPU, et corriger la conclusion prise sur un majorant (9.0.1)
+
+- **Quoi** : le relevé de l'atelier ne donnait qu'un **majorant** de l'occupation du GPU (l'intervalle du premier
+  tampon de commandes au bout du dernier d'une passe). Deux compteurs ajoutés : le **nombre de produits encodés**
+  (3,04 par passe, donc des trous intérieurs) et un **minorant** (`gpu_busy_milliseconds()`, somme des durées de
+  chaque tampon). Résultat : le GPU est occupé **entre 62,0 % et 91,7 %** du temps, et non 91,7 %. La conclusion
+  de l'entrée précédente — « le GPU est le goulot, donc la demi-précision passe devant » — est **annulée**, et la
+  feuille de route corrigée : l'attention tête par tête redevient la candidate n° 1, et les ~29 % de trous
+  intérieurs des passes deviennent un gisement à part, sans noyau Metal à écrire.
+- **Fichiers** : `gulliver/engine/metal_device.swift` (la fonction du minorant), `gulliver/engine/metal_device.cpp`
+  et `.h` (son passage au C++), `gulliver/atelier/eleve.cpp` (les deux compteurs et leur affichage),
+  `docs/feuille-de-route.md`, `gulliver/web/changelog.md`, `logs/reprise.md`, `gulliver/common/version.h` et les
+  deux `web/openapi.json` (9.0.1).
+- **Pourquoi** : la décision de toute la suite du chantier reposait sur un chiffre dont le commentaire du code
+  disait lui-même qu'il était un majorant (« un majorant suffit à la décision »). Il ne suffisait pas : il laissait
+  croire le GPU saturé alors qu'il chôme près du tiers du temps.
+- **Étapes** : plan court déclaré (ajout d'instrument, pas de changement de calcul) ; compteur de produits, mesure
+  (3,04 par passe) ; fonction Swift du minorant, pont C++, affichage ; deux passages de huit pas sur machine
+  calme (62,7 % puis 62,0 %) ; `cmake --build` 0 erreur ; `test_openapi gulliver` passé ; `test_metal` tous
+  contrôles passés ; `atelier_eleve verifier` inchangé ; correction de la feuille de route, notes de version,
+  reprise, commit, push.
+
+---
+
 ## 2026-12-08 — Mesurer avant de porter l'attention sur le GPU, et renverser l'ordre du chantier X9
 
 - **Quoi** : relevé par phase de l'entraîneur sur huit pas, machine calme (charge 1,4), dans les deux modes, avant

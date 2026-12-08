@@ -41,6 +41,7 @@ extern "C"
     void gulliver_mtl_flush(void* commands);
     char* gulliver_mtl_finish(void* commands, long* size);
     double gulliver_mtl_gpu_milliseconds(void* commands);
+    double gulliver_mtl_gpu_busy_milliseconds(void* commands);
     bool gulliver_mtl_describe(char** name, long* name_size, uint64_t* memory, uint64_t* max_buffer, bool* unified);
 }
 
@@ -1310,6 +1311,11 @@ namespace gulliver
     double metal_device::commands::gpu_milliseconds() const
     {
         return gulliver_mtl_gpu_milliseconds(impl_->cmds);
+    }
+
+    double metal_device::commands::gpu_busy_milliseconds() const
+    {
+        return gulliver_mtl_gpu_busy_milliseconds(impl_->cmds);
     }
 
     json metal_describe()

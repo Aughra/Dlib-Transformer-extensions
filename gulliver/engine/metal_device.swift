@@ -467,6 +467,19 @@ public func gulliverMtlGpuMilliseconds(_ c: UnsafeMutableRawPointer) -> Double {
     return (cmds.buffer.gpuEndTime - first.gpuStartTime) * 1000.0
 }
 
+// La somme des durées de chaque tampon envoyé : un **minorant** de l'occupation du GPU, là où la fonction
+// ci-dessus en donne un majorant.  Entre deux tampons d'une même passe, le GPU attend que le processeur encode la
+// suite, et ce trou est compté par le majorant, pas par celui-ci.  Les deux encadrent donc le temps où le GPU a
+// réellement calculé, et c'est de cet encadrement que dépend la question « le GPU est-il saturé ? ».
+@_cdecl("gulliver_mtl_gpu_busy_milliseconds")
+public func gulliverMtlGpuBusyMilliseconds(_ c: UnsafeMutableRawPointer) -> Double {
+    let cmds = commands(c)
+    var total = 0.0
+    for b in cmds.sent { total += b.gpuEndTime - b.gpuStartTime }
+    if cmds.sent.isEmpty { total = cmds.buffer.gpuEndTime - cmds.buffer.gpuStartTime }
+    return total * 1000.0
+}
+
 // Le GPU par défaut, pour la description de la machine : son nom, sa mémoire de travail, sa plus grande longueur de
 // tampon, s'il partage la mémoire ; faux sans GPU.
 @_cdecl("gulliver_mtl_describe")

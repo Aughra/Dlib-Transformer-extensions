@@ -140,6 +140,15 @@ namespace
     */
     std::atomic<uint64_t> gpu_ns{ 0 };       // nanosecondes où le GPU a calculé, toutes passes confondues
     std::atomic<uint64_t> gpu_passes{ 0 };   // le nombre de passes attendues
+    /*
+        Le nombre de produits encodés (chantier X9, relevé du 2026-12-08).  Il dit si le majorant ci-dessus est
+        serré : une passe qui n'encode **qu'un** produit n'a pas de trou intérieur, et son horodatage est alors la
+        durée réelle du calcul.  Sans ce compteur, « le GPU calcule 91,7 % du temps » ne permet pas de décider si
+        le GPU est saturé — et c'est de cette décision que dépend tout le reste du chantier.
+    */
+    std::atomic<uint64_t> gpu_noyaux{ 0 };
+    // L'occupation du GPU sans les trous d'une passe : la somme des durées de chaque tampon (minorant).
+    std::atomic<uint64_t> gpu_busy_ns{ 0 };
 
     struct chrono_mural
     {
@@ -212,6 +221,8 @@ namespace
         mural_tetes[1] = 0;
         gpu_ns = 0;
         gpu_passes = 0;
+        gpu_noyaux = 0;
+        gpu_busy_ns = 0;
         for (std::atomic<uint64_t>& n : ns_phases) n = 0;
     }
 
@@ -263,11 +274,22 @@ namespace
         const double gns = static_cast<double>(gpu_ns.load()) / 1e9;
         if (gns > 0 && mural > 0)
         {
+            const uint64_t passes = gpu_passes.load(), noyaux = gpu_noyaux.load();
+            const double par_passe = passes ? static_cast<double>(noyaux) / static_cast<double>(passes) : 0.0;
             std::printf("  le GPU a calculé %.3f s sur %.3f s de pas, soit %.1f %% (majorant : les trous d'une"
                         " même passe y sont comptés), en %llu passes de %.3f ms en moyenne\n",
                         gns, mural, 100.0 * gns / mural,
-                        static_cast<unsigned long long>(gpu_passes.load()),
-                        gpu_passes.load() ? 1e3 * gns / static_cast<double>(gpu_passes.load()) : 0.0);
+                        static_cast<unsigned long long>(passes),
+                        passes ? 1e3 * gns / static_cast<double>(passes) : 0.0);
+            std::printf("  %llu produits encodés, soit %.2f par passe : %s\n",
+                        static_cast<unsigned long long>(noyaux), par_passe,
+                        par_passe < 1.05 ? "une passe n'en encode qu'un, le majorant est la durée réelle"
+                                         : "une passe en encode plusieurs, le majorant compte leurs trous");
+            const double bns = static_cast<double>(gpu_busy_ns.load()) / 1e9;
+            if (bns > 0)
+                std::printf("  sans ces trous, le GPU a calculé %.3f s, soit %.1f %% du pas (minorant) :"
+                            " il est donc occupé entre %.1f et %.1f %%\n",
+                            bns, 100.0 * bns / mural, 100.0 * bns / mural, 100.0 * gns / mural);
         }
         afficher_phases(mural);
     }
@@ -631,6 +653,7 @@ namespace
                 cmd_->gemm(A.vue(offA), static_cast<unsigned>(M), static_cast<unsigned>(K),
                            static_cast<unsigned>(lda), B.vue(offB), static_cast<unsigned>(N),
                            static_cast<unsigned>(ldb), C.vue(offC), static_cast<unsigned>(ldc), alpha, beta, ta, tb);
+                if (profil_mm) ++gpu_noyaux;
                 return true;
             }
         }
@@ -660,6 +683,7 @@ namespace
             if (profil_mm)
             {
                 gpu_ns += static_cast<uint64_t>(cmd_->gpu_milliseconds() * 1e6);
+                gpu_busy_ns += static_cast<uint64_t>(cmd_->gpu_busy_milliseconds() * 1e6);
                 ++gpu_passes;
             }
             cmd_.reset();
