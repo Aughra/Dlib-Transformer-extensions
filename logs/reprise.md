@@ -4,6 +4,20 @@
 
 ## État actuel
 
+- **2026-12-08 : retour à « Pseudalis », étape 2 sur 7 — les fichiers, les dossiers et les cibles.**
+  `gulliver/anonymisation/` est devenu `gulliver/pseudalis/`, `host/anonymisation.{h,cpp}` →
+  `host/pseudalis.{h,cpp}`, les six tests et les deux outils renommés, les huit images renommées, les dix cibles
+  CMake et les deux fonctions CMake renommées, et la bibliothèque est **`lib/libgulliver-pseudalis.dylib`**.
+  **117 déplacements par `git mv`, 0 fichier supprimé puis recréé** : l'historique suit. **Trois chemins ne se
+  voyaient pas** : `${CMAKE_CURRENT_SOURCE_DIR}/anonymisation` (la génération CMake a échoué dessus),
+  `bump_version` qui cherchait `/anonymisation/web/openapi.json` (sans erreur de compilation), et
+  `macos/site-docs/sommaire.json` qui nommait deux documents du module. **Vérifié** : construction sans erreur ni
+  avertissement, `nm -u` donne les mêmes 139 symboles indéfinis qu'avant, six tests au vert, test complet 0 échec
+  sur 136 contrôles avec ses **41** étapes de module (compte relu : un script qui ne trouve pas son binaire peut
+  sauter une étape), banc de la page code 0. **Prochain pas** : étape 3, les routes, les en-têtes et la page
+  (`/anonymisation/` → `/pseudalis/`, `X-Anonymisation-*`, le code d'API `anonymisation_unavailable`, le dossier
+  de copie `bin/web/anonymisation`, les deux `openapi.json`, et `node --test cloudflare/test/`).
+
 - **2026-12-08 : retour à « Pseudalis », étape 1 sur 7 — les identifiants du code.** Accord de l'humain pour
   reprendre le chantier (sujet 1.5, plan `logs/plan-retour-pseudalis.md`, auquel s'ajoute le plan opérationnel de
   l'étape et ses trois relectures). Changés : les gardes d'en-tête, les variables CMake et d'environnement

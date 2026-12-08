@@ -24,7 +24,7 @@ namespace gulliver
         pseudalis_client::direct_access test_direct;
 
         // La raison de ne pas joindre Anonymisation, que la page traduit.
-        const char* const anonymisation_not_open = "Anonymisation is not opened in this service";
+        const char* const pseudalis_not_open = "Anonymisation is not opened in this service";
 
         // Si le point de code cp compte comme un caractère de mot : une lettre, un chiffre ou '_'.
         bool word_code_point(uint32_t cp)
@@ -191,7 +191,7 @@ namespace gulliver
         j["found"] = inside;
         j["inside"] = inside;
         j["port"] = 0LL;
-        j["reason"] = inside ? std::string() : std::string(anonymisation_not_open);
+        j["reason"] = inside ? std::string() : std::string(pseudalis_not_open);
         j["code"] = inside ? std::string() : std::string("not_open");
         return j;
     }
@@ -205,7 +205,7 @@ namespace gulliver
         direct_access d;
         if (!direct(d))
         {
-            error = std::string("the pseudonymization is unavailable: ") + anonymisation_not_open;
+            error = std::string("the pseudonymization is unavailable: ") + pseudalis_not_open;
             return false;
         }
         /*

@@ -214,3 +214,105 @@ global sur les quatre.
 - **Retiré** : une étape de vérification par `nm -u` sur la bibliothèque, copiée de l'étape 2 du plan du chantier.
   Elle n'a pas de sens ici : aucun symbole exporté ne change de nom à cette étape, puisque l'interface C du moteur
   (`engine_api.h`) ne porte pas le mot.
+
+---
+
+## Plan opérationnel de l'étape 2 — les fichiers, les dossiers et les cibles (2026-12-08)
+
+L'étape 1 a laissé un état bâtard assumé : la classe `pseudalis_host` vit dans `host/anonymisation.h`. L'étape 2
+remet le contenant d'accord avec le contenu. Elle ne touche **aucune** route, aucun en-tête HTTP, aucune
+signature de données.
+
+### Le relevé
+
+| Quoi | Compte | Détail |
+|---|---|---|
+| Dossier du code | 1 | `gulliver/anonymisation/` → `gulliver/pseudalis/` |
+| Fichiers de `host/` de Gulliver | 2 | `host/anonymisation.{h,cpp}` → `host/pseudalis.{h,cpp}` |
+| Tests | 6 | `tests/test_anonymisation_*.cpp` → `test_pseudalis_*.cpp` |
+| Outils | 2 | `tools/anonymisation_{essai,juge}.cpp` → `tools/pseudalis_*.cpp` |
+| Images de l'interface | 4 | `web/img/anonymisation-{192.png,512.png,icon.svg,mark.svg}` → `pseudalis-*` |
+| Images du bureau | 4 | `resources/art/anonymisation-{icon,tray,tray-off,tray-update}.svg` → `pseudalis-*` |
+| Cibles CMake | 10 | `gulliver_anonymisation`, `anonymisation_{common,essai,juge}`, `test_anonymisation_*` |
+| Nom de la bibliothèque | 1 | `OUTPUT_NAME gulliver-anonymisation` → `gulliver-pseudalis`, donc `libgulliver-pseudalis.dylib` |
+
+**Le dossier `docs/anonymisation/` reste** : il part à l'étape 6, avec le reste des documents.
+
+### L'ordre, et ce qui se vérifie à chaque pas
+
+1. **Le dossier du code** (`git mv gulliver/anonymisation gulliver/pseudalis`), puis les chemins qui le nomment :
+   les quatre `#include "../anonymisation/…"` de `gulliver/host/`, le `add_subdirectory(anonymisation)` et les
+   `${GULLIVER_PSEUDALIS_DIR}` de `gulliver/CMakeLists.txt`, les chemins des scripts de test, et le dossier de
+   copie de la page (`bin/web/anonymisation`, qui garde son nom : c'est l'adresse servie, étape 3).
+   *Vérifié par* : la configuration CMake passe, la construction finit.
+2. **Les deux fichiers de `host/`** et leur `#include "anonymisation.h"`.
+3. **Les six tests et les deux outils**, avec leurs cibles dans `CMakeLists.txt`.
+4. **Les cibles et la bibliothèque** : les dix noms de cibles, `OUTPUT_NAME`, et le nom que
+   `common/engine_loader.cpp` cherche par `dlopen` — le point le plus dangereux de l'étape, puisqu'un nom de
+   fichier qui ne correspond plus laisse le service sans moteur, **sans erreur de compilation**.
+5. **Les images**, et leurs références dans `web/index.html`, `web/docs/index.html` et le `README.md` du module.
+6. **Le nom de la bibliothèque dans les documents** : CLAUDE.md, le mémo et le guide le citent comme chemin. Comme
+   à l'étape 1, un chemin cité qui n'existe plus est un défaut immédiat, corrigé tout de suite ; la prose attend
+   l'étape 6.
+
+### Critères vérifiables
+
+1. `cmake -U "PSEUDALIS_*" -U "pseudalis_*" -S gulliver -B build/macos-gulliver …` **reconfigure sans erreur** —
+   la purge est obligatoire, l'étape 1 a montré que le cache garde les entrées de l'époque Pseudalis.
+2. Construction sans erreur ni avertissement nouveau.
+3. `build/macos-gulliver/bin/lib/libgulliver-pseudalis.dylib` **existe**, et `nm -u` sur elle ne montre aucun
+   symbole indéfini de plus qu'au 3 décembre (critère repris du plan du chantier).
+4. Les six tests, sous leurs **nouveaux** noms (`test_pseudalis_*`), au vert.
+5. **Test complet de Gulliver : 0 échec.** C'est le seul contrôle qui prouve que le service trouve encore son
+   moteur par `dlopen` — rien dans la compilation ne le dirait.
+6. `bash gulliver/tools/page_test/page_test.sh` : code 0. C'est le seul contrôle qui prouve que la page trouve
+   encore ses images.
+7. `git status` ne montre **aucun fichier supprimé puis recréé** : tous les déplacements par `git mv`, pour que
+   l'historique de chaque fichier survive.
+
+### Ce qui pourrait casser ailleurs
+
+- **Le moteur chargé par `dlopen`** : le nom est une chaîne, pas un symbole. Critère 5.
+- **Les images de la page** : référencées par du HTML et un manifeste, que rien ne compile. Critère 6.
+- **Les scripts de test** nomment des chemins (`gulliver/anonymisation/tools/test_macos.sh`) et des programmes
+  (`test_anonymisation_host`). Un script qui ne trouve pas son binaire peut **sauter** l'étape au lieu
+  d'échouer : à relire à la main, le compte d'étapes du test complet doit rester 41 pour le module.
+- **Le cache CMake**, deux fois : les vieilles entrées `PSEUDALIS_*` (critère 1) et les cibles disparues, dont
+  Ninja garde les règles. Une reconfiguration propre suffit ; si Ninja se plaint d'une cible inconnue, le dossier
+  de build se refait.
+- **`macos/site-docs/sommaire.json`** et les scripts de `macos/` peuvent nommer des chemins du module : à relever
+  avant de commiter.
+
+### Première relecture
+
+- **Ajouté** : le critère 7, tous les déplacements par `git mv`. Le premier jet disait « renommer les fichiers »
+  sans dire comment ; un `mv` suivi d'un `git add` ferait perdre l'historique de dix-huit fichiers, et c'est
+  irrattrapable après coup.
+- **Ajouté** : le pas 4 isolé pour la bibliothèque, avec sa mise en garde. Le premier jet le mêlait aux cibles ;
+  c'est pourtant le seul endroit de l'étape où une erreur **ne se voit pas à la compilation**.
+- **Retiré** : `docs/anonymisation/` du relevé. Il appartient à l'étape 6, et le déplacer ici aurait mêlé deux
+  étapes dont l'une attend la règle de tri du nom commun.
+
+### Deuxième relecture
+
+- **Ajouté** : le pas 6, les chemins cités dans les documents, avec la même raison qu'à l'étape 1 — un chemin
+  cité qui n'existe plus est un défaut immédiat, et le découpage ne justifie pas de laisser une commande fausse
+  une étape durant.
+- **Ajouté** : le critère 6, le banc de la page. Sans lui, rien ne dirait que les images renommées sont encore
+  trouvées : le test complet de Gulliver ne regarde pas les images de l'interface.
+- **Changé** : la place du dossier de copie `bin/web/anonymisation`. Le premier jet le renommait avec le reste ;
+  c'est **l'adresse servie** qui le fixe, donc l'étape 3. Le renommer ici aurait cassé la page sans que rien ne
+  l'explique.
+- **Ajouté** : l'avertissement sur les scripts qui **sautent** une étape au lieu d'échouer. C'est le défaut le
+  plus traître de cette étape : un test complet « au vert » qui n'aurait rien vérifié. D'où le compte d'étapes à
+  relire.
+
+### Troisième relecture
+
+- **Ajouté** : `macos/site-docs/sommaire.json` et les scripts de `macos/`. Le relevé ne couvrait que `gulliver/`
+  et les documents ; or le carnet servi par Gulliver nomme les documents du module par leur chemin.
+- **Changé** : le critère 3. Le premier jet demandait « la bibliothèque existe » ; l'existence ne dit rien d'un
+  symbole manquant, qui ne se verrait qu'au chargement. `nm -u` comparé à l'état du 3 décembre est le contrôle
+  que le plan du chantier prévoyait, et il revient ici.
+- **Retiré** : une étape « renommer aussi les cibles de `cloudflare/` ». Vérifié : `cloudflare/` ne nomme que des
+  **routes**, qui sont l'étape 3. Rien à y faire ici.

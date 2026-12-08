@@ -75,7 +75,7 @@
 #include "titles.h"
 #include "memory.h"
 #include "text_search.h"
-#include "anonymisation.h"
+#include "pseudalis.h"
 #include "relay.h"
 #include "service.h"
 #include "web_access.h"
@@ -2316,7 +2316,7 @@ namespace gulliver
             send_error(res, 500, "server_error", what);
         });
 
-        // L'anonymisation, sous /anonymisation (7.37.0, host/anonymisation.h).
+        // L'anonymisation, sous /anonymisation (7.37.0, host/pseudalis.h).
         s->pseudalis().install_routes(srv);
 
         // Interface compatible OpenAI.

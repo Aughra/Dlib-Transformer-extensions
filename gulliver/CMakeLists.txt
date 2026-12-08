@@ -189,28 +189,28 @@ if (GULLIVER_PROGRAMS)
 
    # L'anonymisation, ouverte dans le service (7.37.0, fusion, docs/anonymisation/fusion-plan.md) : le code
    # de son service, compilé ici avec le cpp-httplib et le SQLite de Gulliver ; son moteur reste une bibliothèque
-   # chargée par dlopen (lib/libgulliver-anonymisation.dylib).  Seul host/anonymisation.cpp inclut ce code.
+   # chargée par dlopen (lib/libgulliver-pseudalis.dylib).  Seul host/pseudalis.cpp inclut ce code.
    # Depuis 7.46.2, une seule construction : celle de l'anonymisation (anonymisation/CMakeLists.txt, son moteur, ses tests et
    # ses outils) en fait partie, et son moteur se bâtit directement dans bin/lib.
-   set(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/anonymisation")
-   add_subdirectory(anonymisation)
-   add_library(gulliver_anonymisation STATIC
+   set(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/pseudalis")
+   add_subdirectory(pseudalis)
+   add_library(gulliver_pseudalis STATIC
       ${GULLIVER_PSEUDALIS_DIR}/common/engine_loader.cpp ${GULLIVER_PSEUDALIS_DIR}/host/service.cpp
       ${GULLIVER_PSEUDALIS_DIR}/host/server.cpp ${GULLIVER_PSEUDALIS_DIR}/host/settings.cpp
       ${GULLIVER_PSEUDALIS_DIR}/host/store.cpp ${GULLIVER_PSEUDALIS_DIR}/host/vault.cpp
       ${GULLIVER_PSEUDALIS_DIR}/host/keys.cpp
       ${GULLIVER_PSEUDALIS_DIR}/host/drive_folders.cpp ${GULLIVER_PSEUDALIS_DIR}/host/proxy.cpp)
-   target_compile_options(gulliver_anonymisation PRIVATE ${GULLIVER_WARNINGS})
-   target_link_libraries(gulliver_anonymisation PUBLIC anonymisation_common gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
+   target_compile_options(gulliver_pseudalis PRIVATE ${GULLIVER_WARNINGS})
+   target_link_libraries(gulliver_pseudalis PUBLIC pseudalis_common gulliver_httplib gulliver_sqlite Threads::Threads ${CMAKE_DL_LIBS}
       "-framework Security")
    # Sa page, servie sous /anonymisation/ (un autre moteur se donne par PSEUDALIS_ENGINE, au démarrage).
-   add_custom_target(gulliver-anonymisation-files ALL
+   add_custom_target(gulliver-pseudalis-files ALL
       COMMAND ${CMAKE_COMMAND} -E copy_directory ${GULLIVER_PSEUDALIS_DIR}/web ${CMAKE_BINARY_DIR}/bin/web/anonymisation
       COMMENT "Copying the page of Anonymisation")
-   add_dependencies(gulliver-anonymisation-files anonymisation-engine)
+   add_dependencies(gulliver-pseudalis-files pseudalis-engine)
 
    # Le service.
-   add_executable(gulliver-service host/anonymisation.cpp host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
+   add_executable(gulliver-service host/pseudalis.cpp host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
       host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.cpp host/memory.cpp host/tls_gate.cpp
@@ -224,7 +224,7 @@ if (GULLIVER_PROGRAMS)
    # embarquer (PDFium abandonnée en 7.3.0).
    # La recherche par les mots dans les documents donnés (host/text_search.cpp) lit les catégories Unicode par
    # l'ICU de macOS.
-   target_link_libraries(gulliver-service PRIVATE gulliver_anonymisation anonymisation_common gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
+   target_link_libraries(gulliver-service PRIVATE gulliver_pseudalis pseudalis_common gulliver_common gulliver_sqlite ZLIB::ZLIB gulliver_httplib
       "-framework CoreFoundation" icucore "-framework IOKit" "-framework PDFKit" "-framework Quartz")
    target_compile_options(gulliver-service PRIVATE ${GULLIVER_WARNINGS})
    gulliver_uses_swift(gulliver-service)
@@ -282,7 +282,7 @@ if (GULLIVER_PROGRAMS)
       COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/web ${CMAKE_BINARY_DIR}/bin/web
       COMMENT "Copying the web application")
    add_dependencies(gulliver-service gulliver-web)
-   add_dependencies(gulliver-service gulliver-anonymisation-files)
+   add_dependencies(gulliver-service gulliver-pseudalis-files)
 
    # Les textes des licences des composants du service, que montre la page « Composants et licences »
    # (fork pour macOS : l'installateur Windows de l'original les assemblait, cmake/payload.cmake).

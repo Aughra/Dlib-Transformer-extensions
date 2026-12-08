@@ -28,7 +28,7 @@ namespace gulliver
                 si bien que deux fichiers au plus sont gardés.  Les dernières lignes restent
                 aussi en mémoire, pour les fenêtres qui les affichent.  instance() est celui de
                 Gulliver ; Anonymisation, ouvert dans le même service, tient le sien
-                (anonymisation/common/commun.h), dans son propre dossier.
+                (pseudalis/common/commun.h), dans son propre dossier.
         !*/
     public:
         log_file() {}

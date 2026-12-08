@@ -1,3 +1,59 @@
+## 2026-12-08 — Retour à « Pseudalis », étape 2 : les fichiers, les dossiers et les cibles
+
+- **Quoi** : deuxième des sept étapes. L'étape 1 avait laissé un état bâtard assumé (la classe `pseudalis_host`
+  dans `host/anonymisation.h`) ; l'étape 2 remet le contenant d'accord avec le contenu. Aucune route, aucun
+  en-tête HTTP, aucune signature de données n'est touchée.
+- **Déplacé, par `git mv`** (117 déplacements reconnus par git, **0 fichier supprimé puis recréé** : l'historique
+  de chaque fichier suit) :
+
+  | Quoi | Compte |
+  |---|---|
+  | dossier du code : `gulliver/anonymisation/` → `gulliver/pseudalis/` | 1 |
+  | `host/anonymisation.{h,cpp}` → `host/pseudalis.{h,cpp}` | 2 |
+  | `tests/test_anonymisation_*.cpp` → `test_pseudalis_*.cpp` | 6 |
+  | `tools/anonymisation_{essai,juge}.cpp` → `tools/pseudalis_*.cpp` | 2 |
+  | images de l'interface et du bureau : `anonymisation-*` → `pseudalis-*` | 8 |
+
+- **Renommé** : les dix cibles CMake (`gulliver_pseudalis`, `pseudalis_{common,essai,juge}`,
+  `test_pseudalis_*`), les deux fonctions CMake (`pseudalis_program`, `pseudalis_engine`), la cible du moteur
+  (`pseudalis-engine`), la bibliothèque (`OUTPUT_NAME gulliver-pseudalis`, donc
+  **`lib/libgulliver-pseudalis.dylib`**), et les derniers identifiants que l'étape 1 n'avait pas pris : la
+  fonction shell `pseudalis_closed` du test complet et la constante `pseudalis_not_open`.
+- **Trois chemins qui ne se voyaient pas** :
+  1. `set(GULLIVER_PSEUDALIS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/anonymisation")` — la génération CMake a échoué
+     dessus (« Cannot find source file … No SOURCES given to target gulliver_anonymisation ») ;
+  2. `bump_version` cherchait `root + "/anonymisation/web/openapi.json"` : l'outil de version n'aurait plus
+     trouvé le fichier, **sans erreur de compilation** ;
+  3. `macos/site-docs/sommaire.json` nommait `gulliver/anonymisation/{README,web/changelog}.md` : le carnet
+     servi par Gulliver aurait perdu deux documents. Les chemins `docs/anonymisation/*` y restent, pour l'étape 6.
+- **Les chemins cités dans les documents** ont été corrigés dans la même étape, comme à l'étape 1 et pour la même
+  raison : CLAUDE.md, le mémo, le manuel, le guide du module, le Readme et la fiche du premier jour citaient
+  `lib/libgulliver-anonymisation.dylib`. La prose attend bien l'étape 6.
+- **Ce qui reste** : `anonymisation_unavailable`, un **code d'erreur de l'API** (valeur de `"code"` dans le JSON,
+  vérifiée telle quelle par le test complet) → étape 3, avec les routes ; le dossier de copie de la page
+  (`bin/web/anonymisation`), que l'adresse servie fixe → étape 3 ; `docs/anonymisation/` → étape 6 ; le marqueur
+  `GulliverAnonymisationLayout` des PDF → étape 4 ; les mentions historiques des notes de version et du journal.
+- **Observation, hors sujet de l'étape et non corrigée** : les images `pseudalis-{192.png,512.png,icon.svg}` et
+  les quatre SVG de `resources/art/` **ne sont référencées par rien** — des résidus de l'époque Windows
+  (installateur, icône de la zone de notification), que le retrait du code Windows a laissés orphelins. Elles ont
+  été renommées par cohérence ; leur suppression est un autre sujet.
+- **Fichiers** : 117 déplacements, plus `gulliver/CMakeLists.txt`, `gulliver/pseudalis/CMakeLists.txt`,
+  `gulliver/tools/bump_version.cpp`, `gulliver/tools/test_macos.sh`, `gulliver/host/{pseudalis,service,server}.cpp`,
+  `gulliver/host/pseudonyms.cpp`, `gulliver/common/{log,platform}.h`, `macos/site-docs/sommaire.json`, et six
+  documents pour leurs seuls chemins ; `logs/plan-retour-pseudalis.md` (plan opérationnel de l'étape et ses trois
+  relectures).
+- **Pas d'incrément de version** : aucun comportement ne change. Le nom de la bibliothèque change, mais elle est
+  bâtie et chargée par la même construction.
+- **Vérifié** : configuration et construction **sans erreur ni avertissement** ;
+  `bin/lib/libgulliver-pseudalis.dylib` existe, et `nm -u` donne **exactement les mêmes 139 symboles indéfinis**
+  qu'avant l'étape (aucun de plus ni de moins) ; les six tests sous leurs nouveaux noms au vert ; **test complet
+  de Gulliver 0 échec sur 136 contrôles, dont 41 étapes du module** — compte relu exprès, parce qu'un script qui
+  ne trouve pas son binaire peut sauter une étape au lieu d'échouer, et l'ancienne bibliothèque a été retirée du
+  dossier de build pour que le `dlopen` du nouveau nom soit vraiment éprouvé ; **banc de la page code 0**,
+  163 contrôles, ce qui prouve que la page trouve ses images renommées.
+
+---
+
 ## 2026-12-08 — Retour à « Pseudalis », étape 1 : les identifiants du code
 
 - **Quoi** : première des sept étapes du retour au nom **Pseudalis** (décision de l'humain du 2026-12-06, accord
