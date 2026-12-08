@@ -225,6 +225,101 @@ namespace
         for (unsigned i = 0; i < saut; ++i) intactes = intactes && C[i] == 0.0f;
         verifier(intactes, "the product writes nothing before the view's offset");
     }
+
+    /*
+        Les deux descripteurs de lot dont le portage de l'attention dépend (chantier X9, pas 1, étape 2), et que le
+        banc du pas 0 n'a **pas** mesurés : il rangeait les têtes côte à côte, alors que le vrai code les entrelace.
+
+          - l'opérande gauche **se chevauche** : la tête h commence hd flottants après la précédente, mais chaque
+            matrice fait T lignes de Dq, donc matrixBytes (hd) est bien plus petit que rows · rowBytes ;
+          - l'opérande droit est **le même pour toutes les matrices du lot** : les grp têtes de requêtes d'un
+            groupe partagent une tête de clés, donc matrixBytes = 0 ;
+          - le résultat du second produit se chevauche aussi, la tête h écrivant les colonnes [h·hd, (h+1)·hd) ;
+          - et T est la longueur d'une leçon, donc le pas de P (T flottants) n'est presque jamais un multiple de
+            quatre : 37 est pris exprès.
+
+        Rien ne garantit que MPS accepte tout cela, et un refus doit se découvrir ici, en une seconde, plutôt
+        qu'au milieu d'un portage.  C'est la méthode de l'étape 3b, qui avait éprouvé le résultat à 100 352 lignes
+        avant qu'on s'engage.
+    */
+    void test_lot_attention()
+    {
+        metal_device* gpu = atelier::gpu_atelier();
+        if (!gpu) return;
+        const unsigned T = 37, hd = 16, H = 8, KVH = 2, grp = H / KVH, Dq = H * hd, Dkv = KVH * hd;
+        const float as = 0.125f;   // l'échelle du produit des scores, pour éprouver alpha dans un lot
+        atelier::tampon<float> q, k, v, P, O;
+        q.assign(static_cast<size_t>(T) * Dq, 0.0f);
+        k.assign(static_cast<size_t>(T) * Dkv, 0.0f);
+        v.assign(static_cast<size_t>(T) * Dkv, 0.0f);
+        P.assign(static_cast<size_t>(H) * T * T, 0.0f);
+        O.assign(static_cast<size_t>(T) * Dq, 0.0f);
+        if (!q.sur_gpu() || !P.sur_gpu()) { std::printf("  (the gpu refused the attention buffers)\n"); return; }
+        std::mt19937 rng(37);
+        std::uniform_real_distribution<float> u(-0.5f, 0.5f);
+        for (size_t i = 0; i < q.size(); ++i) q[i] = u(rng);
+        for (size_t i = 0; i < k.size(); ++i) k[i] = u(rng);
+        for (size_t i = 0; i < v.size(); ++i) v[i] = u(rng);
+
+        // Un lot par groupe de têtes de clés : grp matrices de requêtes entrelacées contre une seule de clés.
+        auto cmd = gpu->begin();
+        for (unsigned kg = 0; kg < KVH; ++kg)
+        {
+            const size_t qo = static_cast<size_t>(kg) * grp * hd, ko = static_cast<size_t>(kg) * hd;
+            const size_t po = static_cast<size_t>(kg) * grp * T * T;
+            cmd->gemm_batch(q.vue(qo), T, hd, Dq, hd, k.vue(ko), T, Dkv, 0, P.vue(po), T, T * T,
+                            as, 0.0f, false, true, grp);
+        }
+        cmd->finish();
+
+        // La référence, tête par tête, par le BLAS du processeur : c'est le calcul que l'entraîneur fait aujourd'hui.
+        std::vector<float> ref(static_cast<size_t>(H) * T * T, 0.0f);
+        for (unsigned h = 0; h < H; ++h)
+            cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans, static_cast<int>(T), static_cast<int>(T),
+                        static_cast<int>(hd), as, q.data() + static_cast<size_t>(h) * hd, static_cast<int>(Dq),
+                        k.data() + static_cast<size_t>(h / grp) * hd, static_cast<int>(Dkv), 0.0f,
+                        ref.data() + static_cast<size_t>(h) * T * T, static_cast<int>(T));
+        double pire = 0, echelle = 0;
+        for (size_t i = 0; i < ref.size(); ++i)
+        {
+            pire = std::max(pire, std::fabs(static_cast<double>(P[i]) - ref[i]));
+            echelle = std::max(echelle, std::fabs(static_cast<double>(ref[i])));
+        }
+        double ecart = echelle > 0 ? pire / echelle : 1.0;
+        std::printf("  gpu batched gemm, interleaved left and shared right: relative error %.2e (scale %.3f)\n",
+                    ecart, echelle);
+        verifier(echelle > 0.01, "the attention scores reference is not zero");
+        verifier(ecart <= 1e-5, "the gpu accepts overlapping left matrices and a repeated right matrix");
+
+        // Le second produit : P (contigu) par V (partagé), résultat entrelacé dans O.
+        auto cmd2 = gpu->begin();
+        for (unsigned kg = 0; kg < KVH; ++kg)
+        {
+            const size_t po = static_cast<size_t>(kg) * grp * T * T, vo = static_cast<size_t>(kg) * hd;
+            const size_t oo = static_cast<size_t>(kg) * grp * hd;
+            cmd2->gemm_batch(P.vue(po), T, T, T, T * T, v.vue(vo), hd, Dkv, 0, O.vue(oo), Dq, hd,
+                             1.0f, 0.0f, false, false, grp);
+        }
+        cmd2->finish();
+
+        std::vector<float> refo(static_cast<size_t>(T) * Dq, 0.0f);
+        for (unsigned h = 0; h < H; ++h)
+            cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, static_cast<int>(T), static_cast<int>(hd),
+                        static_cast<int>(T), 1.0f, ref.data() + static_cast<size_t>(h) * T * T,
+                        static_cast<int>(T), v.data() + static_cast<size_t>(h / grp) * hd, static_cast<int>(Dkv),
+                        0.0f, refo.data() + static_cast<size_t>(h) * hd, static_cast<int>(Dq));
+        pire = 0;
+        echelle = 0;
+        for (size_t i = 0; i < refo.size(); ++i)
+        {
+            pire = std::max(pire, std::fabs(static_cast<double>(O[i]) - refo[i]));
+            echelle = std::max(echelle, std::fabs(static_cast<double>(refo[i])));
+        }
+        ecart = echelle > 0 ? pire / echelle : 1.0;
+        std::printf("  gpu batched gemm, interleaved result: relative error %.2e (scale %.3f)\n", ecart, echelle);
+        verifier(echelle > 0.01, "the attention output reference is not zero");
+        verifier(ecart <= 1e-5, "the gpu accepts overlapping result matrices");
+    }
 }
 
 int main()
@@ -237,6 +332,7 @@ int main()
     test_dimensionner();
     test_vue_gemm();
     test_grande_dimension();
+    test_lot_attention();
     {
         atelier::tampon<float> t;
         t.assign(16, 0.0f);

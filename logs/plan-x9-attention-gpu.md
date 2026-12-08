@@ -484,3 +484,25 @@ mesure les onze étapes du chantier, pas la conversion, et l'annoncer comme un g
 Le bon témoin a donc été recompilé (`git stash` sur le seul fichier touché), et c'est lui qui donne le chiffre
 ci-dessus. La première série garde son utilité, et elle est même le contrôle le plus fort du lot : c'est elle qui
 dit que les dix pas sont identiques à ceux d'avant le chantier.
+
+## Résultat du pas 2a (Gulliver 9.0.7, 2026-12-08)
+
+`test_lot_attention()` ajouté à `test_atelier_tampon` : deux lots aux formes de l'attention (H = 8, KVH = 2,
+hd = 16, **T = 37**, pris non rond parce que le pas de `P` est la longueur de la leçon et n'est presque jamais
+aligné), un lot par groupe de têtes de clés, comparés au même calcul tête par tête par Accelerate.
+
+| Descripteur éprouvé | Résultat |
+|---|---|
+| opérande gauche dont les matrices **se chevauchent** (`x_matrix = hd`) | accepté, **écart relatif 0** |
+| opérande droit **partagé** par les matrices du lot (`w_matrix = 0`) | accepté, **écart relatif 0** |
+| **résultat entrelacé** (`y_matrix = hd`) | accepté, **écart relatif 0** |
+| `alpha ≠ 1` dans un lot, pas de `P` non aligné | acceptés |
+
+**La parade du plan est donc inutile** : il n'y a pas à dupliquer `k` et `v` par tête de requête, et les 92 Mo de
+copies par passe n'auront pas lieu. Le portage peut lire les tampons dans leur disposition d'aujourd'hui.
+
+**Une conséquence du relevé qui change la forme du portage** : comme `k` et `v` sont partagées par groupe, un
+**seul** lot de H têtes est impossible — il ferait lire la même tête de clés par les H têtes de requêtes. Le
+portage fera donc **KVH lots**, un par groupe, soit 2 à 4 noyaux au lieu de 16 selon le modèle. C'est moins bien
+qu'un lot unique, et c'est tout de même la leçon de la 9.0.4 : ce qui coûtait, ce n'étaient pas les seize noyaux
+en soi, mais seize noyaux trop petits pour remplir la puce ; un lot de grp têtes est grp fois plus gros.
