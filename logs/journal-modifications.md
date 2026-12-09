@@ -1,3 +1,23 @@
+## 2026-12-09 — Écrire l'épisode 89 du blog : les quatre portes qui donnaient sur le même mur
+
+- **Quoi** : l'épisode raconte l'étape qui a fermé le chantier de l'attention de l'écriture — quatre pistes
+  ouvertes et quatre refusées (cache 4 bits, chemin des prompts, tuile, granularité), toutes butant sur la
+  même cause : le noyau n'attend pas la mémoire mais le travail en vol. Il raconte aussi la sonde qui
+  mesurait le bon noyau dans le mauvais régime, l'écart avec llama.cpp passé de 25-45 % à 7 % une fois
+  remesuré, le profil qui coûtait 5 % et faisait croire à un gisement de 7,8 % (chantier « une seule commande
+  par mot » en fait déjà fait), les 68 % du temps de lecture qui sont dans une bibliothèque d'Apple, et le
+  seul gain livré : 1,0 à 1,3 % en fusionnant la préparation des requêtes dans leur conversion.
+- **Fichiers** : `blog/89-les-quatre-portes-qui-donnaient-sur-le-meme-mur.md`, `blog/README.md` (sommaire),
+  `logs/journal-modifications.md`.
+- **Pourquoi** : la règle du fork veut un épisode par grande étape, et celle-ci est un tournant du chantier
+  Vitesse : elle le ferme sur un diagnostic nommé plutôt que sur une série de refus.
+- **Étapes** : chiffres repris du journal et des notes pour l'auteur (aucun inventé) ; six images de la vie
+  courante (le camion à moitié vide, la caisse de supermarché, la voiture essayée sur autoroute, le
+  thermomètre qui chauffe le malade, la facture d'électricité partielle, la liste recopiée avant d'être
+  traduite) ; section « Pour les curieux » avec les commandes et l'encadrement de l'unité du compteur ;
+  contrôles passés (ni chemin privé, ni adresse, aucun moment de la journée) ; ajout au sommaire ; la version
+  ne change pas, le commit ne touchant que le blog et le journal.
+
 ## 2026-12-09 — Gulliver 9.1.8 : préparer les requêtes des prompts en les convertissant
 
 - **Quoi** : premier chantier désigné par la mesure 89. Sur le chemin des prompts, `prepare_queries` lisait

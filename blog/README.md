@@ -94,5 +94,6 @@ Chaque sujet est proposé par l'humain. Le premier jet vient de l'humain, et rel
 86. [Les quatre pas qui manquaient](86-les-quatre-pas-qui-manquaient.md)
 87. [La corbeille qu'on ne vidait jamais](87-la-corbeille-quon-ne-vidait-jamais.md)
 88. [Le nom qu'on avait décroché](88-le-nom-quon-avait-decroche.md)
+89. [Les quatre portes qui donnaient sur le même mur](89-les-quatre-portes-qui-donnaient-sur-le-meme-mur.md)
 
 Pseudalis a eu son propre carnet, clos à son épisode 8, quand il a été fusionné dans Gulliver : [le blog de Pseudalis](pseudalis/README.md).
