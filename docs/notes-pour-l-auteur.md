@@ -2608,6 +2608,47 @@ qui demande le banc manquant. Les tuiles de 2 et 4 tokens, elles, reposent sur d
 plusieurs tokens ne devrait pas relire le cache par token — vaut pour tout moteur, y compris l'original s'il
 ajoutait un jour des brouillons sur un accélérateur.
 
+### Mesure 85 : pour une passe de 8 tokens, le chemin des prompts est 1,64 fois plus lent — il recopie tout le cache (2026-12-09)
+
+Suite de la mesure 84, qui avait montré qu'une passe de plusieurs tokens relit le cache une fois par token.
+Le moteur du fork a **deux** chemins pour l'attention, choisis par une seule bascule (`step = T <= 8`) : le
+chemin des étapes (un groupe par partie, tête de clés et token) et celui des prompts, qui partage les lignes
+entre les tokens d'une tuile et tourne sur les accélérateurs neuronaux. La question se posait donc sans
+avoir à écrire un noyau : **le chemin des prompts bat-il celui des étapes sur une passe de 8 tokens ?**
+
+Pour y répondre, un témoin de mesure (`GULLIVER_STEP_MAX`) abaisse la bascule, et — c'était le préalable —
+un **contrôle de justesse** a été ajouté au banc : les logits d'une passe de `draft` tokens comparés à ceux
+de `draft` passes d'un token sur le même contexte. Sans ce contrôle, un tampon trop petit sur le chemin des
+prompts aurait donné des temps plausibles et des résultats faux. Relevé : **8 positions sur 8** d'accord sur
+le token le plus probable, logits à 0,13 à 0,22 %, sur les deux chemins.
+
+Qwen3-4B Q4_K_M, 16 384 tokens de prompt, passes de 8 tokens, profils GPU purs, les deux chemins mesurés
+dans la même minute (machine partagée, charge de 13,3 à 3,75 : les temps absolus sont gonflés d'environ un
+quart, seul leur rapport vaut) :
+
+| Chemin | Attention | Passe entière |
+|---|---|---|
+| **Étapes** | **58,59 ms** (74,4 %) | 79,66 ms |
+| **Prompts** (`attention_flat` et sa copie `kv_gather`) | 76,74 + 19,55 = **96,29 ms** | 140,69 ms |
+
+**Le chemin des prompts est 1,64 fois plus lent sur l'attention, 1,77 fois sur la passe. La piste est
+écartée.** La cause est lisible dans le profil : il commence par **recopier tout le cache** dans un tampon
+contigu (`kv_gather`, un cinquième de son coût) — un bon calcul pour un prompt de 16 384 requêtes, qui
+l'amortit, une absurdité pour 8 ; et le noyau qui suit est taillé pour des centaines de lignes de requête.
+
+**Une remarque de méthode, utile à qui mesure.** Le témoin laisse la passe d'**un** token sur le chemin des
+étapes, ce qui en fait un **témoin interne** : or elle passe de 20,73 à 24,35 ms entre les deux lancements,
+soit 17 %, ce qui mesure la dérive de la machine pendant la séance. Un banc qui n'a pas de témoin interne ne
+sait pas de combien il dérive.
+
+**Ce qui est vérifié** : les temps et le contrôle de justesse ci-dessus. **Ce qui ne l'est pas** : le gain
+d'une tuile dans le noyau des étapes, qui reste la seule piste et que la mesure 84 chiffre à environ −26 %
+sur l'attention d'une passe de 8 tokens.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). Mais l'observation générale vaut partout : un
+chemin qui rassemble ses données avant de calculer ne convient qu'aux passes assez grandes pour amortir la
+copie, et une bascule unique entre deux chemins mérite d'être mesurée des deux côtés plutôt que supposée.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

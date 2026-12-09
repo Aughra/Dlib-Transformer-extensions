@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -62,7 +63,7 @@ int main(int argc, char** argv)
     const size_t per_token = 2 * static_cast<size_t>(cfg.n_layers) * static_cast<size_t>(cfg.n_kv_heads)
         * kv_row_bytes(format, cfg.head_dim);
     const size_t budget = std::max<size_t>(size_t(1) << 30, per_token * static_cast<size_t>(prompt + 2 * steps + 64
-        + parallel * (64 + steps) + draft * steps + prompt + 1024));
+        + parallel * (64 + steps) + draft * steps + 2 * prompt + 2 * draft + 1024));
     cpu_runtime rt(file, cfg, pool, budget, 256, format);
     std::printf("%s\n", rt.description().c_str());
     std::unique_ptr<metal_device> gpu;
@@ -123,6 +124,76 @@ int main(int argc, char** argv)
     */
     if (draft > 1)
     {
+        /*
+            Le contrôle avant la mesure : les logits d'une passe de draft tokens doivent valoir ceux de
+            draft passes d'un token sur le même contexte.  Rien ne le vérifiait, et il le faut : la passe
+            groupée et les passes d'un token ne prennent pas les mêmes chemins dans le moteur, et un tampon
+            trop petit donnerait un résultat faux **sans que rien n'échoue** — donc une mesure sans
+            signification.  Les deux chemins ne somment pas dans le même ordre : on compare comme le
+            contrôle du GPU le fait, par l'écart relatif et le token le plus probable.
+        */
+        std::vector<int> probe(static_cast<size_t>(draft));
+        for (long k = 0; k < draft; ++k) probe[static_cast<size_t>(k)] = static_cast<int>((k * 7 + 7) % cfg.vocab);
+        std::vector<float> grouped;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const int c = rt.create_sequence();
+            rt.reserve_sequence(c, prompt + draft + 1);
+            b.clear();
+            b.tokens = tokens;
+            b.segments.push_back({ c, 0, prompt });
+            b.logit_rows.push_back(prompt - 1);
+            rt.forward(b, logits);
+            if (pass == 0)
+            {
+                // La passe groupée : les draft tokens d'un coup, un logit par position.
+                b.clear();
+                for (long k = 0; k < draft; ++k)
+                {
+                    b.tokens.push_back(probe[static_cast<size_t>(k)]);
+                    b.logit_rows.push_back(k);
+                }
+                b.segments.push_back({ c, 0, draft });
+                rt.forward(b, logits);
+                grouped = logits;
+            }
+            else
+            {
+                // Les mêmes tokens un par un, et la comparaison position par position.
+                double worst = 0;
+                long same = 0;
+                for (long k = 0; k < draft; ++k)
+                {
+                    b.clear();
+                    b.tokens.push_back(probe[static_cast<size_t>(k)]);
+                    b.segments.push_back({ c, 0, 1 });
+                    b.logit_rows.push_back(0);
+                    rt.forward(b, logits);
+                    const float* g = grouped.data() + static_cast<size_t>(k) * static_cast<size_t>(cfg.vocab);
+                    double span = 0, diff = 0;
+                    long ag = 0, ao = 0;
+                    for (long v = 0; v < cfg.vocab; ++v)
+                    {
+                        span = std::max(span, static_cast<double>(std::abs(g[v])));
+                        diff = std::max(diff, static_cast<double>(std::abs(g[v] - logits[static_cast<size_t>(v)])));
+                        if (g[v] > g[ag]) ag = v;
+                        if (logits[static_cast<size_t>(v)] > logits[static_cast<size_t>(ao)]) ao = v;
+                    }
+                    if (ag == ao) ++same;
+                    if (span > 0) worst = std::max(worst, diff / span);
+                }
+                std::printf("draft check: %ld of %ld positions agree on the most likely token, logits within"
+                    " %.4f%%\n", same, draft, worst * 100.0);
+                if (same != draft || worst > 0.05)
+                {
+                    std::printf("bench_runtime: the grouped pass disagrees with single-token passes;"
+                        " the timings below would be meaningless\n");
+                    return 1;
+                }
+            }
+            rt.release_sequence(c);
+        }
+
         const int d = rt.create_sequence();
         rt.reserve_sequence(d, prompt + draft * steps + 1);
         b.clear();

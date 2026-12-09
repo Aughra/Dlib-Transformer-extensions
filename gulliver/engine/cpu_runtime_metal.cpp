@@ -29,6 +29,28 @@
 
 namespace gulliver
 {
+    /*
+        La plus grande passe traitée comme une **étape** : au-delà, la passe prend le chemin des prompts
+        (produits par matrices, entrées en demi-précision, attention en tuiles ou sur les accélérateurs).
+        Vaut metal_device::max_tokens, et GULLIVER_STEP_MAX l'abaisse **pour les mesures seulement**
+        (chantier Vitesse, 2026-12-09) : une passe de plusieurs tokens relit aujourd'hui le cache une fois
+        par token (attention x6,00 pour 8 tokens, 73,5 % de la passe) là où les produits par les poids
+        partagent leur travail (x1,45), et ce témoin sert à comparer les deux chemins sur la même passe.
+        Il n'agit qu'aux quatre endroits qui décident du chemin, dimensionnement des tampons compris ;
+        surtout pas dans takes_gpu(), sinon une passe courte ne serait plus admise sur le GPU du tout
+        (gpu_prompt_min_ vaut 24) et tomberait sur le processeur sans le dire.  Sans la variable, le
+        comportement livré est exactement celui d'avant.
+    */
+    static long step_limit()
+    {
+        static const long n = [] {
+            const char* v = std::getenv("GULLIVER_STEP_MAX");
+            if (!v) return static_cast<long>(metal_device::max_tokens);
+            return std::clamp<long>(std::atol(v), 0, static_cast<long>(metal_device::max_tokens));
+        }();
+        return n;
+    }
+
 
     struct cpu_runtime::gpu_state
     {
@@ -375,7 +397,8 @@ namespace gulliver
         metal_device& device = *g.device;
         // Au-delà d'une étape, un multiple de 32 lignes : les produits des prompts se font sur ce nombre de
         // lignes (voir product() dans run_gpu()).
-        const size_t T = tokens <= metal_device::max_tokens ? tokens : (tokens + 31) / 32 * 32, f = sizeof(float);
+        const size_t T = tokens <= static_cast<size_t>(step_limit()) ? tokens : (tokens + 31) / 32 * 32,
+            f = sizeof(float);
         g.x = need(device, T * cfg_.d_model * f);
         g.xn = need(device, T * cfg_.d_model * f);
         g.q = need(device, T * cfg_.q_dim() * f);
@@ -392,7 +415,7 @@ namespace gulliver
         // Deux listes de tuiles (attention_tiles()) : pour les têtes du modèle, puis pour celles des couches à fenêtre
         // quand elles sont d'une autre largeur (Gemma 4 : 512 et 256) ; au plus une tuile par token chacune.
         g.tiles = need(device, T * 4 * sizeof(int));
-        if (tokens > metal_device::max_tokens)
+        if (tokens > static_cast<size_t>(step_limit()))
         {
             // Les entrées des produits d'un prompt, en demi-précision : la plus large des matrices, T lignes.
             size_t widest = static_cast<size_t>(output_.cols);
@@ -881,7 +904,7 @@ namespace gulliver
         }
         // L'attention d'une étape se fait par parties de attention_part positions ; un prompt a assez de
         // tokens pour remplir le GPU avec une partie chacun.
-        bool step = T <= static_cast<long>(metal_device::max_tokens);
+        bool step = T <= step_limit();
         /* Les parties d'une étape (attention_dec) : 128 positions jusqu'à 2 048 de contexte, 256 au-delà ; mesuré sur le
            Mac mini (Qwen3-VL 4B, mesures alternées) : 512 positions 73-74 tokens/s en parties de 256, 78 en 128 ;
            4 096 : 66 en 256, 65,5 en 128 ; 16 384 : 42-45 en 256, 40-41 en 128, 39-40 en 512.  GULLIVER_ATT_PART
@@ -1052,7 +1075,7 @@ namespace gulliver
             for (long& r : out_rows) r = std::lower_bound(kept.begin(), kept.end(), r) - kept.begin();
             T = n;
             uT = static_cast<unsigned>(n);
-            step = T <= static_cast<long>(metal_device::max_tokens);
+            step = T <= step_limit();
             c = dev.begin();
         };
         auto at = [&](const metal_buffer& b, size_t offset) { return metal_view(b, offset); };

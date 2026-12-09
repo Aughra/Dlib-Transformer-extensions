@@ -4,6 +4,33 @@
 
 ## État actuel
 
+- **2026-12-09 : Gulliver 9.1.6 — le chemin des prompts ne convient pas à une passe de 8 tokens (il recopie
+  tout le cache), et il ne reste qu'une piste : la tuile.** Avant d'écrire un noyau, on a mesuré le chemin
+  qui **existe déjà** : le moteur en a deux pour l'attention, choisis par la bascule `step = T <= 8`, et
+  celui des prompts partage les lignes du cache entre les tokens d'une tuile. Témoin `GULLIVER_STEP_MAX`
+  (`step_limit()`, quatre usages, rien dans `takes_gpu()` sinon la passe tomberait sur le processeur sans le
+  dire ; sans la variable, comportement inchangé) et, **préalable indispensable**, un **contrôle de justesse
+  de la passe groupée** dans `bench_runtime` qui manquait : les logits d'une passe de `draft` tokens
+  comparés à ceux de `draft` passes d'un token sur le même contexte — **8 positions sur 8**, logits à 0,13 à
+  0,22 %. **La mesure**, Qwen3-4B Q4_K_M après 16 384 tokens, profils purs, les deux chemins dans la même
+  minute : **étapes** attention **58,59 ms** (74,4 %) et passe 79,66 ; **prompts** (`attention_flat` 76,74 +
+  `kv_gather` 19,55) attention **96,29 ms** et passe 140,69. **1,64 fois plus lent : écarté** (le critère du
+  plan demandait moins de 30 ms). Cause lisible dans le profil : la **copie de tout le cache** avant de
+  l'attaquer, qui s'amortit sur 16 384 requêtes mais pas sur 8. **Où reprendre : la tuile dans
+  `attention_dec`**, seule piste restante, chiffrée par la mesure 84 à **−26 %** sur l'attention d'une passe
+  de 8 tokens (deux tokens par groupe : 4 lancements à 8 requêtes, 0,3065 ms par couche, contre 8 à 4
+  requêtes, 0,2078), soit environ **−19 % sur la passe**, donc sur le gain du décodage spéculatif (+16 à
+  +35 % aujourd'hui). **Ce qui existe déjà** : les noyaux à 8 requêtes par lecture (`attention_dec_8_128`),
+  et `regroup()`/`GULLIVER_DEC_SPLIT`, qui savent déjà jouer sur le nombre de requêtes par groupe. **Ce qui
+  manque** : l'adressage — les 8 requêtes d'un groupe viendraient de **2 tokens** et non d'une seule tête,
+  ce qui change la lecture des requêtes (`prepare_queries`), l'écriture des sorties et la réunion des
+  parties, et demande un **masque**, les deux tokens ne voyant pas le même nombre de positions (le token
+  `k` voit `L + k`). **À faire dans cet ordre** : chiffrer d'abord dans la sonde le coût du masque et de
+  l'adressage croisé (le reste est déjà mesuré), puis écrire le noyau, puis router. **Remarque de méthode
+  gagnée ici** : le témoin laisse la passe d'un token sur l'ancien chemin, ce qui en fait un **témoin
+  interne** — elle a dérivé de 17 % entre les deux lancements (charge de 13,3 à 3,75), et sans ce témoin on
+  aurait pris cette dérive pour un résultat.
+
 - **2026-12-09 : Gulliver 9.1.5 — le banc manquant, et le gisement confirmé dans le moteur, bien plus gros
   qu'estimé.** `bench_runtime` prend un huitième argument `draft` : avec `draft > 1`, il fait des passes de
   `draft` tokens d'une **même** séquence après le prompt et donne leur rapport au temps d'une passe d'un

@@ -1,3 +1,42 @@
+## 2026-12-09 — Gulliver 9.1.6 : vérifier la justesse d'une passe groupée, et écarter le chemin des prompts pour 8 tokens
+
+- **Quoi** : deux ajouts sans changement de comportement, et une piste écartée par la mesure.
+  (1) **Contrôle de justesse de la passe groupée** dans `bench_runtime` : les logits d'une passe de `draft`
+  tokens sont comparés à ceux de `draft` passes d'un token sur le même contexte (deux séquences, mêmes
+  tokens), et le banc s'arrête si les deux ne s'accordent pas sur le token le plus probable de chaque
+  position ou si l'écart des logits dépasse 5 %. Le contrôle manquait : rien ne vérifiait ce chemin, et
+  `check_gpu` ne compare GPU et processeur que sur des passes d'un token. Relevé : **8 positions sur 8**,
+  logits à **0,13 à 0,22 %**. (2) **Témoin `GULLIVER_STEP_MAX`** (`step_limit()` dans
+  `cpu_runtime_metal.cpp`) : la plus grande passe traitée comme une étape, 8 par défaut. Il agit aux
+  **quatre** endroits qui décident du chemin — dimensionnement des tampons et allocation des entrées de
+  prompt en demi-précision comprises — et **pas** dans `takes_gpu()`, sinon une passe courte ne serait plus
+  admise sur le GPU (`gpu_prompt_min_` vaut 24) et tomberait sur le processeur sans le dire. Sans la
+  variable, le comportement est exactement celui d'avant. (3) **La mesure** : Qwen3-4B Q4_K_M après
+  16 384 tokens, passes de 8 tokens, profils GPU purs, les deux chemins dans la même minute — chemin des
+  **étapes** attention **58,59 ms** (74,4 %) et passe 79,66 ms ; chemin des **prompts**
+  (`attention_flat_128` 76,74 ms et `kv_gather` 19,55) attention **96,29 ms** et passe 140,69 ms. Le chemin
+  des prompts est **1,64 fois plus lent** sur l'attention, 1,77 sur la passe : **écarté**, le critère du
+  plan demandant moins de 30 ms. La cause est lisible dans le profil : il **recopie tout le cache** avant de
+  l'attaquer, ce qui s'amortit sur 16 384 requêtes mais pas sur 8. **Remarque de méthode** : le témoin
+  laisse la passe d'un token sur le chemin des étapes, ce qui en fait un **témoin interne** — elle passe de
+  20,73 à 24,35 ms entre les deux lancements, soit 17 %, ce qui mesure la dérive de la machine (charge de
+  13,3 à 3,75). **La seule piste qui reste** : une tuile dans le noyau des étapes (un groupe pour plusieurs
+  tokens), chiffrée par la mesure 84 à −26 % sur l'attention de la passe.
+- **Fichiers** : `gulliver/engine/cpu_runtime_metal.cpp` (`step_limit()`, quatre usages),
+  `gulliver/tests/bench_runtime.cpp` (contrôle de justesse), `gulliver/common/version.h`,
+  `gulliver/CMakeLists.txt`, les deux `web/openapi.json`, `gulliver/web/changelog.md`,
+  `logs/plan-partage-tokens.md` (plan relu trois fois, puis son résultat),
+  `docs/notes-pour-l-auteur.md` (mesure 85), `docs/mesures/tests-de-vitesse.md`,
+  `docs/memo-portage-macos-arm64.md` (tableau des témoins de mesure), `logs/reprise.md`.
+- **Pourquoi** : la mesure 84 avait établi qu'une passe de plusieurs tokens relit le cache une fois par
+  token. Le moteur a déjà un chemin qui partage les lignes entre les tokens : avant d'écrire un noyau, il
+  fallait mesurer ce chemin — c'est la leçon de la soirée. Le contrôle de justesse était le préalable, parce
+  que sans lui un tampon manquant aurait donné des temps plausibles et faux.
+- **Étapes** : plan écrit et relu trois fois ; contrôle de justesse écrit et vérifié **sur le chemin actuel
+  d'abord** (8 sur 8), comme la troisième relecture l'exigeait ; témoin ajouté ; build complet au vert ;
+  non-régression vérifiée sans la variable (temps et contrôle identiques) ; mesure des deux chemins à
+  16 384 tokens, charge relevée ; documents ; test complet ; commit et push.
+
 ## 2026-12-09 — Gulliver 9.1.5 : mesurer une passe de plusieurs tokens d'une même séquence
 
 - **Quoi** : `tests/bench_runtime` prend un huitième argument, `draft`. Avec `draft > 1`, il lit le prompt

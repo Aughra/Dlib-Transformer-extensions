@@ -107,6 +107,29 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, tard : le chemin des prompts ne convient pas à une passe de 8 tokens
+
+Le moteur a deux chemins pour l'attention (bascule `step = T <= 8`). Mesure des deux sur la même passe, par
+le témoin `GULLIVER_STEP_MAX` (Gulliver 9.1.6), Qwen3-4B Q4_K_M après 16 384 tokens, profils GPU purs, les
+deux dans la même minute (machine partagée : temps absolus gonflés d'un quart, seul le rapport vaut) :
+
+| Chemin pour une passe de 8 tokens | Attention | Passe entière |
+|---|---|---|
+| **Étapes** (`attention_dec_4_128` ×36) | **58,59 ms** (74,4 %) | 79,66 ms |
+| **Prompts** (`attention_flat_128` ×36 et `kv_gather` ×36) | 76,74 + 19,55 = **96,29 ms** | 140,69 ms |
+
+**1,64 fois plus lent sur l'attention, 1,77 sur la passe : écarté.** Le chemin des prompts **recopie tout le
+cache** avant de l'attaquer (un cinquième de son coût), ce qui s'amortit sur 16 384 requêtes mais pas sur 8.
+
+**La seule piste qui reste** : une **tuile** dans le noyau des étapes, un groupe traitant plusieurs tokens
+pour que les lignes du cache servent plusieurs requêtes. Chiffrée par la mesure précédente à **−26 %** sur
+l'attention de la passe, soit environ −19 % sur la passe, donc sur le gain du décodage spéculatif. Les
+noyaux à 8 requêtes par lecture existent déjà ; ce qui manque est l'adressage (les requêtes d'un groupe
+viendraient de 2 tokens, avec un masque, les deux ne voyant pas le même nombre de positions). Détail :
+`logs/plan-partage-tokens.md`, mesure 85 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre, tard : le partage des lectures entre les tokens d'une passe — le chantier qui s'ouvre
 
 Une passe de plusieurs tokens (décodage spéculatif) lance l'attention d'une étape avec une grille

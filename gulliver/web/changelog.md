@@ -2,6 +2,21 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.6
+
+### Mesures
+
+- Le banc du moteur vérifie la **justesse d'une passe de plusieurs tokens** : les logits d'une passe de
+  `draft` tokens sont comparés à ceux de `draft` passes d'un token sur le même contexte, et le banc s'arrête
+  si les deux ne s'accordent pas sur le token le plus probable de chaque position. Le contrôle manquait, et
+  rendait toute mesure de ce chemin incertaine. Relevé : 8 positions sur 8, logits à 0,13 à 0,22 %.
+- Témoin de mesure `GULLIVER_STEP_MAX` : la plus grande passe traitée comme une étape (8 par défaut).
+  Au-dessous, une passe de plusieurs tokens prend le chemin des prompts. Il sert à comparer les deux chemins
+  sur la même passe et **ne change rien** par défaut.
+- Résultat de cette comparaison, sur Qwen3-4B Q4_K_M après 16 384 tokens : pour une passe de 8 tokens, le
+  chemin des prompts est **1,64 fois plus lent** sur l'attention (96,3 contre 58,6 ms) et 1,77 fois sur la
+  passe, parce qu'il recopie tout le cache avant de l'attaquer — un bon calcul pour un prompt de 16 384
+  requêtes, pas pour 8. La piste est écartée.
 ## 9.1.5
 
 ### Mesures
