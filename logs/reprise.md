@@ -4,6 +4,31 @@
 
 ## État actuel
 
+- **2026-12-09, tard : un cache d'attention en 4 bits ne vaut pas son chantier, et le pas d'écriture est
+  près de son plafond architectural. Le chantier V2 est terminé.** Le levier désigné le soir même a été
+  mesuré **dans la sonde avant d'écrire une ligne dans le moteur**, avec un critère posé d'avance (moins de
+  0,135 ms par couche chez Qwen, soit −35 %). Résultat, en géométrie du moteur, charge 0,99 : Qwen3-4B
+  0,2083 → **0,1862 ms par couche (−10,6 %)** et Gemma 3 4B 0,2884 → **0,2093 (−27,4 %)**, pour **−47 %
+  d'octets**. **Critère non atteint : abandonné** (la variante prudente de llama.cpp, clés en 8 et valeurs
+  en 4, ne pouvait donner que la moitié de ce gain, sous le seuil de repli). C'est la **confirmation
+  directe** du pas 8 : ce noyau est limité par l'**occupation**, pas par les octets. Le gain aurait valu
+  −3,8 % du pas pour six noyaux Metal, le pool, le chemin processeur, le réglage du service et un risque de
+  justesse sur un cache relu à chaque pas. **Le bilan du chantier V2** : à 16 384 positions sur Qwen3-4B
+  Q4_K_M, un pas lit 3,78 Go ; le plancher absolu à 284 Go/s serait 13,3 ms et il en prend 21,49 — environ
+  **4 ms perdues par l'attention faute d'occupation**, et les couches d'un transformer étant séquentielles,
+  aucune réorganisation du noyau ne les récupère ; **1,9 ms** sur les poids (90 % du plafond) ; **2 ms** de
+  petits noyaux. **Où reprendre** : il ne reste pas de réglage à trouver, mais deux **changements de
+  nature**. (1) Faire plus de travail par lancement : les brouillons de V8 portent la grille de 512 à
+  4 096 groupes et sont **déjà en place** — reste à vérifier si l'attention d'une passe de 8 tokens profite
+  bien de cette grille, ce qui n'a jamais été mesuré noyau par noyau. (2) **V5, l'attention d'une étape sur
+  les accélérateurs neuronaux du M5** (`MetalPerformancePrimitives`), employés aujourd'hui à la seule
+  lecture (`attention_nax`, `mv_nax`, `kv_gather`) : c'est la seule piste qui attaque le mur nommé au pas 6,
+  puisqu'elle change le nombre de registres par voie. C'est aussi, probablement, ce qui explique l'avance de
+  MLX en écriture, que son seul format 4 bits ne suffit pas à justifier (4,5 bits contre 4,8 pour Q4_K_M,
+  soit 6 %, quand l'écart mesuré est de 40 à 67 % à 16 384 positions). **Aucun incrément de version** : rien
+  dans `gulliver/` n'a changé. Détail : `logs/plan-cache-4-bits.md`, mesure 83 des notes pour l'auteur,
+  section du 9 décembre tard de `docs/mesures/tests-de-vitesse.md`.
+
 - **2026-12-09 au soir : il n'y avait pas de gisement dans l'attention de l'écriture — la sonde mesurait un
   régime que le moteur ne peut pas atteindre. Le chantier de l'attention est clos, et le vrai levier est
   nommé et chiffré : le cache en 4 bits.** Avant de mesurer la dernière piste ouverte (la cohabitation des

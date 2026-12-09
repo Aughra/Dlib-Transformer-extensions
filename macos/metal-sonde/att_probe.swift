@@ -28,16 +28,19 @@ struct Args { var rows: UInt32; var scales: UInt32; var per_group: UInt32; var p
     var row0: UInt32 = 0 }
 
 // Un tampon de `mib` Mio : des lignes de HD octets, puis leurs échelles (une par 32 éléments).
-func makeCache(hd: Int) -> (MTLBuffer, Int, Int) {
-    let rows = (mib * 1024 * 1024) / (hd + hd / 32 * 2)
-    let bytes = rows * hd + rows * (hd / 32) * 2
+// bits : 8 (une valeur par octet) ou 4 (deux par octet) ; les échelles restent une par 32 valeurs.
+func makeCache(hd: Int, bits: Int = 8) -> (MTLBuffer, Int, Int) {
+    let rowBytes = hd * bits / 8
+    let rows = (mib * 1024 * 1024) / (rowBytes + hd / 32 * 2)
+    let bytes = rows * rowBytes + rows * (hd / 32) * 2
     let buf = dev.makeBuffer(length: bytes, options: .storageModeShared)!
     // De quoi lire : des octets variés, et des échelles en demi-précision qui ne soient pas nulles.
     let p = buf.contents().bindMemory(to: UInt8.self, capacity: bytes)
-    for i in 0..<(rows * hd) { p[i] = UInt8((i * 37 + 11) & 0xff) }
-    let s = buf.contents().advanced(by: rows * hd).bindMemory(to: UInt16.self, capacity: rows * (hd / 32))
+    for i in 0..<(rows * rowBytes) { p[i] = UInt8((i * 37 + 11) & 0xff) }
+    let s = buf.contents().advanced(by: rows * rowBytes)
+        .bindMemory(to: UInt16.self, capacity: rows * (hd / 32))
     for i in 0..<(rows * (hd / 32)) { s[i] = 0x3000 }   // 0,125 en half
-    return (buf, rows, rows * hd)
+    return (buf, rows, rows * rowBytes)
 }
 
 let outb = dev.makeBuffer(length: 256 * 1024 * 1024, options: .storageModeShared)!
@@ -190,6 +193,37 @@ for hd in [256, 128] {
                     p2 == 256 ? " (le moteur)   " : "               ", t,
                     Double(lignesParCouche * launches) * Double(octets) * 2.0 / t / 1e6))
             }
+        }
+    }
+    /*
+        Le cache en 4 bits (chantier suivant, étape 1) : même travail, même géométrie, deux fois moins
+        d'octets de données.  Une ligne tient HD/2 octets plus ses HD/32 échelles, soit 18 octets pour
+        32 valeurs au lieu de 34 (53 %).  On mesure le **temps par couche**, seul chiffre comparable, et
+        non le débit : c'est le temps qui tombe dans le pas d'écriture.
+    */
+    do {
+        let per = 256, gpl = 512, launches = 34
+        let (buf4, rows4, scales4) = makeCache(hd: hd, bits: 4)
+        tableBuf = makeTable(blocks: (rows4 + 255) / 256, interleave: 1)
+        let drap = per | (1 << 31) | (1 << 30) | (1 << 29)
+        let oct8 = hd + hd / 32 * 2, oct4 = hd / 2 + hd / 32 * 2
+        print(String(format: "  -- cache 4 bits : %d octets par ligne contre %d, soit %.0f %% --", oct4,
+            oct8, Double(oct4) / Double(oct8) * 100.0))
+        for vpf in [4, 2] {
+            let t = run("read_keys_full4_\(rep)_\(hd)_4_\(vpf)", hd: hd, sgs: 4, groups: gpl * launches,
+                buf: buf4, rows: rows4, scales: scales4, perGroup: drap, slices: launches, distinct: true)
+            if t > 0 {
+                print(String(format: "  4 bits, %d positions d'avance : %7.2f ms, %.4f ms par couche", vpf,
+                    t, t / Double(launches)))
+            }
+        }
+        // Et la référence 8 bits, refaite ici même pour que la comparaison soit de la même minute.
+        tableBuf = makeTable(blocks: (rows + 255) / 256, interleave: 1)
+        let t8 = run("read_keys_full_\(rep)_\(hd)_4_4", hd: hd, sgs: 4, groups: gpl * launches, buf: buf,
+            rows: rows, scales: scales, perGroup: drap, slices: launches, distinct: true)
+        if t8 > 0 {
+            print(String(format: "  8 bits, la référence             : %7.2f ms, %.4f ms par couche", t8,
+                t8 / Double(launches)))
         }
     }
     // Le dernier palier : l'indirection par la table des blocs, puis leur dispersion.

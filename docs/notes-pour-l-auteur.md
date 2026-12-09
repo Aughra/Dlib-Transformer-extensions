@@ -2510,6 +2510,53 @@ le régime mesuré était atteignable, et une heure de relecture de l'instrument
 
 **Mac ou Windows** : propre au Mac (moteur Metal du fork). La leçon de méthode vaut partout.
 
+### Mesure 83 : un cache d'attention en 4 bits ne vaut pas son chantier, et la sonde le dit en une heure (2026-12-09)
+
+Suite immédiate de la mesure 82, qui avait désigné le cache comme le seul levier restant de l'étape
+d'écriture : un cache en 4 bits retirerait 47 % de ses octets, soit, au prorata, environ 17 % du pas. Avant
+d'écrire une ligne dans le moteur — six noyaux Metal, le pool, le chemin processeur, le réglage du
+service —, on l'a mesuré dans la sonde, avec un critère de passage écrit **avant** la mesure : moins de
+0,135 ms par couche chez Qwen3-4B, c'est-à-dire au moins 35 % de mieux.
+
+Le format essayé : une ligne de `hd/2` octets, deux valeurs par octet, les `hd/32` échelles en
+demi-précision inchangées — 18 octets pour 32 valeurs au lieu de 34. Mesuré dans la géométrie du moteur,
+machine presque libre (charge 0,99), plafond de puce 276,7 à 290,9 Go/s le même soir :
+
+| Cache | Qwen3-4B (têtes de 128) | Gemma 3 4B (têtes de 256) |
+|---|---|---|
+| 8 bits, la référence | 0,2083 ms par couche | 0,2884 ms |
+| 4 bits, 4 positions d'avance | 0,1947 (−6,5 %) | 0,2165 (−24,9 %) |
+| **4 bits, 2 positions d'avance** | **0,1862 (−10,6 %)** | **0,2093 (−27,4 %)** |
+
+**Retirer 47 % des octets ne retire que 10,6 % du temps** chez Qwen : le critère n'est pas atteint, et la
+variante prudente de llama.cpp (clés en 8 bits, valeurs en 4) ne peut donner au mieux que la moitié de ce
+gain. Le chantier est **abandonné**, selon le critère posé d'avance.
+
+**Et c'est la confirmation directe de la mesure 82** : ce noyau n'est pas limité par les octets mais par
+l'**occupation** — le nombre de voies que la puce tient en vol, borné par les registres (changement 81) et
+par la petitesse de la grille d'une couche. Chez Gemma 3, dont les têtes ont 256 valeurs et dont un groupe
+porte deux fois plus de travail, le noyau est plus proche d'une limite de débit et le gain monte à 27,4 % —
+ce qui confirme l'explication au lieu de la contredire.
+
+**Ce qui est vérifié** : les temps ci-dessus. **Ce qui ne l'est pas, et volontairement** : la justesse d'un
+cache en 4 bits, qui n'a pas été mesurée puisque le gain ne justifiait pas d'aller plus loin. Le noyau de
+la sonde mesure le motif de lecture et non une attention juste (les requêtes y sont prises dans l'ordre du
+tampon), ce qui est dit dans son commentaire.
+
+**La conclusion qui déborde ce point.** À 16 384 positions sur Qwen3-4B Q4_K_M, un pas d'écriture lit
+3,78 Go ; le plancher absolu à 284 Go/s serait 13,3 ms, et il en prend 21,49. L'écart se décompose en
+environ 4 ms perdues par l'attention faute d'occupation — et les couches d'un transformer étant
+séquentielles, aucune réorganisation du noyau ne les récupère —, 1,9 ms sur les poids (90 % du plafond) et
+2 ms de petits noyaux. **Le pas d'écriture est donc près de son plafond architectural**, et les deux seules
+voies restantes ne sont pas des réglages mais des changements de nature : faire plus de travail par
+lancement (les brouillons, qui portent la grille de 512 à 4 096 groupes), ou porter l'attention d'une étape
+sur les **accélérateurs neuronaux** du M5, aujourd'hui employés à la seule lecture.
+
+**La leçon de méthode** : un critère chiffré écrit **avant** la mesure est ce qui permet de renoncer. Sans
+lui, −10,6 % se serait lu comme un encouragement et aurait coûté deux jours.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). La leçon vaut partout.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

@@ -107,6 +107,32 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, tard : un cache en 4 bits ne vaut pas son chantier
+
+Suite immédiate du point précédent, qui désignait le cache comme seul levier. Mesuré dans la sonde, en
+géométrie du moteur, avant d'écrire une ligne dans le moteur, avec un critère posé d'avance (moins de
+0,135 ms par couche chez Qwen, soit −35 %) :
+
+| Cache | Qwen3-4B (têtes de 128) | Gemma 3 4B (têtes de 256) |
+|---|---|---|
+| 8 bits, la référence | 0,2083 ms par couche | 0,2884 ms |
+| **4 bits** (−47 % d'octets), 2 positions d'avance | **0,1862 (−10,6 %)** | **0,2093 (−27,4 %)** |
+
+**Critère non atteint : chantier abandonné.** −47 % d'octets ne donnent que −10,6 % de temps chez Qwen, ce
+qui confirme que ce noyau est limité par l'**occupation** et non par les octets. Le gain aurait valu −3,8 %
+du pas, pour six noyaux, le pool, le chemin processeur, le réglage du service et un risque de justesse sur
+un cache relu à chaque pas.
+
+**Conclusion du chantier V2** : à 16 384 positions sur Qwen3-4B Q4_K_M, un pas lit 3,78 Go ; le plancher
+absolu à 284 Go/s serait 13,3 ms et il en prend 21,49 — environ 4 ms perdues par l'attention faute
+d'occupation (irrécupérables, les couches étant séquentielles), 1,9 ms sur les poids (90 % du plafond) et
+2 ms de petits noyaux. **Le pas d'écriture est près de son plafond architectural.** Restent deux
+changements de nature, non des réglages : plus de travail par lancement (les brouillons, déjà en place) ou
+l'attention d'une étape sur les **accélérateurs neuronaux** (V5), aujourd'hui employés à la seule lecture.
+Détail : `logs/plan-cache-4-bits.md`, mesure 83 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre au soir : l'attention de l'écriture n'avait pas de gisement, et le vrai levier est le cache
 
 La sonde du cache (section suivante) annonçait que le noyau d'attention de l'écriture tournait à la moitié

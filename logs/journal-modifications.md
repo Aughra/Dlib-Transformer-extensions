@@ -1,3 +1,33 @@
+## 2026-12-09 — Mesurer un cache d'attention en 4 bits dans la sonde, et renoncer au chantier
+
+- **Quoi** : la mesure 82 ayant désigné le cache comme seul levier restant de l'étape d'écriture (−47 %
+  d'octets, donc au prorata −17 % du pas), on l'a mesuré **avant** d'écrire une ligne dans le moteur, avec
+  un critère de passage écrit d'avance : moins de 0,135 ms par couche chez Qwen3-4B. Noyau
+  `read_keys_full4` ajouté à la sonde (ligne de `hd/2` octets, deux valeurs par octet, échelles
+  inchangées : 18 octets pour 32 valeurs au lieu de 34) et `makeCache` qui sait fabriquer un cache de
+  4 bits. **Résultat, en géométrie du moteur, charge 0,99** : Qwen3-4B 0,2083 → **0,1862 ms par couche
+  (−10,6 %)**, Gemma 3 4B 0,2884 → **0,2093 (−27,4 %)**. **Critère non atteint : chantier abandonné**, et
+  la variante prudente de llama.cpp (clés en 8, valeurs en 4) ne pouvait donner au mieux que la moitié du
+  gain, sous le seuil de repli du plan. **C'est la confirmation directe du pas 8** : retirer 47 % des octets
+  ne retire que 10,6 % du temps, donc ce noyau est limité par l'**occupation** et non par les octets ; chez
+  Gemma, où un groupe porte deux fois plus de travail, le gain monte à 27,4 %, ce qui confirme
+  l'explication. Le gain aurait valu −3,8 % du pas pour six noyaux Metal, le pool, le chemin processeur, le
+  réglage du service et un risque de justesse sur un cache relu à chaque pas. **Conclusion du chantier
+  V2** : le pas d'écriture est près de son **plafond architectural** (3,78 Go lus, plancher 13,3 ms à
+  284 Go/s, 21,49 mesurés : environ 4 ms perdues par l'attention faute d'occupation et irrécupérables, les
+  couches étant séquentielles, 1,9 ms sur les poids à 90 % du plafond, 2 ms de petits noyaux) ; restent deux
+  changements de nature, non des réglages : plus de travail par lancement (les brouillons, déjà en place)
+  ou l'attention d'une étape sur les accélérateurs neuronaux (V5), aujourd'hui employés à la seule lecture.
+- **Fichiers** : `macos/metal-sonde/att_kernels.metal` (`read_keys_full4`, instanciations), `att_probe.swift`
+  (`makeCache(hd:bits:)`, palier du cache 4 bits), `logs/plan-cache-4-bits.md` (plan relu trois fois, puis
+  son résultat et la décision), `docs/notes-pour-l-auteur.md` (mesure 83),
+  `docs/mesures/tests-de-vitesse.md`, `logs/reprise.md`.
+- **Pourquoi** : chiffrer le gisement avant de coder, comme au pas 1 et au pas 8. Une heure de mesure
+  contre deux jours de chantier, et un critère écrit d'avance pour pouvoir renoncer — sans lui, −10,6 %
+  se serait lu comme un encouragement.
+- **Étapes** : plan écrit et relu trois fois ; noyau et palier ajoutés ; sonde compilée et lancée (charge
+  relevée) ; documents ; commit et push. **Aucun incrément de version** : rien dans `gulliver/` n'a changé.
+
 ## 2026-12-09 — Corriger la sonde du cache : l'attention de l'écriture n'avait pas de gisement, le levier est le cache
 
 - **Quoi** : la sonde du cache d'attention mesurait un régime que le moteur ne peut pas atteindre. Deux
