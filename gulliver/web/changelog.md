@@ -2,6 +2,31 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.2 — 9 décembre 2026
+
+### Performances
+
+- Les noyaux de l'attention lisent le cache des clés et valeurs par groupes plus larges : les valeurs par
+  quatre éléments au lieu d'un, les clés par seize au lieu de quatre, et l'échelle de quantification une
+  fois par groupe de 32 éléments au lieu d'une fois par quatre. Les valeurs lues et l'ordre des additions
+  sont inchangés.
+- Écriture après une conversation de 16 384 tokens, mesures alternées sur un Mac refroidi : Qwen3-4B
+  Q4_K_M **+4,2 %** (20,00 et 19,97 ms par jeton contre 19,18 et 19,16), Gemma 3 4B Q4_K_M **+1,8 %**
+  (13,37 et 13,65 contre 13,28 et 13,25).
+
+### Mesures
+
+- Un relevé par noyau d'une étape d'écriture après 16 384 tokens établit où passe le temps du GPU. Les
+  produits par les poids lisent à **96 à 100 % de la bande passante de la puce** (263,4 Go/s sur Gemma 3,
+  254,2 sur Qwen3-4B, pour un plafond mesuré de 264,5) : ce poste n'a plus de marge.
+- L'attention est le premier poste en longue conversation : **42,5 %** d'une étape de Qwen3-4B après
+  16 384 tokens, contre 8,0 % après 512. Son cache y pèse 1 224 Mio, la moitié des poids du modèle.
+- Le cache sur 8 bits divise les octets lus par 1,88 mais le temps par 1,25 seulement ; l'élargissement des
+  lectures en récupère un dixième, ce qui écarte la largeur comme cause principale et désigne la chaîne de
+  dépendances du softmax en ligne.
+
+---
+
 ## 9.1.1 — 9 décembre 2026
 
 ### Mesures

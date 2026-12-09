@@ -1536,23 +1536,47 @@ struct attention_args
     // Un regroupement que les noyaux ne prennent pas (Qwen2.5 : 7 têtes de requête par tête de clés) passe par
     // REP = 1, une tête de requête par « tête » de la grille : sa tête de clés est kvh / kv_div (1 sinon).
     uint kv_div;
+    // Les lectures larges du cache (chantier Vitesse, 2026-12-09) ; 0 garde l'ancien chemin, élément par élément.
+    uint wide;
 };
 
 template <uint PER>
 static inline void load_row(device const uchar* slab, ulong pos, uint e0, constant attention_args& a,
     thread float (&out)[PER])
 {
+    /*
+        Les valeurs d'une ligne, par groupes de quatre (fork pour macOS, 2026-12-09, chantier Vitesse) : une
+        lecture de 4 octets en 8 bits et de 8 octets en demi-précision, au lieu d'un élément à la fois.  Le
+        relevé par noyau avait montré le chemin 8 bits à 148 Go/s contre 222 au chemin 16 bits, pour un
+        plafond de 264 : l'écart venait du nombre d'accès, non des octets.  Les valeurs lues sont les mêmes
+        et dans le même ordre : les sommes restent identiques chiffre pour chiffre.  a.wide à 0 garde
+        l'ancien chemin (témoin de la mesure, GULLIVER_ATT_WIDE=0).
+    */
     if (a.q8)
     {
         device const char* q = (device const char*)(slab + pos * a.hd + e0);
         const float d = float(as_type<half>(*(device const ushort*)(slab + a.scales
             + pos * (a.hd / 32) * 2 + (e0 / 32) * 2)));
-        for (uint e = 0; e < PER; ++e) out[e] = d * float(q[e]);
+        if (a.wide && PER % 4 == 0)
+            for (uint e = 0; e < PER; e += 4)
+            {
+                const float4 v = float4(*(device const char4*)(q + e));
+                out[e] = d * v.x; out[e + 1] = d * v.y; out[e + 2] = d * v.z; out[e + 3] = d * v.w;
+            }
+        else
+            for (uint e = 0; e < PER; ++e) out[e] = d * float(q[e]);
     }
     else
     {
         device const half* h = (device const half*)(slab) + pos * a.hd + e0;
-        for (uint e = 0; e < PER; ++e) out[e] = float(h[e]);
+        if (a.wide && PER % 4 == 0)
+            for (uint e = 0; e < PER; e += 4)
+            {
+                const float4 v = float4(*(device const half4*)(h + e));
+                out[e] = v.x; out[e + 1] = v.y; out[e + 2] = v.z; out[e + 3] = v.w;
+            }
+        else
+            for (uint e = 0; e < PER; ++e) out[e] = float(h[e]);
     }
 }
 
@@ -1712,6 +1736,41 @@ kernel void attention_dec(device const float* q [[buffer(0)]], device const ucha
             const ulong head = ulong(table[p / a.positions]) * a.block_stride + ulong(kvh / a.kv_div) * a.head_stride;
             const ulong row = ulong(p % a.positions);
             device const uchar* ks = region + head + a.k_slab;
+            /*
+                Les clés par groupes de seize éléments (fork pour macOS, 2026-12-09, chantier Vitesse) : quatre
+                char4 adjacents en 8 bits (16 octets), quatre half4 en demi-précision (32), et l'échelle lue une fois par groupe
+                de 32 éléments au lieu d'une fois par quatre.  Le produit scalaire reste une somme de dot() de
+                quatre, dans le même ordre : les scores sont identiques chiffre pour chiffre.  a.wide à 0 garde
+                l'ancien chemin.  pos * HD est aligné sur 16 pour HD = 128 et 256 ; le chemin étroit sert les
+                autres, choisi à la compilation.
+            */
+            if (a.wide && HD % 16 == 0)
+            {
+                device const uchar* kr = ks + row * HD;
+                device const ushort* kd = (device const ushort*)(ks + a.scales + row * (HD / 32) * 2);
+                for (uint e = 0; e < HD; e += 16)
+                {
+                    float4 kv[4];
+                    if (a.q8)
+                    {
+                        const float d = float(as_type<half>(kd[e / 32]));
+                        device const char4* k4 = (device const char4*)(kr + e);
+                        for (uint u = 0; u < 4; ++u) kv[u] = d * float4(k4[u]);
+                    }
+                    else
+                    {
+                        device const half4* h4 = (device const half4*)((device const half*)ks + row * HD + e);
+                        for (uint u = 0; u < 4; ++u) kv[u] = float4(h4[u]);
+                    }
+                    for (uint i = 0; i < REP; ++i)
+                    {
+                        threadgroup const float4* qv = (threadgroup const float4*)(qs + i * HD + e);
+                        // Une addition par groupe de quatre, comme le chemin étroit : même ordre, mêmes sommes.
+                        for (uint u = 0; u < 4; ++u) sc[i] += dot(kv[u], qv[u]);
+                    }
+                }
+            }
+            else
             for (uint e = 0; e < HD; e += 4)
             {
                 float4 kv;

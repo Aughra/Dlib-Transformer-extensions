@@ -4,6 +4,47 @@
 
 ## État actuel
 
+- **2026-12-09 : Gulliver 9.1.2 — le relevé par noyau renverse la cible du chantier de vitesse, et le code
+  qu'il a fait écrire rend un dixième de ce qu'il promettait.** Trois résultats, tous sur une étape
+  d'écriture après 16 384 tokens (`GULLIVER_GPU_PROFILE=16`, deux rapports consécutifs identiques au
+  dixième de point ; octets **comptés** au tenseur près par un listage du GGUF, les compteurs d'appels du
+  relevé fermant le compte ; plafond de la puce remesuré le même jour par `macos/metal-sonde` à
+  **264,5 Go/s**). **(1) Les produits par les poids sont à la bande passante de la puce** : 263,4 Go/s sur
+  Gemma 3 4B et 254,2 sur Qwen3-4B, soit **96 à 100 % du plafond** — et le noyau du moteur bat celui de la
+  sonde (5,956 ms contre 6,79 pour les mêmes 1 458 Mio en Q4_K). Le chantier qui était inscrit en tête,
+  « le débit des produits par les poids en écriture », visait **le seul poste déjà saturé** : il est rayé.
+  **(2) L'attention est le premier poste en longue conversation** : **42,5 %** d'une étape de Qwen3-4B
+  après 16 384 tokens, contre 8,0 % après 512 ; son cache y pèse 1 224 Mio, la moitié des poids du modèle.
+  **(3) Le cache sur 8 bits ne rend que le quart de ce qu'il promet** : il divise les octets par 1,88 et le
+  temps par 1,25 seulement (10,873 → 8,662 ms), pour un calcul rigoureusement identique.
+  **Le code qui en est sorti** : les lectures du cache élargies — valeurs par `char4` au lieu d'un élément à
+  la fois, clés par seize éléments au lieu de quatre, échelle lue une fois par groupe de 32 —, derrière un
+  témoin `GULLIVER_ATT_WIDE=0` dans le même binaire, l'ordre des additions conservé. **Gain gardé** :
+  Qwen3-4B **+4,2 %** (20,00/19,97 → 19,18/19,16 ms), Gemma 3 4B **+1,8 %** (13,37/13,65 → 13,28/13,25),
+  plages sans recouvrement ; **−9,0 % sur le noyau** lui-même (9,065/9,123 → 8,249/8,308 ms), et la
+  vérification croisée tombe juste (0,816 ms sur le noyau contre 0,82 sur le pas). **Justesse : perplexité
+  identique chiffre pour chiffre** sur les deux modèles et les deux chemins (Qwen3-4B 17,7113 ± 1,2261,
+  top-1 44,12 % ; Gemma 3 21,8963 ± 1,6971, top-1 43,63 %) ; `test_metal` et le test complet passés.
+  **Mais c'est un dixième du gisement visé** (le critère du plan demandait 2,46 ms, on en gagne 0,82) : la
+  largeur des lectures n'était **pas** la cause principale. **Décision prise seule, et notée** : on garde
+  tout de même, parce que la règle du projet demande qu'une optimisation gagne en mesure alternée — elle
+  gagne —, et que rejeter un gain mesuré parce qu'il est plus petit qu'espéré punirait le code de l'erreur
+  du diagnostic. **Deux erreurs rattrapées** : (a) la conclusion de la veille, « MLX tire de la mémoire 1,7
+  à 1,8 fois ce que Gulliver en tire », était **fausse** et l'était par la taille des fichiers — le fichier
+  MLX de Gemma 3 contient la tour de vision SigLIP, **795,1 Mio que l'écriture de texte ne lit jamais** ;
+  son texte seul fait +3,1 % du GGUF et non +38 %, et le rapport des débits est **1,28** (1,8 aurait demandé
+  300 Go/s, au-dessus du plafond : impossible) ; (b) la première séance de mesure a été **gâchée par la
+  chauffe** (même configuration : 19,97 puis 20,50 puis 23,77 ms, la charge descendant ; le même noyau
+  +39 %), d'où l'ordre **A B B A** et deux minutes de pause avant chaque lancement, désormais la règle
+  au-delà de dix minutes de mesures GPU. **Prochain pas, et rien avant lui** : une mesure qui tranche entre
+  les deux explications restantes du noyau — faire tourner `attention_dec` en ignorant les échelles du
+  cache (résultat faux, temps seul lu) ; si le temps ne bouge pas, la cause est la **chaîne de dépendances
+  du softmax en ligne** (`simd_max` puis `simd_sum` par paquet de 32 positions, chaque paquet attendant les
+  accumulateurs du précédent), et le fait qui la désigne déjà est que **Gemma 3, qui lit cinq fois moins
+  d'octets, est à 37 % du plafond quand Qwen est à 56 %**. Plan, relevés et réserves :
+  `logs/plan-attention-ecriture.md`, changement 78 des notes pour l'auteur, section du 9 décembre de
+  `docs/mesures/tests-de-vitesse.md`.
+
 - **2026-12-09 : chantier X9 clos, et le chantier de vitesse suivant repart d'une mesure qui change sa cible.**
   **I1 est écarté sans qu'une ligne soit écrite** : il supposait l'élève sur le processeur, or depuis le pipeline
   des leçons le GPU est occupé **entre 62,3 et 90,1 %** du pas (contre 41,3 à 54,6 % sans) — l'étape 11 a consommé

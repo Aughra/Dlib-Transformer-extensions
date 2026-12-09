@@ -107,7 +107,42 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
-## Le 9 décembre (Gulliver 9.1.1) : le défaut de l'écriture est résorbé contre llama.cpp — et l'avance de MLX n'est pas son format
+## Le 9 décembre (Gulliver 9.1.2), relevé par noyau : où passe une étape d'écriture, octet par octet
+
+La section suivante avait désigné un chantier — « le débit des produits par les poids en écriture » — à partir des tailles de fichiers. Le relevé par noyau le **raye**, et nomme le vrai poste. Méthode : `GULLIVER_GPU_PROFILE=16` met chaque noyau dans un encodeur à lui, horodaté par le GPU ; sur `bench_runtime <modèle> 10 16384 64 0 q8 metal`, une passe est exactement une étape d'écriture, et les deux derniers rapports ne contiennent plus rien de la lecture du prompt (deux rapports consécutifs identiques au dixième de point). Les octets sont **comptés** au tenseur près par le listage du GGUF, et les compteurs d'appels du relevé ferment le compte : tous les poids quantifiés sont lus à chaque token. Le plafond de la puce, mesuré le même jour sur le même fichier par `macos/metal-sonde` (lecture pure, sans calcul) : **264,5 Go/s**.
+
+| Ce qui lit, par étape d'écriture après 16 384 tokens | Octets | Temps | Débit | Part du plafond |
+|---|---|---|---|---|
+| Produits par les poids, Gemma 3 4B | 2 367 Mio | 9,423 ms | **263,4 Go/s** | **100 %** |
+| Produits par les poids, Qwen3-4B | 2 375 Mio | 9,796 ms | **254,2 Go/s** | **96 %** |
+| Attention, Qwen3-4B, cache en demi-précision | 2 304 Mio | 10,873 ms | 222,2 Go/s | 84 % |
+| Attention, Qwen3-4B, cache sur 8 bits | 1 224 Mio | 8,662 ms | **148,2 Go/s** | **56 %** |
+| Attention, Gemma 3 4B, cache en demi-précision | 436 Mio | 3,103 ms | 147,3 Go/s | 56 % |
+| Attention, Gemma 3 4B, cache sur 8 bits | 232 Mio | 2,484 ms | **97,8 Go/s** | **37 %** |
+
+La répartition du temps d'une étape, elle, se lit directement :
+
+| Noyau | Qwen3-4B | Gemma 3 4B |
+|---|---|---|
+| `attention_dec_*` | **8,662 ms — 42,5 %** | 2,484 ms — 17,7 % |
+| `mv_q4_K_1l` (produits en Q4_K) | 7,033 ms — 34,5 % | 5,956 ms — 42,5 % |
+| `mv_q6_K_1l` (produits en Q6_K) | 2,763 ms — 13,6 % | 3,467 ms — 24,8 % |
+| `rms_norm` | 0,471 ms — 2,3 % | 0,885 ms — 6,3 % |
+| sept autres noyaux | 1,44 ms — 7,1 % | 1,21 ms — 8,7 % |
+| pas réel **sans** relevé | **19,6 ms (51,0 tokens/s)** | **13,25 ms (75,5 tokens/s)** |
+
+**Ce que cela change.**
+
+- **Les produits par les poids n'ont plus de marge** : 96 à 100 % du plafond de lecture pure, et le noyau du moteur bat celui de la sonde (5,956 ms contre 6,79 pour les mêmes 1 458 Mio en Q4_K). Le chantier qui était inscrit en tête visait **le seul poste déjà saturé**.
+- **L'attention est le premier poste en longue conversation** : **42,5 %** d'une étape de Qwen3-4B après 16 384 tokens, contre 8,0 % après 512 ; son cache y pèse 1 224 Mio, la moitié des poids du modèle. C'est elle qui creuse l'écart aux autres moteurs quand la conversation s'allonge, et non les produits.
+- **Le cache sur 8 bits ne rend que le quart de ce qu'il promet** : il divise les octets par 1,88 et le temps par 1,25 seulement, pour un calcul rigoureusement identique.
+- **Un chiffre de la section suivante était faux, et il l'était par ma faute.** « MLX tire de la mémoire 1,7 à 1,8 fois ce que Gulliver en tire » venait de la **taille des fichiers** : or le fichier MLX de Gemma 3 contient la tour de vision SigLIP, **795,1 Mio que l'écriture de texte ne lit jamais** (`skip_vision: true`). Son texte seul fait 2 442,1 Mio contre 2 368,3 pour le GGUF, soit **+3,1 %** et non +38 % ; le rapport des débits est **1,28**. Ce qui a mis la puce à l'oreille est arithmétique : 1,8 aurait demandé **300 Go/s**, au-dessus du plafond de 264,5. Une fois les octets comptés, l'avance de MLX s'explique autrement : à 263 Go/s sur ses produits, il les finit en 9,72 ms et garde **1,15 ms** pour tout le reste de l'étape, là où Gulliver en garde **3,8**.
+- **Ce que le relevé a fait écrire, et ce que la mesure en a gardé** (9.1.2) : les lectures du cache ont été élargies (valeurs par `char4`, clés par seize éléments, échelle lue une fois par groupe de 32). Gain, Mac refroidi, pauses de deux minutes, ordre A B B A : Qwen3-4B **20,00/19,97 → 19,18/19,16 ms (+4,2 %)**, Gemma 3 4B **13,37/13,65 → 13,28/13,25 (+1,8 %)**, plages sans recouvrement. **Mais c'est un dixième du gisement visé** : la largeur n'était pas la cause principale. Le fait qui désigne la vraie cause : **Gemma 3, qui lit cinq fois moins d'octets, est à 37 % du plafond quand Qwen est à 56 %** — un noyau limité par le débit ne se dégrade pas quand on lui donne moins à lire ; un noyau limité par la chaîne de dépendances de son softmax en ligne, si. Les « 148 Go/s » mesuraient une latence, non un débit.
+- **Réserve de méthode, et elle a coûté une séance.** La première série de mesures a donné, pour la **même** configuration, 19,97 puis 20,50 puis 23,77 ms, la charge **descendant** : c'était la **chauffe** du Mac mini après un quart d'heure de mesures GPU enchaînées (le même noyau passant de 8,662 à 12,076 ms, +39 %). Alterner dans la même séance ne suffit donc pas quand la machine dérive pendant la séance : au-delà de dix minutes, il faut l'ordre **A B B A** et une pause de deux minutes avant chaque lancement.
+
+---
+
+## Le 9 décembre (Gulliver 9.1.1) : le défaut de l'écriture est résorbé contre llama.cpp — et l'avance de MLX n'est pas son format (mais pas non plus son débit)
 
 Mesure de la nuit du 9 décembre (`BENCH_SIZES=16384 bash gulliver/tools/bench_moteurs.sh 2`, trois modèles l'un après l'autre), Mac calme (charge 0,9 à 3,1 ; puce 42,1 → 69,9 °C), Gulliver 9.1.1, llama.cpp 1.0.0 (build 12359), MLX 0.32.4. Les deux moteurs comparés tournent sur le GPU, deux essais en alternance, écriture de 64 jetons après une question de 16 384 tokens — c'est-à-dire **le cas que ce document nommait « le vrai défaut du moteur de Gulliver »**.
 
@@ -125,8 +160,9 @@ Mesure de la nuit du 9 décembre (`BENCH_SIZES=16384 bash gulliver/tools/bench_m
 
 - **Le défaut nommé est résorbé contre llama.cpp.** Il était de **25 à 45 %** le 27 novembre (Qwen3-VL 4B 39,8 contre 49,8 ; Gemma 3 4B 54,6 contre 79,4) ; il est de **4 à 8 %** au réglage par défaut de chaque moteur, et Gulliver **passe devant** sur Gemma 3 à réglage égal (74,0 contre 72,6). Gulliver a gagné 17 % sur Qwen3-VL et **36 %** sur Gemma 3 pendant que llama.cpp ne bougeait pas : le mérite revient aux noyaux de l'attention de l'écriture et des produits par les poids (changements 35, 36, 50 et 54 des notes pour l'auteur), pas à une régression de l'autre.
 - **Ce qu'il reste contre llama.cpp, et il faut le dire** : à **réglage égal** (clés et valeurs en 8 bits des deux côtés), llama.cpp garde **10 à 15 %** sur les deux Qwen. Le réglage par défaut de llama.cpp (clés en demi-précision) le désavantage, et comparer les défauts flatte Gulliver.
-- **L'explication que ce document donnait de l'avance de MLX était fausse, et la mesure la renverse.** Il disait que cette avance venait « surtout de son format, plus compact que Q4_K_M, et non de son moteur ». Les tailles de fichiers le démentent : le MLX 4 bits est **9 % plus petit** que le GGUF pour Qwen3-4B (2 174 contre 2 382 Mo), mais **25 % plus gros** pour Qwen3-VL 4B (2 966 contre 2 382) et **38 % plus gros** pour Gemma 3 4B (3 281 contre 2 375). Sur Gemma 3, **MLX lit 38 % d'octets en plus et écrit tout de même 24 % plus vite**. L'écriture étant dominée par la lecture des poids, cela veut dire que MLX tire de la mémoire environ **1,7 à 1,8 fois** ce que Gulliver en tire. L'avance de MLX est donc dans son **moteur**, et c'est un gisement beaucoup plus grand qu'on ne le croyait — et le seul qui reste de cette taille.
-- **Ordre des chantiers qui en sort**, remplaçant celui du 27 novembre : (1) **le débit des produits par les poids en écriture** — pourquoi MLX lit presque deux fois plus d'octets par seconde que Gulliver sur le même GPU, en commençant par un relevé par noyau et par la lecture des noyaux de MLX ; (2) lecture des mélanges d'experts ; (3) lecture des très longues questions, où MLX garde 12 à 14 % sur les Qwen (mais ±0 sur Gemma 3) ; (4) les 10 à 15 % que llama.cpp garde en écriture à réglage égal, qui sont probablement le même sujet que (1).
+- **L'explication que ce document donnait de l'avance de MLX était fausse** : il disait qu'elle venait « surtout de son format, plus compact que Q4_K_M, et non de son moteur ». Les tailles de fichiers le démentent — le MLX 4 bits est **9 % plus petit** que le GGUF pour Qwen3-4B (2 174 contre 2 382 Mo), mais **25 % plus gros** pour Qwen3-VL 4B (2 966 contre 2 382) et **38 % plus gros** pour Gemma 3 4B (3 281 contre 2 375), où **MLX écrit tout de même 24 % plus vite**. L'avance de MLX est donc dans son **moteur**.
+- **Mais le chiffre qu'on en avait tiré était faux lui aussi, et il l'était de la même façon.** Cette ligne concluait d'abord que « MLX tire de la mémoire 1,7 à 1,8 fois ce que Gulliver en tire ». C'était déduit de la **taille des fichiers**, non des octets lus — l'erreur exacte que le changement 77 venait de dénoncer. Le fichier MLX de Gemma 3 contient la **tour de vision SigLIP, 795,1 Mio, que l'écriture de texte ne lit jamais** (`skip_vision: true` dans son `config.json`) : le texte seul y fait **2 442,1 Mio**, contre 2 368,3 pour le GGUF, soit **+3,1 %** et non +38 %. Le rapport des débits est donc **1,28** : MLX tire 235,6 Go/s, Gulliver 183,8, et le plafond de la puce est à 264,5 Go/s — les 1,8 auraient demandé 300 Go/s, **physiquement impossible**, et c'est ce qui a mis la puce à l'oreille. Un chiffre déduit d'une taille de fichier n'est pas une mesure.
+- **Ordre des chantiers**, établi par le relevé par noyau du 9 décembre (changement 78 des notes pour l'auteur) et non plus par les tailles de fichiers : (1) **l'attention de l'écriture**, qui fait **42,5 %** d'une étape de Qwen3-4B après 16 384 tokens (contre 8,0 % après 512) et dont le chemin 8 bits ne lit qu'à 148 Go/s là où son chemin 16 bits atteint 222, pour un plafond de puce de 264,5 ; (2) les petits noyaux de l'étape (normes, préparation des requêtes, réunion des parties : 10 à 15 % du temps pour presque aucun octet, donc de la latence de lancement à regrouper) ; (3) lecture des mélanges d'experts ; (4) lecture des très longues questions, où MLX garde 12 à 14 % sur les Qwen (mais ±0 sur Gemma 3) ; (5) les 10 à 15 % que llama.cpp garde en écriture à réglage égal, probablement le même sujet que (1). **Rayé de cet ordre** : « le débit des produits par les poids en écriture », qui en était le premier point — ces produits lisent à **96 à 100 % du plafond de la puce** et n'ont plus de marge.
 - **Réserve de méthode** : la première mesure de cette nuit portait sur Qwen3-4B Q4_K_M, que le tableau du 27 novembre ne mesure pas ; elle ne pouvait donc rien dire de l'évolution. Les trois modèles ont été refaits, dont les deux du tableau d'origine, avant d'écrire une ligne ici.
 
 ---

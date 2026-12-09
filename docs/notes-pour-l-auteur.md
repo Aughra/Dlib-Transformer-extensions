@@ -2155,6 +2155,93 @@ ne disent rien du milleème.
   mauvaise disposition, et il a coûté trois versions de portage avant qu'un relevé du vrai code le contredise. Il a
   été réparé dans la même version que le verdict (9.1.1).
 
+### Changement 78 : où passe une étape d'écriture, octet par octet — les produits par les poids sont au plafond de la puce, l'attention ne l'est pas (relevé du 2026-12-09)
+
+Ce changement n'est pas une optimisation : c'est **la mesure qui dit où chercher**, et elle corrige deux
+idées fausses que ce document et les notes de mesure portaient.
+
+- **Comment** : `GULLIVER_GPU_PROFILE=16` met chaque noyau dans un encodeur à lui, horodaté par le GPU, et
+  donne le temps par noyau toutes les seize passes. Sur `bench_runtime <modèle> 10 16384 64 0 q8 metal`,
+  une passe est exactement une étape d'écriture (les compteurs d'appels le montrent : 34 ou 36 par couche),
+  et les deux derniers rapports ne contiennent plus rien de la lecture du prompt. Deux rapports consécutifs
+  sont identiques au dixième de point.
+
+- **Les octets sont comptés, non devinés.** Le listage des tenseurs du GGUF donne, pour Gemma 3 4B Q4_K_M,
+  1 458,3 Mio en Q4_K et 908,6 en Q6_K ; les compteurs d'appels du relevé disent 136 produits Q4_K et 35
+  Q6_K par étape, et ce sont exactement `{q,k}`, `output`, `{gate,up}` des 34 couches, plus `v` et
+  `ffn_down` des 17 couches où ils sont en Q4_K, plus les mêmes des 17 autres et `token_embd` en Q6_K.
+  **Tous les poids quantifiés sont donc lus à chaque token**, et le compte ferme.
+
+- **Le plafond de la puce, mesuré le même jour sur le même fichier** (`macos/metal-sonde`, lecture pure
+  sans calcul) : **264,5 Go/s** sur le Mac mini M5 Pro.
+
+| Ce qui lit, par étape d'écriture après 16 384 tokens | Octets | Temps | Débit | Part du plafond |
+|---|---|---|---|---|
+| Produits par les poids, Gemma 3 4B | 2 367 Mio | 9,423 ms | **263,4 Go/s** | **100 %** |
+| Produits par les poids, Qwen3-4B | 2 375 Mio | 9,796 ms | **254,2 Go/s** | **96 %** |
+| Attention, Qwen3-4B, cache en demi-précision | 2 304 Mio | 10,873 ms | 222,2 Go/s | 84 % |
+| Attention, Qwen3-4B, cache sur 8 bits | 1 224 Mio | 8,662 ms | **148,2 Go/s** | **56 %** |
+| Attention, Gemma 3 4B, cache en demi-précision | 436 Mio | 3,103 ms | 147,3 Go/s | 56 % |
+| Attention, Gemma 3 4B, cache sur 8 bits | 232 Mio | 2,484 ms | **97,8 Go/s** | **37 %** |
+
+- **Premier résultat : les produits par les poids n'ont plus de marge.** Ils lisent à 96 à 100 % du plafond
+  de lecture pure, et le noyau du moteur bat celui de la sonde (5,956 ms contre 6,79 pour les mêmes
+  1 458 Mio en Q4_K). Le chantier qui était inscrit en tête — « le débit des produits par les poids en
+  écriture » — visait **le seul poste déjà saturé**. Il est rayé.
+
+- **Deuxième résultat : l'attention est le premier poste en longue conversation.** Chez Qwen3-4B, qui n'a
+  pas de fenêtre glissante, elle fait **42,5 %** de l'étape après 16 384 tokens, contre 8,0 % après 512 ;
+  et son cache y pèse 1 224 Mio, la moitié des poids du modèle. C'est elle, et non les produits, qui
+  explique que l'écart aux autres moteurs se creuse avec la longueur de la conversation.
+
+- **Troisième résultat, et c'est le plus utile : le cache sur 8 bits ne rend que le quart de ce qu'il
+  promet.** Il divise les octets lus par 1,88 et le temps par 1,25 seulement (Qwen3-4B : 10,873 → 8,662 ms)
+  — autrement dit le même noyau lit à 222 Go/s quand les clés sont en demi-précision et à 148 quand elles
+  sont sur 8 bits, pour un calcul rigoureusement identique. Le reste du temps part dans le chemin 8 bits
+  lui-même.
+
+- **Mac ou Windows** : **aussi sous Windows** pour le constat (les noyaux de l'attention sont le même code
+  pour toutes les plateformes qui ont un GPU), mais les chiffres sont propres à cette puce. Déduit du code
+  et du relevé sur Mac, non vérifié sur Windows.
+
+- **Une erreur de méthode, la mienne, et elle vaut d'être dite.** Les notes de mesure du 9 décembre
+  concluaient que « MLX tire de la mémoire 1,7 à 1,8 fois ce que Gulliver en tire », à partir de la
+  **taille des fichiers**. C'est faux, et de la façon exacte que le changement 77 venait de dénoncer : le
+  fichier MLX de Gemma 3 contient la tour de vision SigLIP, **795,1 Mio que l'écriture de texte ne lit
+  jamais** (`skip_vision: true`). Son texte seul fait 2 442,1 Mio contre 2 368,3 pour le GGUF, soit
+  **+3,1 %** et non +38 %, et le rapport des débits est **1,28**, non 1,8. Ce qui a mis la puce à l'oreille
+  est arithmétique : 1,8 aurait demandé **300 Go/s**, au-dessus du plafond de 264,5 — donc impossible. Un
+  chiffre déduit d'une taille de fichier n'est pas une mesure ; seul le relevé par noyau compte ce que le
+  code fait.
+
+- **Ce que l'écart avec MLX devient, une fois les octets comptés** : à 263 Go/s sur ses produits, MLX les
+  finit en 9,72 ms et garde **1,15 ms** pour tout le reste de l'étape, là où Gulliver en garde **3,8**.
+  L'avance de MLX n'est ni son format, ni son débit sur les poids : c'est **ce qu'il ne passe pas
+  ailleurs**, et l'attention est le premier de ces ailleurs.
+
+- **Ce que le relevé a fait écrire, et ce que la mesure en a gardé.** Le diagnostic qui en sortait était que
+  le chemin 8 bits lit trop étroit : `load_row()` prend les **valeurs** un élément à la fois, la boucle des
+  **clés** quatre octets à la fois quand le chemin 16 bits en prend huit, et l'échelle y est relue à chaque
+  groupe de quatre éléments. Les deux ont été élargis (valeurs par `char4`, clés par seize éléments, échelle
+  lue une fois par groupe de 32), derrière un témoin `GULLIVER_ATT_WIDE=0` dans le même binaire. **Gain
+  mesuré**, Mac refroidi, deux minutes de pause avant chaque lancement et l'ordre **A B B A** pour annuler
+  une dérive : Qwen3-4B **20,00/19,97 → 19,18/19,16 ms** (+4,2 % d'écriture), Gemma 3 4B
+  **13,37/13,65 → 13,28/13,25** (+1,8 %) ; plages sans recouvrement, valeurs lues inchangées, ordre des
+  additions conservé.
+- **Mais ce gain fait un dixième de ce que le diagnostic promettait, et c'est l'enseignement.** Le chemin
+  8 bits devait rejoindre les 222 Go/s du chemin 16 bits, soit 2,46 ms de moins par étape ; il en gagne
+  0,82. La largeur des lectures n'était donc pas la cause principale. La cause probable est ailleurs, et un
+  fait la désigne : **Gemma 3, qui lit cinq fois moins d'octets, est à 37 % du plafond quand Qwen est à
+  56 %**. Un noyau limité par le débit ne se dégrade pas quand on lui donne moins à lire ; un noyau limité
+  par la **chaîne de dépendances de son softmax en ligne** — `simd_max` puis `simd_sum` par paquet de 32
+  positions, chaque paquet attendant les accumulateurs du précédent — se dégrade exactement ainsi. Les
+  « 148 Go/s » du chemin 8 bits ne mesuraient pas un débit mémoire : ils mesuraient une latence.
+- **Suggestion pour l'original, non testée** : la même correction s'applique au code commun (les noyaux de
+  l'attention ne sont pas propres au Mac), et le même relevé par noyau — un encodeur par noyau, horodaté —
+  vaut la peine d'être branché avant d'optimiser quoi que ce soit, précisément parce qu'il contredit les
+  intuitions. Fichier `gulliver/engine/metal_kernels.metal` du fork, fonctions `load_row()` et
+  `attention_dec()`.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

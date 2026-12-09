@@ -1,3 +1,47 @@
+## 2026-12-09 — Gulliver 9.1.2 : relever où passe une étape d'écriture, et élargir les lectures du cache
+
+- **Quoi** : le pas n° 1 du chantier de vitesse, qui devait attaquer « le débit des produits par les poids en
+  écriture ». Le relevé par noyau qui l'ouvre **raye ce chantier** et en désigne un autre. Trois résultats, tous
+  mesurés sur une étape d'écriture après 16 384 tokens (`GULLIVER_GPU_PROFILE=16`, deux rapports consécutifs
+  identiques au dixième de point, octets comptés au tenseur près par un listage du GGUF, plafond de la puce mesuré
+  le même jour par `macos/metal-sonde` à **264,5 Go/s**) : **(1)** les produits par les poids lisent à **96 à
+  100 % du plafond** (Gemma 3 263,4 Go/s, Qwen3-4B 254,2 ; le noyau du moteur bat même celui de la sonde, 5,956 ms
+  contre 6,79 pour les mêmes 1 458 Mio en Q4_K) — ce poste n'a plus de marge ; **(2)** l'attention est le
+  **premier poste** en longue conversation, **42,5 %** d'une étape de Qwen3-4B après 16 384 tokens contre 8,0 %
+  après 512, son cache y pesant 1 224 Mio, la moitié des poids ; **(3)** le cache sur 8 bits divise les octets par
+  1,88 et le temps par **1,25** seulement (10,873 → 8,662 ms), pour un calcul rigoureusement identique.
+- **Le code qui en est sorti, et ce que la mesure en a gardé** : les lectures du cache ont été élargies — valeurs
+  par `char4` au lieu d'un élément à la fois, clés par seize éléments (16 octets en 8 bits, 32 en demi-précision)
+  au lieu de quatre, échelle lue une fois par groupe de 32 au lieu d'une fois par quatre —, derrière un témoin
+  `GULLIVER_ATT_WIDE=0` dans le même binaire, avec l'ordre des additions conservé. **Gain gardé** : Qwen3-4B
+  **+4,2 %** (20,00/19,97 → 19,18/19,16 ms), Gemma 3 4B **+1,8 %** (13,37/13,65 → 13,28/13,25), plages sans
+  recouvrement. **Mais c'est un dixième du gisement visé** : la largeur n'était donc pas la cause principale, et
+  le fait qui désigne la vraie cause est que **Gemma 3, qui lit cinq fois moins d'octets, est à 37 % du plafond
+  quand Qwen est à 56 %** — un noyau limité par le débit ne se dégrade pas quand on lui donne moins à lire, un
+  noyau limité par la chaîne de dépendances de son softmax en ligne, si. Les « 148 Go/s » mesuraient une latence.
+- **Deux erreurs rattrapées, dont une de la veille.** (a) La section du 9 décembre des notes de mesure concluait
+  que « MLX tire de la mémoire 1,7 à 1,8 fois ce que Gulliver en tire », à partir de la **taille des fichiers** —
+  l'erreur exacte que le changement 77 venait de dénoncer. Le fichier MLX de Gemma 3 contient la tour de vision
+  SigLIP, **795,1 Mio que l'écriture de texte ne lit jamais** (`skip_vision: true`) ; son texte seul fait
+  2 442,1 Mio contre 2 368,3 pour le GGUF, soit **+3,1 %** et non +38 %, et le rapport des débits est **1,28**.
+  Ce qui a mis la puce à l'oreille est arithmétique : 1,8 aurait demandé 300 Go/s, au-dessus du plafond. (b) La
+  première séance de mesure a été **gâchée par la chauffe** : la même configuration donnait 19,97 puis 20,50 puis
+  23,77 ms pendant que la charge descendait, et le même noyau passait de 8,662 à 12,076 ms (+39 %). Refaite avec
+  l'ordre **A B B A** et deux minutes de pause avant chaque lancement.
+- **Fichiers** : `gulliver/engine/metal_kernels.metal` (`load_row()`, boucle des clés d'`attention_dec`, champ
+  `wide` d'`attention_args`), `gulliver/engine/metal_device.cpp` (champ et témoin `GULLIVER_ATT_WIDE`),
+  `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, `gulliver/web/openapi.json`,
+  `gulliver/pseudalis/web/openapi.json`, `gulliver/web/changelog.md`, `logs/plan-attention-ecriture.md` (neuf),
+  `docs/notes-pour-l-auteur.md` (changement 78), `docs/differences-mac-windows.md`,
+  `docs/mesures/tests-de-vitesse.md`, `logs/reprise.md`, ce journal.
+- **Pourquoi** : savoir où passe le temps avant d'écrire une ligne, comme le chantier X9 l'a appris à ses frais ;
+  et ne garder une optimisation que si elle gagne en mesure alternée.
+- **Étapes** : relevé par noyau sur les deux modèles, les deux formats de cache ; listage des tenseurs du GGUF et
+  du safetensors MLX pour compter les octets ; plafond de la puce remesuré par la sonde ; plan écrit et repassé
+  trois fois ; code ; `ninja` sans avertissement ; `test_metal` passé ; séance de mesure refaite en A B B A après
+  la dérive thermique ; perplexité des deux chemins vérifiée ; test complet ; version, notes de version et
+  documents mis à jour ; commit et push.
+
 ## 2026-12-09 — Mesurer l'écart aux autres moteurs, et refaire l'ordre des chantiers de vitesse
 
 - **Quoi** : l'étape 0 du chantier de vitesse suivant, qui était censé attaquer « le vrai défaut du moteur de

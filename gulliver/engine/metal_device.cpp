@@ -53,6 +53,13 @@ namespace gulliver
 {
     namespace
     {
+        /*
+            Les lectures larges du cache des clés et valeurs par les noyaux de l'attention (chantier Vitesse,
+            2026-12-09) : seize éléments à la fois au lieu de quatre pour les clés, quatre au lieu d'un pour les
+            valeurs.  GULLIVER_ATT_WIDE=0 garde l'ancien chemin, dans le même binaire, pour les mesures alternées.
+        */
+        const uint32_t att_wide = [] { const char* v = std::getenv("GULLIVER_ATT_WIDE"); return v && v[0] == '0' ? 0u : 1u; }();
+
         // Un texte rendu par Swift (malloc), copié puis libéré.
         std::string take(char* p, long n)
         {
@@ -255,6 +262,8 @@ namespace gulliver
             uint64_t head_stride;
             uint64_t scales;
             uint32_t kv_div;
+            // Les lectures larges du cache (chantier Vitesse, 2026-12-09) ; 0 garde l'ancien chemin.
+            uint32_t wide;
         };
         /*
             Un regroupement des têtes que les noyaux de l'attention ne prennent pas (fork pour macOS, 2026-11-22 : Qwen2.5,
@@ -1185,7 +1194,7 @@ namespace gulliver
         if (!old_decode && r >= 0 && (l.hd == 64 || l.hd == 128)) kernel = k_attention_dec + 2 * r + (l.hd == 128 ? 1 : 0);
         else if (!old_decode && r >= 0 && r <= 2 && l.hd == 256) kernel = k_attention_dec + 8 + r;
         const attention_args a = { l.hd, rep, l.heads, l.q8 ? 1u : 0u, l.positions, part_len, parts, q_stride,
-            table_stride, l.window, l.block_stride, l.k_slab, l.v_slab, l.head_stride, scales_at(l), gr.kv_div };
+            table_stride, l.window, l.block_stride, l.k_slab, l.v_slab, l.head_stride, scales_at(l), gr.kv_div, att_wide };
         impl_->use(kernel);
         impl_->bind(q, 0);
         impl_->bind(region, 1);
@@ -1277,7 +1286,7 @@ namespace gulliver
         if (nax >= 0)
         {
             const attention_args a = { l.hd, rep, l.heads, l.q8 ? 1u : 0u, l.positions, 0, 1, q_stride,
-                table_stride, l.window, l.block_stride, l.k_slab, l.v_slab, l.head_stride, scales_at(l), gr.kv_div };
+                table_stride, l.window, l.block_stride, l.k_slab, l.v_slab, l.head_stride, scales_at(l), gr.kv_div, att_wide };
             impl_->use_nax(nax);
             impl_->bind(q, 0);
             impl_->bind(region, 1);
@@ -1296,7 +1305,7 @@ namespace gulliver
         const bool wide = l.hd == 512;
         const int kernel = wide ? base - k_attention_part_512 + k_attention_mtile_512 : base - k_attention_part + k_attention_mtile;
         const attention_args a = { l.hd, rep, l.heads, l.q8 ? 1u : 0u, l.positions, 0, 1, q_stride,
-            table_stride, l.window, l.block_stride, l.k_slab, l.v_slab, l.head_stride, scales_at(l), gr.kv_div };
+            table_stride, l.window, l.block_stride, l.k_slab, l.v_slab, l.head_stride, scales_at(l), gr.kv_div, att_wide };
         impl_->use(kernel);
         impl_->bind(q, 0);
         impl_->bind(region, 1);
