@@ -107,6 +107,40 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, après le chantier : l'écart d'écriture sur longue mémoire est passé de 25-45 % à 7 %
+
+Le chantier Vitesse portait un écart relevé en 7.12.0 : l'écriture après 16 384 tokens 25 à 45 % sous
+llama.cpp. Six versions ont travaillé ce noyau depuis ; avant de chercher plus loin, il fallait remesurer.
+Qwen3-4B Q4_K_M, 16 384 tokens de question puis 64 d'écriture, GPU, deux essais en alternance, charge 1,75
+à 2,09 (`tools/bench_moteurs.sh`, tableau complet dans `build/bench/moteurs-20261209-1436.md`) :
+
+| Après 16 384 tokens | Gulliver | llama.cpp | MLX |
+|---|---|---|---|
+| **Lecture** | **1 810 tokens/s** | 1 171 (−35 %) | 2 012 (+11 %) |
+| **Écriture**, cache en 8 bits de part et d'autre | 50,0 | 50,2 (±0 %) | 54,8 (+10 %) |
+| Écriture, llama.cpp à son meilleur réglage | 50,0 | **53,5 (+7 %)** | — |
+| Écriture, Gulliver en demi-précision | 42,6 (−15 %) | 50,2 | — |
+
+**L'écart de 25 à 45 % est devenu 7 %**, nul au réglage par défaut de llama.cpp. En lecture, Gulliver garde
+35 % d'avance sur llama.cpp et reste 11 % derrière MLX.
+
+**Où ne sont pas les 7 %.** Le profil d'un pas se partage en attention 8,41 ms (43 %, à son optimum de
+géométrie), poids 9,72 ms (50 %, à 252 Go/s soit 90 % du plafond) et petits noyaux 1,26 ms (7 %). Restaient
+les trous entre les noyaux — et c'est là qu'un piège attendait : la somme des noyaux fait 19,39 ms contre
+21,03 ms par pas **sous profil**, soit 1,64 ms de trous, exactement l'écart cherché. Mais le profil
+échantillonne en créant **un encodeur par noyau**, là où le moteur n'en crée **qu'un par passe**, et hors
+profil le pas tombe à 20,0 ms : le profil coûte 5 %, les trous réels valent environ 3 %, pour l'essentiel
+incompressibles. **Le chantier « une seule commande par mot » était déjà fait** ; l'instrument donnait
+l'illusion qu'il restait à faire.
+
+**Où ils sont.** Par pas, Gulliver lit 3,66 Go (2,45 de poids, 1,21 de cache) en 20,0 ms, soit **183 Go/s** ;
+llama.cpp le même volume en 18,7 ms, soit **196 Go/s**. Les deux sont loin du plafond (276 à 291) : l'écart
+est une différence d'efficacité de lecture, pas de volume — ce qui renvoie à la lecture de ses noyaux Metal
+plutôt qu'à une nouvelle mesure. Détail et encadrement de l'unité du compteur GPU : mesure 88 des notes pour
+l'auteur.
+
+---
+
 ## Le 9 décembre, dernière mesure : la granularité est déjà à son optimum, et c'est l'occupation qui borne
 
 Si la passe groupée n'est bornée ni par la lecture (167 Go/s pour un plafond de 276 à 291) ni par le calcul

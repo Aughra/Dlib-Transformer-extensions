@@ -1,3 +1,31 @@
+## 2026-12-09 — Remesurer l'écart avec llama.cpp et MLX : de 25-45 % à 7 %, et V9 était déjà fait
+
+- **Quoi** : l'écart que portait le chantier Vitesse (écriture après 16 384 tokens 25 à 45 % sous
+  llama.cpp) datait de la 7.12.0, avant les six versions 9.1.x qui ont travaillé ce noyau. Remesuré
+  (`tools/bench_moteurs.sh`, Qwen3-4B Q4_K_M, 16 384 tokens, deux essais alternés) : **7 %** à cache 8 bits
+  de part et d'autre, **égalité** au réglage par défaut de llama.cpp, MLX +10 % ; en lecture Gulliver garde
+  35 % d'avance sur llama.cpp et reste 11 % derrière MLX. Localisation des 7 % : ni l'attention (à son
+  optimum), ni les poids (252 Go/s, 90 % du plafond), ni les trous entre noyaux — et là, un piège : la somme
+  des noyaux fait 19,39 ms contre 21,03 ms par pas sous profil, soit 1,64 ms de trous, exactement l'écart
+  cherché, mais le profil crée **un encodeur par noyau** là où le moteur n'en crée **qu'un par passe** ;
+  hors profil le pas tombe à 20,0 ms, donc le profil coûte 5 % et les trous réels valent 3 %. **V9 (« une
+  seule commande par mot ») était donc déjà fait** ; l'instrument donnait l'illusion du contraire. Les 7 %
+  sont une différence d'efficacité de lecture (183 Go/s contre 196), pas de volume.
+- **Quoi, aussi** : l'unité du compteur GPU (`MTLCounterResultTimestamp`) n'est pas documentée comme la
+  nanoseconde ; elle s'encadre entre **0,866 ns** (le débit des poids ne peut dépasser le plafond de la
+  puce) et **1,085 ns** (la somme des noyaux ne peut dépasser la durée de la passe), donc nanoseconde à
+  ±12 %, et les rapports sont exacts. Cela valide les débits publiés le 9 décembre.
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (mesure 88), `docs/mesures/tests-de-vitesse.md` (section du
+  9 décembre, après le chantier), `docs/feuille-de-route.md` (point 2 du chantier Vitesse marqué résorbé
+  avec son diagnostic, V9 marqué déjà fait), `logs/journal-modifications.md`, `logs/reprise.md`. Aucun
+  fichier de code.
+- **Pourquoi** : un écart relevé six versions plus tôt doit être remesuré avant qu'on cherche à le combler,
+  et le chantier avait besoin d'un diagnostic nommé plutôt que d'une liste de refus.
+- **Étapes** : comparaison des trois moteurs (deux essais alternés, machine relevée) ; profil par noyau d'un
+  pas après 16 384 tokens ; lecture de `metal_device.swift` pour établir qu'un seul encodeur est créé hors
+  profil ; encadrement de l'unité du compteur par deux contraintes physiques ; documentation ; commit et
+  push.
+
 ## 2026-12-09 — Balayer la granularité de l'attention groupée : le réglage en place est l'optimum
 
 - **Quoi** : dernière question du chantier — si la passe groupée n'est bornée ni par la lecture (167 Go/s

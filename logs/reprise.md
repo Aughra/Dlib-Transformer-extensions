@@ -4,6 +4,33 @@
 
 ## État actuel
 
+- **2026-12-09 : l'écart avec llama.cpp est passé de 25-45 % à 7 %, V9 était déjà fait, et la suite est de
+  lire ses noyaux.** La contradiction annoncée à l'entrée précédente est levée. Remesure
+  (`tools/bench_moteurs.sh`, Qwen3-4B Q4_K_M, 16 384 tokens de question puis 64 d'écriture, deux essais
+  alternés, charge 1,75 à 2,09, tableau dans `build/bench/moteurs-20261209-1436.md`) : **écriture** Gulliver
+  **50,0** tokens/s, llama.cpp 50,2 (**±0 %** à son réglage par défaut) et **53,5 (+7 %)** à son meilleur
+  (`-fa 1 -ctk q8_0 -ctv q8_0`), MLX 54,8 (+10 %) ; **lecture** Gulliver **1 810**, llama.cpp 1 171
+  (**−35 %**), MLX 2 012 (+11 %) ; Gulliver en demi-précision 42,6 (−15 %). **L'écart de 25 à 45 % de la
+  7.12.0 est donc devenu 7 %.** **Où ne sont pas ces 7 %** : ni l'attention (8,41 ms, 43 %, à son optimum de
+  géométrie), ni les poids (9,72 ms, 50 %, 252 Go/s soit 90 % du plafond), ni les trous entre noyaux — et
+  **attention au piège, qui a failli coûter un chantier** : la somme des noyaux fait 19,39 ms contre 21,03 ms
+  par pas **sous profil**, soit 1,64 ms de trous, **exactement** l'écart cherché ; mais le profil
+  (`profiledEncoder`, `metal_device.swift`) crée **un encodeur par noyau** là où le moteur n'en crée **qu'un
+  par passe** (`MetalCommands.init`), et hors profil le pas tombe à 20,0 ms — le profil coûte 5 %, les trous
+  réels valent 3 % et sont pour l'essentiel la synchronisation incompressible entre noyaux dépendants. **V9
+  de la feuille de route (« une seule commande au GPU par mot ») était donc déjà fait**, et est marqué tel.
+  **Où ils sont** : Gulliver lit 3,66 Go par pas (2,45 de poids, 1,21 de cache) en 20,0 ms soit **183 Go/s**,
+  llama.cpp le même volume en 18,7 ms soit **196 Go/s** — tous deux loin du plafond (276 à 291), donc une
+  différence d'**efficacité de lecture**, pas de volume. **Validation de l'instrument** : l'unité de
+  `MTLCounterResultTimestamp` n'est pas garantie être la nanoseconde ; elle s'encadre entre **0,866 ns** (le
+  débit des poids ne peut dépasser le plafond de la puce) et **1,085 ns** (la somme des noyaux ne peut
+  dépasser la durée de la passe) — nanoseconde à ±12 %, et les rapports sont exacts. **Où reprendre** : point
+  2 du chantier Vitesse marqué résorbé ; ce qui reste est un **chantier de lecture de code**, non de mesure —
+  les noyaux Metal de llama.cpp (`flash_attn_ext`, et son `-fa 1` qui lui vaut 7 % sur lui-même) et de MLX
+  (`sdpa_vector`), pour voir ce qu'ils font de mieux à volume d'octets égal. Les sources de MLX ne sont
+  présentes que compilées (`build/mlx-venv/lib/python3.13/site-packages/mlx`) : il faudra les chercher en
+  ligne ou cloner.
+
 - **2026-12-09, fin du chantier : la granularité est déjà à son optimum, c'est l'occupation qui borne, et la
   question suivante est de remesurer l'écart avec llama.cpp.** Dernière question ouverte : si la passe
   groupée n'est bornée ni par la lecture (167 Go/s pour un plafond de 276 à 291) ni par le calcul

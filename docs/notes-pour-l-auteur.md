@@ -2771,6 +2771,62 @@ de tokens par passe.
 saturé ni en lecture ni en calcul, balayer sa granularité coûte dix minutes et dit lequel des deux bouts —
 occupation ou coût de démarrage — le retient, puisque les deux dégradent dans des directions opposées.
 
+### Mesure 88 : l'écart d'écriture sur longue mémoire est passé de 25-45 % à 7 %, et il n'est ni dans l'attention, ni dans les poids, ni dans les commandes (2026-12-09)
+
+Le chantier Vitesse portait l'écart suivant, relevé en version 7.12.0 : l'écriture après 16 384 tokens
+**25 à 45 % sous llama.cpp**. Depuis, six versions ont travaillé ce noyau (relevé par noyau, fenêtre
+glissante, registres de l'attention). Avant de chercher plus loin, il fallait remesurer — et la mesure change
+la conclusion. Qwen3-4B Q4_K_M, 16 384 tokens de question puis 64 d'écriture, GPU, deux essais en
+alternance, charge 1,75 à 2,09, puce de 59,0 à 75,3 °C :
+
+| Après 16 384 tokens | Gulliver | llama.cpp | MLX |
+|---|---|---|---|
+| **Lecture** | **1 810 tokens/s** | 1 171 (−35 %) | 2 012 (+11 %) |
+| **Écriture**, cache en 8 bits de part et d'autre | 50,0 | 50,2 (±0 %) | 54,8 (+10 %) |
+| Écriture, llama.cpp à son meilleur réglage (`-fa 1 -ctk q8_0 -ctv q8_0`) | 50,0 | **53,5 (+7 %)** | — |
+| Écriture, Gulliver en demi-précision | 42,6 (−15 %) | 50,2 | — |
+
+**L'écart de 25 à 45 % est devenu 7 %**, et il est nul au réglage par défaut de llama.cpp. En lecture,
+Gulliver garde 35 % d'avance sur llama.cpp et reste 11 % derrière MLX.
+
+**Où ne sont pas les 7 %.** Le profil d'un pas après 16 384 tokens, par noyau :
+
+| Poste | Temps | Part | Marge |
+|---|---|---|---|
+| Attention (`attention_dec` et sa réunion) | 8,41 ms | 43 % | à son optimum de géométrie (mesures 82 et 87) |
+| Poids (`mv_q4_K`, `mv_q6_K`) | 9,72 ms | 50 % | 252 Go/s, soit 90 % du plafond de la puce |
+| Petits noyaux (normalisations, rotation, rangement) | 1,26 ms | 7 % | — |
+
+Aucun des trois postes n'offre les 7 %. Restent les **trous entre les noyaux**, et c'est là qu'un piège
+attendait : la somme des noyaux fait 19,39 ms contre 21,03 ms par pas **sous profil**, ce qui donnerait 1,64 ms
+de trous, soit 7,8 % — exactement l'écart cherché. Or le profil échantillonne en **créant un encodeur par
+noyau**, là où le moteur n'en crée **qu'un pour toute la passe** ; et hors profil le pas tombe à 20,0 ms. Le
+profil coûte donc 1,03 ms (5 %), et les trous réels valent environ 0,6 ms, soit 3 %, dont l'essentiel est la
+synchronisation incompressible entre noyaux dépendants. **Le chantier « une seule commande par mot » était
+déjà fait** ; l'instrument donnait l'illusion qu'il restait à faire.
+
+**Où sont les 7 %, alors.** Par pas, Gulliver lit 2,45 Go de poids et 1,21 Go de cache, soit 3,66 Go en
+20,0 ms : **183 Go/s**. llama.cpp, à 18,7 ms pour le même volume : **196 Go/s**. Les deux sont loin du plafond
+(276 à 291 Go/s) et l'écart est une différence d'**efficacité de lecture**, non de volume — ce qui renvoie,
+pour la suite, à la lecture de ses noyaux Metal plutôt qu'à une nouvelle mesure.
+
+**Une remarque de méthode sur l'unité du compteur GPU.** Le profil est bâti sur
+`MTLCounterResultTimestamp`, dont Apple ne garantit pas que l'unité soit la nanoseconde (la correspondance
+passe normalement par `sampleTimestamps`). Elle s'encadre pourtant par deux contraintes physiques : le débit
+des poids ne peut dépasser le plafond de la puce, ce qui donne une unité d'au moins **0,866 ns** ; et la somme
+des noyaux ne peut dépasser la durée mesurée de la passe, ce qui la borne à **1,085 ns**. C'est donc la
+nanoseconde à ±12 %, et les **rapports** — qui sont l'objet de toutes ces mesures — sont exacts, l'unité se
+simplifiant.
+
+**Ce qui est vérifié** : les débits comparés ci-dessus, le profil par noyau, le surcoût du profil, et
+l'encadrement de l'unité. **Ce qui ne l'est pas** : ce que les noyaux de llama.cpp font de mieux, qui demande
+de lire son code, et le même relevé sur d'autres modèles.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). Deux remarques valent partout : un écart de
+performance relevé six versions plus tôt doit être remesuré avant qu'on cherche à le combler, et un profileur
+qui découpe le travail pour l'échantillonner mesure un programme qui n'est pas celui qui tourne — ici 5 % de
+surcoût, et une piste d'optimisation entièrement imaginaire.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
