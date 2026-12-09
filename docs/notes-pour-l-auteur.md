@@ -3122,11 +3122,148 @@ top-1 bougent dans le même sens, car leur divergence désigne les poids tandis 
 désignerait le moteur ; et, avant d'optimiser un moteur, vérifier la qualité des fichiers qu'on lui donne —
 ici le choix du fichier valait neuf fois le meilleur gain obtenu en réécrivant du code.
 
+### Mesure 93 : lire les noyaux de llama.cpp et de MLX — nous sommes les seuls à ne lire le cache qu'une fois, et c'est un choix, pas un retard (2026-12-09)
+
+Dernier reste du point 2 du chantier Vitesse, inscrit à la fin de la mesure 88 : « ce que les noyaux de
+llama.cpp font de mieux, qui demande de lire son code ». Les sources lues : `sdpa_vector.h` de MLX
+(livré avec son paquet Python) et `fa_vec_common.metal` de llama.cpp (dépôt `ggml-org/llama.cpp`,
+commit `5e01c72`), plus le choix des géométries côté hôte (`ggml-metal-ops.cpp`,
+`ggml-metal-impl.h`).
+
+Les trois moteurs calculent la même chose. Pour une tête de 128 valeurs et un cache en 8 bits, ils ne
+la découpent pas du tout pareil :
+
+| | Gulliver `attention_dec` | llama.cpp `flash_attn_ext_vec` | MLX `sdpa_vector_2pass_1` |
+|---|---|---|---|
+| Voies par position | **1** | 8 (`NL = 32/NE`, `NE = 4`) | 32 (`BD`) |
+| Positions traitées en même temps par simdgroup | 32 | 4 (`NE`) | 1, mais 4 préchargées (`TK`) |
+| Octets contigus par instruction de lecture des clés | 16 | 64 | 256 |
+| Têtes de requête du groupe traitées ensemble | **toutes (REP)** | 1 (`OP_FLASH_ATTN_EXT_VEC_NQPSG`) | 1 ; `HPT` dans la variante `_gqa` |
+| **Relectures du cache par mot écrit** | **1** | REP | REP, ou REP/`HPT` |
+| Parties | longueur fixe (128 ou 256), nombre variable | **nombre fixe (32)**, longueur variable | nombre variable |
+| Réduction du produit scalaire | `simd_sum` entier | `simd_shuffle_down` partiel | `simd_sum` entier |
+
+**Le fait central.** Gulliver est le seul des trois à ne lire chaque octet du cache **qu'une fois** par
+mot écrit : une voie prend une position et calcule d'un coup les scores de toutes les têtes de requête
+qui partagent cette tête de clés. llama.cpp le relit REP fois — une tête de requête par threadgroup,
+`NQPSG` valant 1. MLX fait de même sur son chemin ordinaire ; sa variante
+`sdpa_vector_2pass_1_gqa`, récente, descend à REP/`HPT`, et son commentaire dit exactement pourquoi
+elle existe : *« each K/V byte is read G / HPT times instead of G times »*.
+
+**Ce que ça démontre.** Ils lisent deux à quatre fois plus d'octets que nous et vont pourtant 7 à 10 %
+plus vite (mesure 88, après 16 384 tokens). Ce noyau n'est donc pas borné par la mémoire. C'est la
+quatrième démonstration indépendante du diagnostic des mesures 83, 86 et 87 — et la première qui ne
+vient pas d'une mesure de nous, mais de la géométrie que deux autres équipes ont choisie en toute
+connaissance.
+
+**Ce que ça désigne.** Nous avons échangé des octets contre des **registres**. Traiter les REP têtes
+ensemble divise les octets par REP mais multiplie l'accumulateur par REP (`o[REP][PER]`, `sc[REP]`,
+`pk[REP]`, `m[REP]`, `l[REP]`) ; nos concurrents font l'inverse, et gaspillent des octets — gratuits,
+on vient de le voir — pour garder beaucoup de voies en vol. Sur un modèle à 4 têtes de clés et
+2 048 positions, llama.cpp lance 32 parties × 4 têtes de clés × 8 têtes de requête = **1 024
+threadgroups** là où Gulliver en lance 16 × 4 = **64**, pour le même travail.
+
+**Une trouvaille à côté, qui ouvre la mesure que V5 attendait.** La mesure 91 avait laissé fermée la
+piste d'un produit dense quantifié sur les accélérateurs neuronaux, faute du seul chiffre qui
+trancherait : leur débit sur une matrice de la taille de celles du moteur, comparé à MPS, dans la même
+séance. La lecture de llama.cpp le rend mesurable **sans écrire une ligne** :
+
+- `kernels/mul_mm_tensor.metal` est un produit matrice-matrice dense qui déquantifie ses poids à la
+  volée, sur les accélérateurs (`GGML_METAL_HAS_TENSOR`) — exactement le noyau que Gulliver n'a pas ;
+- `ggml-metal-device.cpp:1015` montre qu'il est employé pour **tout** produit de matrices dès que la
+  machine a les accélérateurs et que la précision n'est pas forcée en 32 bits : `use_tensor =
+  has_tensor && !prec_f32`. Les prompts de llama.cpp y passent donc tous ;
+- et `ggml-metal-device.m:1122` offre `GGML_METAL_TENSOR_DISABLE`, qui les coupe à l'exécution.
+
+Le même binaire, le même modèle, la même séance, avec et sans accélérateurs : la différence est ce que
+les accélérateurs valent pour des produits denses quantifiés dans un moteur réel, sur ce Mac. C'est le
+chiffre que la condition de réouverture de V5 réclamait.
+
+**Deux précisions qui valident nos comparaisons passées.** D'abord, llama.cpp n'emploie **pas** les
+accélérateurs pour l'attention quand le cache est quantifié : `ggml_metal_op_flash_attn_ext_use_tensor`
+renvoie faux dès que le type du cache n'est ni `F16` ni `BF16`. Nos mesures se font à cache 8 bits de
+part et d'autre, donc son attention tourne sur les mêmes simdgroups que la nôtre et les 7 % d'écart de
+la mesure 88 ne viennent pas de là. Ensuite, il bascule de son noyau vectoriel à son noyau matriciel
+à **20 tokens** (`use_vec` : `ne01 < 20`), seuil très proche du nôtre — et notre mesure 85, qui avait
+trouvé le chemin des prompts 1,64 fois plus lent pour 8 tokens, montre que ce seuil est au bon endroit
+chez nous aussi.
+
+**Ce que la lecture a fait trouver chez nous, et qui se mesure.** Le choix que font llama.cpp et MLX —
+relire le cache pour alléger les registres — Gulliver l'a déjà : `regroup()` et `kv_div`
+(`metal_device.cpp`) savent lancer deux fois plus de threadgroups à deux fois moins de têtes par
+threadgroup. Le moteur s'en servait sous un seuil de **64 threadgroups**, réglé le 2026-11-23 sur
+Qwen3-30B-A3B, avant les lectures larges des clés, avant le réglage de `VPF` et avant que les parties
+partent de la fenêtre glissante.
+
+`GULLIVER_DEC_SPLIT` accepte désormais un nombre (le seuil) au lieu du seul `0`, et le balayage a été
+refait sur le même modèle (4 têtes de clés, 8 têtes de requête par tête de clés, cache 8 bits,
+64 pas d'écriture, trois tours alternés, charge 1,2 à 1,8) :
+
+| Positions | Threadgroups à REP = 8 | REP = 8 | REP = 4 | REP = 2 |
+|---|---|---|---|---|
+| 512 | 16 | 88,9 | 89,3 | **93,4** |
+| 2 048 | 36 | — | **85,5** | 84,6 |
+| 4 096 | 68 | 76,6 | **78,2** | 73,1 |
+| 8 192 | 132 | 63,5 | **64,6** | — |
+
+**Le réglage de novembre était juste à un endroit et faux à un autre**, et le tableau dit précisément
+où : il faut descendre jusqu'à deux têtes quand le travail manque vraiment (512 positions, +5,1 % sur
+quatre têtes et +5,6 % sur huit), mais il ne faut **jamais garder huit têtes** — à 4 096 et 8 192
+positions, où le seuil de 64 les gardait, quatre têtes rendent **+2,1 %** et **+1,7 %**. La règle
+n'était pas à relever mais à **scinder** : la descente de huit à quatre ne dépend pas du nombre de
+threadgroups, celle de quatre à deux en dépend.
+
+**Le point de contrôle a servi.** Mesuré d'abord sur le modèle de référence du service (Qwen3-VL 4B),
+le mécanisme ne rendait rien du tout (91,1 contre 90,8 tokens/s, dans le bruit) — et la séance se
+serait arrêtée là si le plan n'avait pas prévu de reproduire d'abord le chiffre de novembre. La cause
+est le nombre de têtes de clés : le 4B en a huit, donc 32 threadgroups à 512 positions, deux fois plus
+de travail en vol que le 30B-A3B qui n'en a que quatre. **Un réglage d'occupation ne se mesure que sur
+le modèle qui manque de travail** ; sur les autres il est invisible, et une seule mesure aurait conclu
+que le mécanisme est inutile.
+
+**Le changement gardé** (`metal_device.cpp`, `commands::attention`) : **deux seuils au lieu d'un**. La
+descente de huit têtes à quatre se fait tant qu'il y a moins de **160** threadgroups, celle de quatre à
+deux tant qu'il y en a moins de 64, comme avant. Un seul nombre n'y suffisait pas : à 2 048 positions,
+le seuil qu'il faudrait pour obtenir quatre têtes en donnerait deux, et deux y perdent.
+
+Mesuré après coup sur le binaire compilé, nouveau réglage contre l'ancien (`GULLIVER_DEC_SPLIT8=64`),
+48 pas d'écriture, trois tours alternés, charge 1,4 à 1,7 :
+
+| Positions | Têtes par threadgroup (avant → après) | Avant | Après | Écart |
+|---|---|---|---|---|
+| 512 | 2 → 2 | 93,60 | 93,07 | −0,6 % (bruit, même régime) |
+| 2 048 | 4 → 4 | 85,77 | 85,47 | −0,35 % (bruit, même régime) |
+| 4 096 | 8 → 4 | 76,17 | **78,00** | **+2,4 %** (les trois tours : +2,5, +2,4, +2,4) |
+| 8 192 | 8 → 4 | 62,27 | **63,77** | **+2,4 %** (+3,0, +2,3, +1,9) |
+| 16 384 | 8 → 8 | 48,40 | 47,95 | −0,9 % (bruit, même régime) |
+
+**Un piège de lecture, qui a failli faire écrire un gain de trop.** La moyenne brute à 16 384 donnait
++2,4 %, aussi net qu'à 4 096 — alors que le régime n'y change pas et qu'aucun gain n'y est possible.
+La cause est une mesure aberrante dans le troisième tour de l'ancien réglage (43,2 tokens/s contre 48,0
+et 48,8 aux deux premiers) ; les deux tours valides donnent −0,9 %. **Un écart là où la théorie en
+interdit un est un défaut de mesure, pas une découverte** : ici le régime identique servait de témoin
+interne, et sans lui le rapport aurait annoncé un gain sur toute la plage.
+
+**Ce qui est vérifié** : les six longueurs du balayage, la validation après compilation, le noyau
+réellement choisi à chaque réglage (relevé par le profil), et la perplexité par le chemin des étapes,
+token par token, aux deux réglages. **Ce qui ne l'est pas** : les autres familles à huit têtes de
+requête par tête de clés (Qwen3.6-35B-A3B, Mixtral) ; le seuil de 160 est placé entre les deux points
+mesurés qui l'encadrent (132 où quatre têtes gagnent, 196 où elles ne gagnent plus), non sur un
+optimum fin.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). Trois remarques de méthode valent partout.
+Un réglage d'occupation ne se mesure que sur le modèle qui **manque** de travail — sur les autres il
+est invisible, et une seule mesure aurait conclu que le mécanisme ne sert à rien. Un réglage posé une
+fois sur une architecture donnée doit être **rebalayé** quand le noyau change : celui-ci était juste
+pour les contextes courts et faux pour les moyens, et il a tenu seize jours. Et lire le code des
+concurrents vaut une mesure : ce ne sont pas leurs noyaux qu'il a fallu copier, mais l'arbitrage
+qu'ils rendent — octets contre registres — qui a montré de quel côté chercher chez nous.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
 |---|---|---|
-| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; et **lire moins d'octets ne paie pas** : le cache en 4 bits rend −10,6 % pour −47 % d'octets (mesure 83) et une tuile de 2 tokens 0 % pour −50 % (mesure 86) ; la granularité est déjà à son optimum (mesure 87) et c'est l'**occupation** qui borne, pas la bande passante |
+| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; et **lire moins d'octets ne paie pas** : le cache en 4 bits rend −10,6 % pour −47 % d'octets (mesure 83) et une tuile de 2 tokens 0 % pour −50 % (mesure 86) ; la granularité est déjà à son optimum (mesure 87) et c'est l'**occupation** qui borne, pas la bande passante — ce que les noyaux de llama.cpp et de MLX confirment, qui relisent le cache deux à quatre fois pour garder plus de voies en vol et vont pourtant plus vite (mesure 93) ; le réglage de cette répartition chez nous valait **+2,4 %** à 4 096 et 8 192 positions |
 | Génération, question courte | environ 7 à 11 tokens/s | 49,4 à 49,6 tokens/s sur le GPU (changement 9) ; 39,7 à 40,8 sur le processeur (37 à 39 avec les changements 1 à 7, 33 à 37 avec 1 à 5) |
 | Prompt de 64 tokens | environ 8 à 13 tokens/s | 262 à 264 tokens/s sur le GPU (changement 10) ; 114 à 136 sur le processeur (38 à 50 avec les changements 1 à 3) |
 | Prompt de 512 tokens | pas mesuré | 418 à 422 tokens/s sur le GPU ; 217 à 224 sur le processeur (64 à 72 avec les changements 1 à 3) |

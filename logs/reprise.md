@@ -4,6 +4,34 @@
 
 ## État actuel
 
+- **2026-12-09 (Gulliver 9.1.9) : les noyaux des concurrents lus — nous sommes les seuls à ne lire le cache
+  qu'une fois, et c'est leur arbitrage qui a montré où chercher chez nous.** Dernier reste du point 2 du
+  chantier Vitesse. Lus : `fa_vec_common.metal` de llama.cpp (commit `5e01c72`, sources récupérées hors du
+  dépôt) et `sdpa_vector.h` de MLX. **Trois géométries différentes** : une voie par position chez nous
+  (16 octets contigus par instruction), 8 voies par position chez llama.cpp (64 octets), 32 chez MLX (256) ;
+  et surtout, **Gulliver est le seul des trois à ne lire chaque octet du cache qu'une fois par mot** —
+  llama.cpp le relit REP fois (`NQPSG` = 1), MLX de même, sa variante `_gqa` descendant à REP/`HPT`.
+  **Ils lisent deux à quatre fois plus d'octets et vont pourtant 7 à 10 % plus vite** : quatrième
+  démonstration que ce noyau n'est pas borné par la mémoire, et la première qui ne vienne pas de nous. Ce
+  qu'ils achètent avec ces octets est de la place dans les **registres**, donc des voies en vol. **Rien à
+  copier dans leurs noyaux** ; mais leur arbitrage a désigné le nôtre : le seuil unique de 64 threadgroups
+  de `regroup()`/`kv_div`, réglé le 23 novembre, était juste pour les contextes courts et **faux pour les
+  moyens**. Les deux descentes n'ont pas le même point d'équilibre (deux têtes ne valent qu'à 512 positions,
+  quatre valent jusqu'à 132 threadgroups) : **deux seuils** les remplacent, 160 et 64. **Gain +2,4 %** à
+  4 096 (76,2 → 78,0) et 8 192 (62,3 → 63,8) sur Qwen3-30B-A3B, inchangé à 512, 2 048 et 16 384, perplexité
+  **identique au dernier chiffre** (5,3609, top-1 62,12 %, chemin des étapes token par token). **Deux pièges
+  évités par des témoins prévus d'avance** : le point de contrôle a montré que le mécanisme ne rend rien sur
+  le modèle de référence du service (huit têtes de clés, donc deux fois plus de travail en vol — un réglage
+  d'occupation est invisible sur un modèle qui ne manque pas de travail) ; et la moyenne brute à 16 384
+  annonçait +2,4 % là où le régime ne change pas, à cause d'un tour aberrant (43,2 contre 48,0 et 48,8).
+  **Point 2 clos.** Mesure 93, plan dans `logs/plan-seuil-decoupage.md`.
+  **Trouvaille à côté, pour V5** : llama.cpp a `kernels/mul_mm_tensor.metal`, un produit **dense** quantifié
+  sur les accélérateurs neuronaux, l'emploie pour tous ses produits (`use_tensor = has_tensor && !prec_f32`)
+  et offre `GGML_METAL_TENSOR_DISABLE` pour les couper. **La mesure que la condition de réouverture de V5
+  réclamait est donc devenue gratuite** : le même binaire avec et sans, même modèle, même séance.
+  **Où reprendre** : cette mesure-là (une demi-heure, aucune ligne de code) ; sinon la partie 3 de la
+  feuille de route (l'atelier).
+
 - **2026-12-09 : une seconde paire corrige la règle — l'ampleur ne se généralise pas, et il n'y a pas de
   ménage en masse à faire.** Sur le modèle de référence du service,
   `bartowski/Qwen_Qwen3-VL-4B-Thinking-GGUF` (2,50 Go, même schéma, **avec** matrice d'importance) contre le

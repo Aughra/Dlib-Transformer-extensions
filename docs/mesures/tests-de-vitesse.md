@@ -107,6 +107,63 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre (Gulliver 9.1.9) : lire les noyaux des concurrents, et y gagner 2,4 % d'écriture
+
+Dernier reste du point 2 de l'ordre décidé avec l'humain : lire les noyaux Metal de llama.cpp
+(`fa_vec_common.metal`, dépôt `ggml-org/llama.cpp`, commit `5e01c72`) et de MLX (`sdpa_vector.h`, livré
+avec son paquet Python) pour voir ce qu'ils font de mieux à l'étape d'écriture.
+
+**Trois géométries pour le même calcul** (tête de 128 valeurs, cache 8 bits) :
+
+| | Gulliver `attention_dec` | llama.cpp `flash_attn_ext_vec` | MLX `sdpa_vector_2pass_1` |
+|---|---|---|---|
+| Voies par position | 1 | 8 | 32 |
+| Positions par simdgroup | 32 | 4 | 1 (4 préchargées) |
+| Octets contigus par instruction de lecture des clés | 16 | 64 | 256 |
+| Têtes de requête du groupe ensemble | **toutes** | 1 | 1 (ou `HPT`) |
+| **Relectures du cache par mot** | **1** | REP | REP, ou REP/`HPT` |
+
+**Gulliver est le seul des trois à ne lire chaque octet du cache qu'une fois par mot.** Les deux autres
+le relisent deux à quatre fois et vont pourtant 7 à 10 % plus vite : ce noyau n'est donc pas borné par
+la mémoire — quatrième démonstration du diagnostic, la première qui ne vienne pas d'une mesure de nous.
+Ce qu'ils achètent avec ces octets, c'est de la place dans les registres, donc des voies en vol.
+
+**Ce que ça a fait trouver chez nous.** Ce choix existait déjà dans le moteur (`regroup()`, `kv_div`),
+sous un **seuil unique de 64 threadgroups** réglé le 23 novembre. Le balayage refait sur
+Qwen3-30B-A3B (4 têtes de clés, 8 têtes de requête chacune, 64 pas, trois tours alternés) :
+
+| Positions | Threadgroups à 8 têtes | 8 têtes | 4 têtes | 2 têtes |
+|---|---|---|---|---|
+| 512 | 16 | 88,9 | 89,3 | **93,4** |
+| 2 048 | 36 | — | **85,5** | 84,6 |
+| 4 096 | 68 | 76,6 | **78,2** | 73,1 |
+| 8 192 | 132 | 63,5 | **64,6** | — |
+| 12 288 | 196 | **56,3** | 55,8 | — |
+| 16 384 | 256 | **49,8** | 49,2 | — |
+
+Les deux descentes n'ont pas le même point d'équilibre : deux têtes ne valent que quand le travail
+manque vraiment, quatre valent bien plus loin. **Un seul seuil ne pouvait pas les servir toutes les
+deux** ; le moteur en a désormais deux (160 pour huit têtes vers quatre, 64 pour quatre vers deux).
+Validation après compilation (48 pas, trois tours alternés, charge 1,4 à 1,7) : **+2,4 %** à 4 096
+(76,2 → 78,0) et à 8 192 (62,3 → 63,8), inchangé à 512, 2 048 et 16 384, perplexité identique au
+dernier chiffre (5,3609, token par token sur 4 095 positions notées).
+
+**Deux pièges évités, tous deux par des témoins prévus d'avance.** Mesuré d'abord sur le modèle de
+référence du service, le mécanisme ne rendait rien (0,3 %, dans le bruit) : il a huit têtes de clés,
+donc deux fois plus de travail en vol, et un réglage d'occupation est invisible sur un modèle qui ne
+manque pas de travail. Et la moyenne brute à 16 384 positions annonçait +2,4 %, là où le régime ne
+change pas et où aucun gain n'est possible : une mesure aberrante dans un tour (43,2 contre 48,0 et
+48,8). **Un écart là où la théorie en interdit un est un défaut de mesure, pas une découverte.**
+
+**Une trouvaille pour V5, à côté.** llama.cpp a `kernels/mul_mm_tensor.metal` — un produit de matrices
+dense qui déquantifie ses poids à la volée **sur les accélérateurs neuronaux** —, il s'en sert pour
+tous ses produits (`use_tensor = has_tensor && !prec_f32`), et `GGML_METAL_TENSOR_DISABLE` les coupe à
+l'exécution. Le même binaire, avec et sans, donne donc ce que les accélérateurs valent pour un produit
+dense quantifié dans un moteur réel : c'est exactement le chiffre que la condition de réouverture de
+V5 réclamait, et il est mesurable sans écrire une ligne.
+
+---
+
 ## Le 9 décembre, justesse : le GGUF de Granite 4.2 8B est 10,9 % moins juste que son fichier MLX
 
 Second volet du point 3 du chantier, jamais instruit. Les deux fichiers étaient déjà sur la machine ; même

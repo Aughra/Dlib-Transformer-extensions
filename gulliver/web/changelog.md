@@ -2,6 +2,21 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.9
+
+### Performances
+
+- L'écriture d'une réponse sur une mémoire de conversation moyenne gagne **2,4 %** sur les modèles dont
+  chaque tête de clés sert huit têtes de requête (Qwen3-30B-A3B et sa famille). Le moteur répartissait les
+  têtes de requête entre les groupes de calcul du GPU sous un seul seuil, réglé en novembre ; les mesures
+  montrent que les deux répartitions possibles n'ont pas le même point d'équilibre, et le moteur emploie
+  désormais un seuil propre à chacune. À 4 096 positions, 76,2 → 78,0 tokens par seconde ; à 8 192,
+  62,3 → 63,8. Les contextes courts et longs gardent leur réglage, qui était déjà le meilleur.
+- Perplexité vérifiée identique au dernier chiffre (5,3609, token par token sur 4 095 positions notées) :
+  le changement répartit les mêmes calculs, il n'en modifie aucun.
+
+---
+
 ## 9.1.8
 
 ### Performances

@@ -1,3 +1,40 @@
+## 2026-12-09 — Lire les noyaux des concurrents, et en tirer 2,4 % d'écriture (Gulliver 9.1.9)
+
+- **Quoi** : dernier reste du point 2 du chantier Vitesse — lire les noyaux Metal de llama.cpp
+  (`fa_vec_common.metal`, commit `5e01c72`) et de MLX (`sdpa_vector.h`) pour voir ce qu'ils font de mieux à
+  l'étape d'écriture. **Résultat de la lecture** : les trois moteurs ont trois géométries différentes, et
+  Gulliver est le seul des trois à ne lire chaque octet du cache **qu'une fois** par mot (llama.cpp le relit
+  REP fois, `NQPSG` valant 1 ; MLX de même, sa variante `_gqa` descendant à REP/`HPT`). Ils lisent deux à
+  quatre fois plus d'octets et vont pourtant 7 à 10 % plus vite : ce qu'ils achètent avec ces octets est de
+  la place dans les registres, donc des voies en vol — quatrième démonstration, et la première extérieure,
+  que ce noyau n'est pas borné par la mémoire. **Rien à copier dans leurs noyaux**, mais leur arbitrage a
+  désigné le nôtre : le seuil unique de 64 threadgroups qui répartit les têtes de requête entre threadgroups
+  (`regroup()`, `kv_div`), réglé le 23 novembre, était juste pour les contextes courts et faux pour les
+  moyens. **Deux seuils** le remplacent : 160 pour la descente de huit têtes à quatre, 64 pour quatre à deux.
+  Gain **+2,4 %** d'écriture à 4 096 et 8 192 positions sur Qwen3-30B-A3B, rien perdu ailleurs, perplexité
+  identique au dernier chiffre. Trouvaille à côté pour V5 : llama.cpp a un produit dense quantifié sur les
+  accélérateurs (`mul_mm_tensor.metal`) et `GGML_METAL_TENSOR_DISABLE` pour le couper, ce qui rend gratuite
+  la mesure que la condition de réouverture de V5 réclamait.
+- **Fichiers** : `gulliver/engine/metal_device.cpp` (deux seuils, `GULLIVER_DEC_SPLIT` généralisé à un
+  nombre, `GULLIVER_DEC_SPLIT8` ajouté, tableau des mesures en commentaire) ; `gulliver/common/version.h`,
+  `gulliver/CMakeLists.txt`, `gulliver/web/openapi.json`, `gulliver/pseudalis/web/openapi.json` (9.1.9) ;
+  `gulliver/web/changelog.md` ; `docs/notes-pour-l-auteur.md` (mesure 93, Bilan) ;
+  `docs/mesures/tests-de-vitesse.md` ; `docs/feuille-de-route.md` (point 2 clos, V5 précisée) ;
+  `docs/differences-mac-windows.md` ; `docs/memo-portage-macos-arm64.md` ; `docs/manuel-gulliver.md`
+  (version décrite) ; `logs/plan-seuil-decoupage.md` (neuf) ; `logs/reprise.md`.
+- **Pourquoi** : le point 2 de l'ordre décidé avec l'humain restait ouvert sur un chantier de lecture de
+  code ; et un réglage d'occupation posé seize jours plus tôt, sur un noyau depuis trois fois modifié,
+  méritait d'être rebalayé.
+- **Étapes** : plan écrit et relu trois fois (`logs/plan-seuil-decoupage.md`) ; sources de llama.cpp
+  récupérées hors du dépôt (clone creux) et lues ; `GULLIVER_DEC_SPLIT` généralisé ; **point de contrôle**
+  d'abord — le mécanisme ne rendait rien sur le modèle de référence (0,3 %, dans le bruit), cause trouvée
+  (huit têtes de clés contre quatre, donc deux fois plus de travail en vol), puis reproduit sur le modèle du
+  réglage de novembre (+5,5 %, novembre disait +3,6 %) ; balayage des six longueurs et des trois
+  répartitions, trois tours alternés ; deux seuils écrits, noyau choisi vérifié au profil ; validation après
+  compilation (+2,4 % à 4 096 et 8 192, inchangé à 512, 2 048 et 16 384) ; une mesure aberrante écartée à
+  16 384, où la théorie interdisait tout gain ; perplexité par le chemin des étapes token par token,
+  identique (5,3609, top-1 62,12 %) ; documents mis à jour ; test complet ; commit et push.
+
 ## 2026-12-09 — Une seconde paire de fichiers : l'ampleur du gain ne se généralise pas
 
 - **Quoi** : la règle établie sur Granite 4.2 8B (10,4 % de perplexité pour la matrice d'importance)

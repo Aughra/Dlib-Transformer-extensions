@@ -1186,11 +1186,45 @@ namespace gulliver
             les têtes de requête d'une tête de clés se partagent entre plusieurs threadgroups (deux têtes au moins chacun),
             qui relisent les mêmes clés et valeurs : à 512 positions, 30B-A3B +3,6 %, mais à 4 096, où les parties suffisent
             à occuper le GPU, la relecture coûterait 12 % (chantier Vitesse, 2026-11-23).  Mêmes calculs par tête de requête.
-            GULLIVER_DEC_SPLIT=0 garde un threadgroup par tête de clés, pour les mesures.
+            Deux seuils, non un (fork pour macOS, 2026-12-09, chantier Vitesse, mesure 93) : la descente de
+            huit têtes à quatre et celle de quatre à deux n'ont pas le même point d'équilibre, parce que
+            l'accumulateur d'une voie (o[REP][PER], sc, pk, m, l) croît avec REP et borne le nombre de voies
+            que la puce tient en vol.  Mesuré sur Qwen3-30B-A3B (4 têtes de clés, 8 têtes de requête chacune,
+            cache 8 bits, 64 pas, trois tours alternés), en tokens/s selon le nombre de têtes par threadgroup :
+
+                positions   threadgroups à 8 têtes    8 têtes   4 têtes   2 têtes
+                      512                       16       88,9      89,3    *93,4
+                    2 048                       36          —     *85,5      84,6
+                    4 096                       68       76,6     *78,2      73,1
+                    8 192                      132       63,5     *64,6         —
+                   12 288                      196      *56,3      55,8         —
+                   16 384                      256      *49,8      49,2         —
+
+            Deux têtes ne valent que si le travail manque vraiment (512 positions : +4,6 % sur quatre têtes ;
+            4 096 : -6,5 %), d'où le seuil de 64 qu'elles gardent.  Quatre têtes, elles, valent jusqu'à bien
+            plus de threadgroups : +2,1 % à 4 096 et +1,7 % à 8 192, où l'ancien seuil unique de 64 laissait
+            huit têtes ; la bascule est entre 132 et 196 threadgroups, d'où 160.  Relire les clés une seconde
+            fois ne coûte presque rien, ce noyau n'étant pas borné par la mémoire (mesures 83, 86, 87 et 93).
+
+            GULLIVER_DEC_SPLIT=0 garde un threadgroup par tête de clés (aucun partage, les deux descentes
+            coupées) ; un nombre remplace le seuil de la descente de quatre têtes à deux, GULLIVER_DEC_SPLIT8
+            celui de huit à quatre (64 reproduit l'ancien seuil unique).
         */
-        static const bool no_dec_split = [] { const char* v = std::getenv("GULLIVER_DEC_SPLIT"); return v && v[0] == '0'; }();
-        if (!no_dec_split && (l0.hd == 64 || l0.hd == 128))
-            while (gr.rep >= 4 && gr.rep % 2 == 0 && parts * gr.l.heads * tokens < 64)
+        static const unsigned dec_split = [] {
+            const char* v = std::getenv("GULLIVER_DEC_SPLIT");
+            if (!v) return 64u;
+            const int n = std::atoi(v);
+            return n <= 0 ? 0u : static_cast<unsigned>(n);
+        }();
+        static const unsigned dec_split8 = [] {
+            const char* v = std::getenv("GULLIVER_DEC_SPLIT8");
+            if (!v) return 160u;
+            const int n = std::atoi(v);
+            return n <= 0 ? 0u : static_cast<unsigned>(n);
+        }();
+        if (dec_split && (l0.hd == 64 || l0.hd == 128))
+            while (gr.rep >= 4 && gr.rep % 2 == 0
+                && parts * gr.l.heads * tokens < (gr.rep == 8 ? dec_split8 : dec_split))
             {
                 gr.kv_div *= 2;
                 gr.l.heads *= 2;
