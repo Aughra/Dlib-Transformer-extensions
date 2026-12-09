@@ -4,6 +4,20 @@
 
 ## État actuel
 
+- **2026-12-09 : une seconde paire corrige la règle — l'ampleur ne se généralise pas, et il n'y a pas de
+  ménage en masse à faire.** Sur le modèle de référence du service,
+  `bartowski/Qwen_Qwen3-VL-4B-Thinking-GGUF` (2,50 Go, même schéma, **avec** matrice d'importance) contre le
+  fichier installé venu de Qwen : **15,2576** contre **15,3686**, top-1 **44,51 %** contre 43,92 % —
+  **0,72 % seulement**, contre 10,4 % sur Granite, les deux critères allant cette fois dans le même sens.
+  **Donc** : la matrice d'importance améliore toujours et ne dégrade jamais (deux paires), mais son ampleur
+  dépend de la qualité du fichier d'origine — celui de Qwen est déjà bon, celui d'IBM était mauvais. Préférer
+  le bon fichier **au téléchargement** est gratuit et toujours juste (consigne de l'agent du lundi, précisée
+  en ce sens) ; **remplacer** un fichier installé ne se justifie que sur mesure. **Un seul chiffre aurait
+  fait croire à un gisement de dix pour cent sur les 23 fichiers concernés : il n'y en a pas.** Les deux
+  fichiers téléchargés sont dans `build/essai-imatrix/` (8 Go ; à supprimer si l'humain ne les garde pas).
+  **Décision qui lui revient** : remplacer le fichier de Granite 4.2 8B par celui de bartowski (10,4 %) ; pas
+  les 21 autres sans mesure préalable.
+
 - **2026-12-09 : tranché — la matrice d'importance vaut 10,4 % de perplexité, et 23 modèles installés n'en
   ont pas.** Le fichier manquant a été téléchargé (`bartowski/granite-4.2-8b-GGUF`, même modèle, même schéma
   Q4_K_M, 5,54 Go, **avec** matrice d'importance, dans `build/essai-imatrix/`) et mesuré sur le même texte

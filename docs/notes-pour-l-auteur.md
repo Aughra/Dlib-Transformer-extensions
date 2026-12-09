@@ -3084,10 +3084,36 @@ le fichier qui porte une matrice d'importance** (clés `quantize.imatrix.*`). Di
 pour un fichier à choisir, c'est le meilleur rapport de tout le chantier — à comparer au 1,15 % qu'un noyau
 réécrit a rendu le même jour.
 
-**Ce qui est vérifié** : les cinq mesures ci-dessus, l'absence et la présence des clés de matrice
-d'importance dans les deux fichiers. **Ce qui ne l'est pas** : que la règle vaille pour tout modèle — elle est
-établie sur une paire, celle-ci, et sur l'observation que les fichiers sans matrice d'importance de la machine
-viennent des dépôts officiels des éditeurs plutôt que des grands préparateurs.
+### Une seconde paire, qui interdit de généraliser l'ampleur
+
+La règle, établie sur une paire, demandait une seconde épreuve — et sur le modèle qui compte le plus, celui
+que le service emploie par défaut. `bartowski/Qwen_Qwen3-VL-4B-Thinking-GGUF` (2,50 Go, même schéma Q4_K_M,
+**avec** matrice d'importance) contre le fichier installé, venu de Qwen et sans matrice :
+
+| Qwen3-VL 4B Thinking | Matrice d'importance | Perplexité | Top-1 |
+|---|---|---|---|
+| Fichier installé (de Qwen) | non | 15,3686 ± 0,9537 | 43,92 % |
+| **bartowski** | **oui** | **15,2576** ± 0,9466 | **44,51 %** |
+
+**0,72 % seulement**, contre 10,4 % sur Granite — et cette fois le top-1 s'améliore aussi (+0,59 point), les
+deux critères allant dans le même sens. Deux enseignements, dont le second corrige le premier :
+
+- la matrice d'importance **améliore toujours**, sur les deux paires mesurées, et ne dégrade jamais ;
+- mais **son ampleur dépend entièrement de la qualité du fichier d'origine**. Celui de Qwen est déjà bon, celui
+  d'IBM était mauvais. Un seul chiffre, 10,4 %, aurait fait croire à un gisement de dix pour cent sur les
+  23 fichiers installés qui n'ont pas de matrice d'importance : il n'y en a pas.
+
+**Ce qui en découle pour la pratique.** Préférer, **au téléchargement**, le fichier qui porte une matrice
+d'importance est gratuit et toujours bon : la consigne de l'agent hebdomadaire le demande désormais.
+**Remplacer** un fichier déjà installé, en revanche, ne se justifie que sur mesure : clairement pour
+Granite 4.2 8B (10,4 %), à peine pour Qwen3-VL 4B Thinking (0,72 %, et il faudrait aussi reprendre son
+projecteur d'images). Il n'y a pas de ménage en masse à faire, seulement deux fichiers à remesurer avant de
+les changer.
+
+**Ce qui est vérifié** : les sept mesures ci-dessus, et la présence ou l'absence des clés de matrice
+d'importance dans les quatre fichiers GGUF concernés. **Ce qui ne l'est pas** : l'ampleur du gain sur les
+21 autres fichiers installés sans matrice d'importance, qui ne se déduit pas de ces deux paires — c'est
+précisément ce que la seconde paire démontre.
 
 **Mac ou Windows** : ni l'un ni l'autre, c'est une question de fichiers, et elle vaut pour tout moteur qui lit
 du GGUF. Trois remarques de méthode : devant deux implémentations qui divergent sur un même modèle, mesurer

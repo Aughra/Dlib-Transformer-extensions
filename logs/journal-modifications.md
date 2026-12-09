@@ -1,3 +1,29 @@
+## 2026-12-09 — Une seconde paire de fichiers : l'ampleur du gain ne se généralise pas
+
+- **Quoi** : la règle établie sur Granite 4.2 8B (10,4 % de perplexité pour la matrice d'importance)
+  demandait une seconde épreuve, et sur le modèle qui compte le plus — celui que le service emploie par
+  défaut. `bartowski/Qwen_Qwen3-VL-4B-Thinking-GGUF` (2,50 Go, même schéma Q4_K_M, avec matrice
+  d'importance) contre le fichier installé, venu de Qwen et sans matrice : **15,2576** contre **15,3686**,
+  et top-1 **44,51 %** contre 43,92 %. **0,72 % seulement**, contre 10,4 % sur Granite, les deux critères
+  allant cette fois dans le même sens.
+- **Ce que cela corrige** : la matrice d'importance améliore toujours et ne dégrade jamais, sur les deux
+  paires mesurées, mais **son ampleur dépend entièrement de la qualité du fichier d'origine** — celui de Qwen
+  est déjà bon, celui d'IBM était mauvais. Un seul chiffre aurait fait croire à un gisement de dix pour cent
+  sur les 23 fichiers installés sans matrice d'importance : il n'y en a pas. **Préférer le bon fichier au
+  téléchargement est gratuit et toujours juste ; remplacer un fichier installé ne se justifie que sur
+  mesure** — clairement pour Granite 4.2 8B, à peine pour Qwen3-VL 4B Thinking, dont il faudrait aussi
+  reprendre le projecteur d'images.
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (mesure 92, seconde paire), `docs/mesures/tests-de-vitesse.md`,
+  `docs/feuille-de-route.md` (point 3, l'ampleur nuancée), `macos/modeles-semaine/README.md` (la consigne
+  précisée : préférence au téléchargement, pas de remplacement en masse), `logs/journal-modifications.md`,
+  `logs/reprise.md`. Aucun fichier de code.
+- **Pourquoi** : une règle tirée d'une seule paire est une conjecture, et celle-ci allait servir à décider du
+  remplacement de 23 fichiers. La seconde mesure a coûté un téléchargement de 2,5 Go et a évité un ménage
+  inutile.
+- **Étapes** : recherche du dépôt ; téléchargement dans `build/essai-imatrix/` ; vérification des clés de
+  matrice d'importance ; perplexité des deux fichiers sur le même texte ; correction des quatre documents ;
+  commit et push.
+
 ## 2026-12-09 — Trancher la justesse des fichiers : la matrice d'importance vaut 10,4 % de perplexité
 
 - **Quoi** : suite immédiate de l'entrée précédente, qui laissait la question ouverte faute de paire stricte.

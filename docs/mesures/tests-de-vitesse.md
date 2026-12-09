@@ -152,7 +152,23 @@ fois le 1,15 % qu'un noyau réécrit a rendu le même jour. La consigne de l'age
 demande désormais, à modèle égal, de préférer le fichier qui porte une matrice d'importance. Et le relevé des
 modèles installés dit l'ampleur du sujet : **23 des 51 fichiers Q4_K_M n'en ont pas**, dont les deux Granite,
 les sept Qwen3-VL — **le modèle de référence du service compris** — et les trois abliterated de mradermacher
-pris hors de leurs dépôts « i1 ». Détail : mesure 92 des notes pour l'auteur.
+pris hors de leurs dépôts « i1 ».
+
+**Mais une seconde paire interdit de généraliser l'ampleur**, et c'est le modèle de référence du service qui
+le montre. `bartowski/Qwen_Qwen3-VL-4B-Thinking-GGUF` (2,50 Go, même schéma, avec matrice d'importance)
+contre le fichier installé, venu de Qwen et sans matrice :
+
+| Qwen3-VL 4B Thinking | Matrice d'importance | Perplexité | Top-1 |
+|---|---|---|---|
+| Fichier installé (de Qwen) | non | 15,3686 | 43,92 % |
+| **bartowski** | **oui** | **15,2576** | **44,51 %** |
+
+**0,72 % seulement**, contre 10,4 % sur Granite, les deux critères allant cette fois dans le même sens. La
+matrice d'importance améliore donc toujours et ne dégrade jamais, mais **son ampleur dépend de la qualité du
+fichier d'origine** : celui de Qwen est déjà bon, celui d'IBM était mauvais. Préférer le bon fichier **au
+téléchargement** est gratuit et toujours juste ; **remplacer** un fichier installé ne se justifie que sur
+mesure — clairement pour Granite 4.2 8B, à peine pour Qwen3-VL 4B Thinking. Il n'y a pas de ménage en masse
+à faire. Détail : mesure 92 des notes pour l'auteur.
 
 ---
 
