@@ -2098,6 +2098,63 @@ ne disent rien du milleème.
   soi-même**, car personne ne le fera à sa place, et le symptôme n'arrive qu'au bout de quarante minutes, sous la
   forme d'une mort sans message.
 
+### Changement 77 : l'attention groupée interdit les grands lots sur le GPU — une voie mesurée, puis refermée (Gulliver 9.0.6 à 9.1.1)
+
+- **Avant** : dans l'entraîneur de l'atelier, les deux produits de l'attention de la passe avant (`S = Q·Kᵀ` et
+  `O = P·V`) tournent sur le processeur, tête par tête, dans une région parallèle. Un relevé les donnait à 66,2 %
+  du temps de la région de l'aller, soit 3,00 s sur un pas de dix leçons, et un banc des formes annonçait le GPU
+  à l'égalité sur les scores et **+62 % sur la sortie** quand les seize têtes sont groupées en un seul produit par
+  lots (`MPSMatrixMultiplication.batchSize`). La voie paraissait donc ouverte.
+
+- **Ce que le portage a mesuré** : la région de l'aller passe de 1,076 à 2,074 s, et le pas entier de 7,876 à
+  8,022 s — le GPU **perd 1,8 %** (1 531 → 1 504 tokens/s, douze relevés alternés, trois tours, quatre
+  configurations, Mac mini M5 Pro, charge 1,7 à 4,2). La fonction est donc livrée **éteinte**, derrière un témoin
+  (`ATELIER_ATTN_GPU=1`).
+
+- **La cause, et elle vaut pour tout modèle à attention groupée** : avec GQA, les `grp = H / KVH` têtes de
+  requêtes d'un groupe **partagent** une tête de clés et de valeurs. Un lot unique de `H` matrices ferait donc lire
+  la même tête de clés par toutes les têtes de requêtes : il est faux. Le code ne peut former que `KVH` lots de
+  `grp` matrices — sur l'apprenti des mesures, `H = 16`, `KVH = 4`, donc **quatre lots de quatre** là où le banc en
+  mesurait **un de seize**. Le banc annonçait un gain pour une disposition que le code ne peut pas avoir.
+
+- **Le banc refait à la disposition réelle** (`atelier_eleve gemm`, quatre chemins, cinq essais, T = 400, hd = 64,
+  H = 16) :
+
+  | Chemin | scores Q·Kᵀ | sortie P·V |
+  |---|---|---|
+  | processeur (Accelerate, 18 fils) | 1 219 GF/s | 1 431 GF/s |
+  | GPU, 4 lots de 4 (ce que le code peut faire) | **306 GF/s** | **312 GF/s** |
+  | GPU, 1 lot de 16 (interdit par GQA) | 565 GF/s | 1 402 GF/s |
+  | GPU, 4 lots de 4, matrices contiguës | 395 GF/s | 655 GF/s |
+
+  Soit **×0,25 et ×0,22** pour le chemin réel. Deux leçons séparées par ces quatre colonnes : la **taille du lot**
+  vaut un facteur 1,8 à 4,5, et l'**entrelacement** des matrices (requêtes au pas `Dq`, sortie au pas `Dq`,
+  opérande droit partagé au pas 0) un facteur 1,3 à 2,1. MPS accepte ces trois dispositions inhabituelles **au bit
+  près** (écart relatif 0, éprouvé dans `test_atelier_tampon` sur une longueur non alignée), mais il les paie.
+
+- **Ce que la longueur change** : à T = 1 024, les mêmes rapports remontent à **×0,79 et ×0,59**, et le lot unique
+  atteint 3 232 GF/s. Le défaut n'est donc pas dans la méthode mais dans la **taille** : quatre matrices de
+  400 × 400 × 64 ne remplissent pas cette puce. Un entraînement à longues leçons rouvrirait la voie ; un noyau qui
+  traite toutes les têtes dans une seule grille (comme l'attention de lecture du moteur, dérivée de MLX) ne
+  souffrirait pas du partage des clés du tout.
+
+- **Vérifié** : perte, accord et norme des gradients **identiques chiffre pour chiffre** entre les deux chemins sur
+  deux pas, aux douze relevés ; `atelier_eleve verifier` inchangé (6,97·10⁻⁷ / 1,1·10⁻⁵ / 0 / 1,26·10⁻¹²) ;
+  `test_atelier_tampon` et `test_openapi` passés. **Non vérifié** : le comportement sur un modèle sans attention
+  groupée (`KVH = H`), où un lot unique serait licite et où la voie serait peut-être gagnante ; aucun apprenti de
+  l'atelier n'est dans ce cas.
+
+- **Mac ou Windows** : **aussi sous Windows**, et c'est la raison d'écrire cette note alors qu'aucun gain n'en
+  sort. L'empêchement est arithmétique, non systémique : tout code qui voudrait grouper les têtes d'une attention
+  **groupée** en un seul produit par lots — cuBLAS `gemmStridedBatched`, oneDNN, MPS — se heurtera au même partage
+  des clés, et tout banc qui mesurera des têtes rangées côte à côte annoncera un gain que le code ne trouvera pas.
+  Déduit du code et de l'arithmétique de GQA, non mesuré sous Windows.
+
+- **La leçon de méthode, qui est le vrai contenu de cette note** : un banc doit mesurer la **disposition mémoire du
+  code**, et pas seulement ses dimensions. Celui-ci avait les bonnes dimensions (400 × 400 × 64, seize têtes) et la
+  mauvaise disposition, et il a coûté trois versions de portage avant qu'un relevé du vrai code le contredise. Il a
+  été réparé dans la même version que le verdict (9.1.1).
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
@@ -2138,7 +2195,7 @@ ne disent rien du milleème.
 | Mac mini M5 Pro, Gemma 4 12B Q4_K_M (fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 59 : lecture 783 à 799 tokens/s, écriture 33,0 à 33,2 (processeur : 56,5 et 21,9, mesure de la semaine) ; llama.cpp 919 et 34,7 |
 | Mac mini M5 Pro, Gemma 4 26B-A4B Q4_K_M (mélange d'experts, fork seulement), 512 tokens lus puis 64 écrits | non lu par le moteur | sur le GPU avec le changement 60 : lecture 1 341 à 1 421 tokens/s, écriture 46,3 à 49,3 (processeur : 134 et 23,9, mesure de la semaine) ; llama.cpp 1 951 et 59,7 |
 | Mac mini M5 Pro, affinage LoRA de Qwen3-0.6B, 2 pas de 4 fenêtres de 256 tokens (atelier) | 779 à 780 s (boucles portables de dlib) | 7 s avec Accelerate (changement 32) |
-| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides ; puis la norme des gradients sommée par blocs, +2,8 % (changement 69) ; puis les gradients de poids laissés en vol, le processeur n'attendant plus le GPU pour ce que rien ne lit, +7,7 % (changement 70) ; puis les quatre gradients de poids de l'attention confiés au GPU **bien qu'il y perde 15 %**, parce que personne n'attend leur résultat, +22,9 % (changement 71) : **1 002 tokens/s** ; puis `s = silu(g)·u` gardé au lieu d'être recalculé au retour, +5,5 % (changement 73) ; puis les seize leçons d'un lot **chevauchées** — la préparation de la suivante pendant que la courante attend le GPU, qu'un relevé nouveau a montré occupé à **54,6 %** seulement —, +39,1 % (changement 74) : **1 545 tokens/s**. Chiffre vérifié de bout en bout, les deux binaires (8.6.1 et 8.10.0) mesurés en alternance dans la même séance : 548,25 → 1 545, **×2,82**, sans chevauchement de plages — et perte, accord et norme des gradients identiques **chiffre pour chiffre** entre les deux, après onze étapes |
+| Mac mini M5 Pro, instruction de l'apprenti Granite 4.0 350M dans l'atelier (dix pas, lots de 16) | 547 tokens/s, tout sur le processeur par Accelerate (changement 66) | **755 tokens/s** : le bloc du vocabulaire sur le GPU et un seul jeu de tableaux de travail (changement 67, 640), puis les neuf produits du MLP en quatre envois (changement 68) ; les projections de l'attention restent sur le processeur, où elles sont plus rapides ; puis la norme des gradients sommée par blocs, +2,8 % (changement 69) ; puis les gradients de poids laissés en vol, le processeur n'attendant plus le GPU pour ce que rien ne lit, +7,7 % (changement 70) ; puis les quatre gradients de poids de l'attention confiés au GPU **bien qu'il y perde 15 %**, parce que personne n'attend leur résultat, +22,9 % (changement 71) : **1 002 tokens/s** ; puis `s = silu(g)·u` gardé au lieu d'être recalculé au retour, +5,5 % (changement 73) ; puis les seize leçons d'un lot **chevauchées** — la préparation de la suivante pendant que la courante attend le GPU, qu'un relevé nouveau a montré occupé à **54,6 %** seulement —, +39,1 % (changement 74) : **1 545 tokens/s**. Chiffre vérifié de bout en bout, les deux binaires (8.6.1 et 8.10.0) mesurés en alternance dans la même séance : 548,25 → 1 545, **×2,82**, sans chevauchement de plages — et perte, accord et norme des gradients identiques **chiffre pour chiffre** entre les deux, après onze étapes. Les **produits de l'attention de la passe avant** ont ensuite été portés eux aussi, et **éteints par la mesure** : ils coûtent 1,8 % du pas parce que l'attention groupée interdit les grands lots (changement 77, v. 9.0.6 à 9.1.1) ; le chiffre du chantier reste donc **1 545 tokens/s** |
 | Mac mini M5 Pro, Gemma 4 26B-A4B, lecture d'une question de 16 384 tokens sur le GPU | non lu par le moteur | 1 505 tokens/s avec le changement 61 (263 avant ; llama.cpp 1 428) |
 | Mac mini M5 Pro, Granite 4.2 8B, écriture des 40 questions de l'épreuve sur le GPU | non mesuré | 55,2 à 55,6 tokens/s seul ; 62,4 à 62,8 avec l'apprenti d'origine (changements 64 et 65) ; **74,3 à 75,4 avec l'apprenti instruit dans l'atelier** (changement 66) ; avec le raisonnement ouvert, 53,5 seul et 67,1 |
 

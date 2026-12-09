@@ -1,3 +1,40 @@
+## 2026-12-09 — Clore le pas de l'attention de X9 : réparer le banc, puis laisser la fonction éteinte
+
+- **Quoi** : trois mesures et un verdict. (1) **Douze relevés alternés sur quatre configurations** (pipeline
+  allumé/éteint × attention processeur/GPU, trois tours, même séance, charge 1,7 à 4,2) : avec le pipeline — la
+  configuration réelle — le pas passe de **7,876 à 8,022 s**, le GPU **perd 1,8 %** (1 531 → 1 504 tokens/s) ;
+  sans pipeline il gagnerait 3 % (11,881 → 11,517 s), mais ce n'est pas la configuration du programme. La région de
+  l'aller perd ×1,93 avec pipeline et ×1,52 sans : le second fil **double** l'attente des scores (0,793 contre
+  0,366 s), donc il encombre bien le GPU, mais il n'explique qu'un tiers de l'écart. (2) **Le banc des formes
+  refait à la disposition du code** : quatre chemins au lieu de deux, sur les vrais tableaux. À T = 400, le chemin
+  du code donne **306 et 312 GF/s** contre 1 219 et 1 431 au processeur (×0,25 et ×0,22) ; un lot unique de seize
+  têtes donnerait 565 et 1 402, et des matrices contiguës 395 et 655. À T = 1 024, les rapports remontent à ×0,79
+  et ×0,59. (3) **Verdict** : la voie des lots ne peut pas gagner à la longueur des leçons de cet atelier, parce
+  que l'attention groupée fait partager une tête de clés par les quatre têtes de requêtes d'un groupe et interdit
+  donc les lots de seize — c'est ce lot interdit que l'ancien banc mesurait quand il promettait l'égalité et +62 %.
+  Le témoin reste **éteint**, **le retour n'est pas porté** (mêmes formes, même partage : l'écrire serait l'éteindre
+  ensuite), et le chantier X9 s'arrête là.
+- **Fichiers** : `gulliver/atelier/eleve.cpp` (bloc des têtes de `banc_gemm()` refait : quatre chemins, vrais
+  tampons `q`/`k`/`v`/`P`/`O`, écart relatif calculé sur le seul chemin du code ; commentaire du témoin `attn_gpu`
+  réécrit avec les chiffres), `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, `gulliver/web/openapi.json`,
+  `gulliver/pseudalis/web/openapi.json` (9.1.1), `gulliver/web/changelog.md`, `logs/plan-x9-attention-gpu.md`
+  (quatrième relecture du plan, puis résultat du pas 3), `docs/feuille-de-route.md`,
+  `docs/notes-pour-l-auteur.md` (changement 77 et ligne de bilan), `docs/differences-mac-windows.md`,
+  `logs/reprise.md`.
+- **Pourquoi** : la règle du projet veut qu'une optimisation ne soit gardée que si elle gagne en mesure alternée, et
+  celle-ci perd. Mais il restait à savoir **pourquoi**, sans quoi le chantier continuait à l'aveugle : le relevé de
+  la veille ne départageait pas « le lot de quatre est trop petit » de « le second fil encombre le GPU », et le
+  banc qui avait promis le gain mesurait une disposition mémoire que le code ne peut pas avoir. Un instrument qui
+  ment coûte plus cher qu'une absence d'instrument : il a coûté trois versions de portage.
+- **Étapes** : plan du pas 3 écrit et relu trois fois, puis une quatrième relecture après la première mesure (elle
+  a ajouté le chemin « tout contigu », l'entrelacement expliquant que la sortie coûte 1,8 fois les scores à travail
+  égal) ; douze relevés ; banc refait ; compilation sans erreur ni avertissement ; `atelier_eleve verifier`
+  inchangé (6,97·10⁻⁷ / 1,1·10⁻⁵ / 0 / 1,26·10⁻¹²), `test_atelier_tampon` et `test_openapi` passés ; écart relatif
+  du chemin du code **0,0e+00** aux quatre cas du banc, et perte, accord et norme des gradients **identiques
+  chiffre pour chiffre** entre les deux chemins aux douze relevés ; documents du fork mis à jour ; version 9.1.1.
+
+---
+
 ## 2026-12-08 — Porter les produits de l'attention de l'aller, et les laisser éteints (Gulliver 9.0.7, 9.1.0)
 
 - **Quoi** : deux livraisons. **9.0.7** : `test_lot_attention()` dans `test_atelier_tampon` éprouve les trois

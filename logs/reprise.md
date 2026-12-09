@@ -1,8 +1,36 @@
 # Reprise — portage Mac de Dlib-Transformer-extensions
 
-> À lire en premier à chaque session (règle de CLAUDE.md). Dernière mise à jour : 2026-12-08, sur le **Mac mini M5 Pro** (machine actuelle ; le M2 reste joignable par `ssh m2`). Ce fichier va **du plus récent au plus ancien** : l'état actuel, ce qui est en cours et à faire, puis ce qui est fait et les décisions (antéchronologiques), les problèmes ouverts et les commandes. Le détail de chaque étape est dans `logs/journal-modifications.md`.
+> À lire en premier à chaque session (règle de CLAUDE.md). Dernière mise à jour : 2026-12-09, sur le **Mac mini M5 Pro** (machine actuelle ; le M2 reste joignable par `ssh m2`). Ce fichier va **du plus récent au plus ancien** : l'état actuel, ce qui est en cours et à faire, puis ce qui est fait et les décisions (antéchronologiques), les problèmes ouverts et les commandes. Le détail de chaque étape est dans `logs/journal-modifications.md`.
 
 ## État actuel
+
+- **2026-12-09 : Gulliver 9.1.1 — le pas de l'attention de X9 est clos, et on sait enfin pourquoi.** Trois mesures,
+  un verdict. **(1) Douze relevés alternés sur quatre configurations** (pipeline allumé/éteint × attention
+  processeur/GPU, trois tours, même séance, charge 1,7 à 4,2) : avec le pipeline — la configuration réelle — le pas
+  passe de **7,876 à 8,022 s**, le GPU **perd 1,8 %** (1 531 → 1 504 tokens/s) ; sans pipeline il gagnerait 3 %
+  (11,881 → 11,517 s), mais ce n'est pas la configuration du programme. La région de l'aller perd ×1,93 avec
+  pipeline et ×1,52 sans : le second fil **double** l'attente des scores (0,793 contre 0,366 s), donc il encombre
+  bien le GPU, mais il n'explique qu'un tiers de l'écart. Le relevé d'hier (×2,3) exagérait : il mélangeait les
+  deux causes. **(2) Le banc des formes refait à la disposition du code** — quatre chemins au lieu de deux, sur les
+  vrais tableaux : à T = 400, le chemin du code donne **306 et 312 GF/s** contre 1 219 et 1 431 au processeur
+  (×0,25 et ×0,22) ; un lot unique de **seize** têtes donnerait 565 et 1 402, et des matrices contiguës 395 et 655.
+  À T = 1 024, les rapports remontent à ×0,79 et ×0,59. **(3) La cause est arithmétique** : l'attention groupée
+  fait partager une tête de clés par les quatre têtes de requêtes d'un groupe, donc un lot de seize est **faux**,
+  et quatre matrices de 400 × 400 × 64 ne remplissent pas cette puce. C'est ce lot interdit que l'ancien banc
+  mesurait quand il promettait l'égalité et +62 % : il avait les bonnes dimensions et la mauvaise disposition, et
+  il a coûté trois versions de portage. **Décisions prises seul, et notées** : le témoin reste **éteint** ; **le
+  retour n'est pas porté** (mêmes formes, même partage — l'écrire serait l'éteindre ensuite ; c'est le premier pas
+  du chantier qu'on s'épargne parce que l'instrument est juste) ; **le code du portage est gardé**, exact au bit
+  près et base des deux seules suites ouvertes (un atelier à longues leçons, ou un noyau dérivé d'`attention_nax`
+  qui traite toutes les têtes en une grille, mais qui coûterait le critère de justesse au bit) ; **le chantier X9
+  s'arrête là**, l'attention de l'aller ne pesant que 13,7 % du pas et ses rendements décroissant depuis
+  l'étape 10. **Justesse** : écart relatif du chemin du code **0,0e+00** aux quatre cas du banc, perte, accord et
+  norme des gradients **identiques chiffre pour chiffre** entre les deux chemins aux douze relevés,
+  `atelier_eleve verifier` inchangé, `test_atelier_tampon` et `test_openapi` passés. **Prochain pas** : la suite de
+  la feuille de route après X9, c'est-à-dire **I1** (recouvrir la dictée du maître et l'entraînement de l'élève),
+  qui ne prenait son sens qu'une fois l'entraîneur sur le GPU — les deux étapes se disputent maintenant le GPU, et
+  c'est précisément ce qu'il faut mesurer avant d'écrire une ligne. Plans et relevés :
+  `logs/plan-x9-attention-gpu.md`, changement 77 des notes pour l'auteur.
 
 - **2026-12-08 : Gulliver 9.1.0 — l'attention de l'aller sur le GPU est écrite, et la mesure la refuse.** Les deux
   produits de la passe avant partent au GPU en **KVH lots** (un par groupe de têtes de clés), le softmax causal

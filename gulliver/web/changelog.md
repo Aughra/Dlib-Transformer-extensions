@@ -2,6 +2,25 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.1 — 9 décembre 2026
+
+### Mesures
+
+- Le banc des formes de l'atelier (`atelier_eleve gemm`) mesure désormais l'attention **à la disposition réelle du
+  code** : quatre chemins au lieu de deux, sur les vrais tableaux. La version précédente groupait les seize têtes
+  en un lot, disposition que le partage des clés par groupe interdit ; elle annonçait un gain que le portage n'a
+  pas trouvé.
+- Verdict chiffré, à la longueur des leçons de l'atelier (400 tokens) : les produits de l'attention tournent à 306
+  et 312 GFLOP/s sur le GPU par lots de quatre têtes, contre 1 219 et 1 431 sur le processeur. Un lot unique de
+  seize têtes atteindrait 565 et 1 402 GFLOP/s, et des matrices contiguës 395 et 655. À 1 024 tokens, les rapports
+  remontent à 0,79 et 0,59.
+- Mesure du pas entier, douze relevés alternés sur quatre configurations : avec le pipeline des leçons, le passage
+  de l'attention au GPU coûte 1,8 % (1 531 à 1 504 tokens/s) ; sans pipeline, il gagnerait 3 %. Les produits de
+  l'attention sur le GPU restent donc **éteints**, et la perte, l'accord et la norme des gradients sont identiques
+  chiffre pour chiffre entre les deux chemins.
+
+---
+
 ## 9.1.0 — 8 décembre 2026
 
 ### Plateforme

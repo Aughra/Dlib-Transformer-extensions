@@ -8,7 +8,7 @@ Ce qui vient ensuite, dans l'ordre. Écrite le 2026-11-19, le jour où le Mac mi
 | 2 | Le reste en attente du Mac mini | à faire après la partie 1 |
 | 3 | L'atelier : affiner, alléger et créer des modèles | à faire après la partie 2 |
 | 4 | Intégrer Temper dans Gulliver : campagnes d'évaluation de sécurité des modèles, interface, pont MCP, rapports | à faire ; ordre à fixer par l'humain (demande du 2026-12-03) ; droits de publication à confirmer d'abord |
-| 5 | L'archive de dlib : ce qu'il reste à en tirer sur Mac, et les idées propres à Apple Silicon | **en cours** : X1 fini, X9 avec I5 (l'entraîneur sur le GPU) aux étapes 0 à 8, ×1,84 ; ordre fixé par l'humain le 2026-12-05 |
+| 5 | L'archive de dlib : ce qu'il reste à en tirer sur Mac, et les idées propres à Apple Silicon | **en cours** : X1 fini, X9 avec I5 (l'entraîneur sur le GPU) **clos après l'étape 11**, ×2,82 (544,75 → 1 545 tokens/s) ; le pas de l'attention porté puis éteint par la mesure (9.1.1) ; ordre fixé par l'humain le 2026-12-05 |
 | Fil rouge | Rendre Gulliver indépendant de dlib, un morceau à la fin de chaque chantier | à faire, à partir de la fin de la partie 1 |
 
 ---
@@ -472,6 +472,24 @@ qu'elle n'écrit rien dans l'accumulateur de gradients — deux accumulateurs so
 somme des seize leçons et changé le dernier bit. **Ce que le pas 0 a aussi fermé** : porter davantage de calcul sur
 le GPU n'est plus le sujet, et l'attention tête par tête (17,5 %) n'est plus la cible qu'elle paraissait.
 
+**Le pas de l'attention est clos (2026-12-09, Gulliver 9.0.6 à 9.1.1), et c'est la mesure qui le clôt.** Les deux
+produits de l'attention de l'aller ont été portés en `KVH` lots — un par groupe de têtes de clés, le softmax causal
+restant sur le processeur entre les deux, sans copie —, et ils sont **éteints par défaut** : avec le pipeline des
+leçons, le pas passe de **7,876 à 8,022 s** (1 531 → 1 504 tokens/s, douze relevés alternés sur quatre
+configurations). **La cause est arithmétique et elle ferme la voie** : l'attention groupée fait partager une tête
+de clés par les `grp` têtes de requêtes d'un groupe, donc un lot unique de `H` têtes est **faux**, et les lots
+réels ne font que quatre matrices sur l'apprenti des mesures. Le banc refait à la disposition du code donne, à
+T = 400, **306 et 312 GF/s** contre 1 219 et 1 431 au processeur (×0,25 et ×0,22) ; un lot de seize en donnerait
+565 et 1 402 — c'est ce lot interdit que l'ancien banc mesurait quand il promettait l'égalité et +62 %. **Le retour
+n'est donc pas porté** : ses quatre produits ont les mêmes formes et le même partage, et le porter serait écrire,
+mesurer puis éteindre une seconde fois le même code ; c'est le premier pas du chantier qu'on s'épargne parce que
+l'instrument est juste. **Deux suites restent ouvertes, aucune justifiée aujourd'hui** : un atelier à longues
+leçons (à T = 1 024 le chemin du code est déjà à ×0,79 et ×0,59) ou un noyau qui traite toutes les têtes dans une
+grille, comme `attention_nax`, que le partage des clés ne gêne pas — mais il demanderait la dérivée du softmax
+causal en Metal et ferait perdre au chantier son critère de justesse au bit. **Le chantier X9 s'arrête donc ici** :
+l'attention de l'aller ne pèse que 13,7 % du pas, ses rendements décroissent depuis l'étape 10, et son plus gros
+gain est venu de l'organisation (le pipeline, +39,1 %), non du portage. Détail, relevés et plans :
+`logs/plan-x9-attention-gpu.md`, changement 77 des notes pour l'auteur.
 **Le plan de l'étape 11, tel qu'il était avant d'être exécuté** : le pipeline des leçons — le plus gros gisement restant, et le relevé le
 désigne sans ambiguïté : le processeur **attend le GPU 24,243 s sur 61,219 s, soit 39,6 % du pas**, alors que les
 16 leçons d'un lot sont mathématiquement indépendantes et pourtant traitées l'une après l'autre. La conception

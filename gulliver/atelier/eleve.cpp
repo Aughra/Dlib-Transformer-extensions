@@ -90,17 +90,33 @@ namespace
     }();
 
     /*
-        Les produits de l'attention sur le GPU (chantier X9, pas 1, étape 2).  **Éteint par défaut, et c'est une
-        mesure qui le décide** : le premier relevé donne la région de l'aller à 2,067 s avec le GPU contre 1,061 s
-        avec le processeur, soit **deux fois plus lent**, alors que le banc de la 9.0.4 promettait l'égalité sur les
-        scores et +62 % sur la sortie.  La différence entre le banc et le vrai code est maintenant connue : le banc
-        groupait les **seize** têtes en un lot, alors que les clés sont partagées par groupe (KVH = 4 sur l'apprenti
-        des mesures), ce qui n'autorise que des lots de **quatre** têtes — quatre fois moins de travail par noyau.
-        Reste à savoir si c'est là toute la cause, ou si l'attente derrière le second fil du pipeline y est pour
-        quelque chose : c'est la mesure suivante.
+        Les produits de l'attention sur le GPU (chantier X9, pas 1 à 3).  **Éteint par défaut, et c'est une mesure
+        qui le décide** ; trois relevés l'ont établi, et le dernier clôt la voie.
 
-        Le code est gardé parce que la cause est identifiée et que l'étape 3 (le retour, où pèsent 84,7 % du
-        travail déplaçable) s'écrit dessus.  ATELIER_ATTN_GPU=1 l'allume ; une règle du projet veut qu'une
+        **La mesure du pas entier** (douze relevés alternés, trois tours, quatre configurations, 2026-12-09) :
+        avec le pipeline des leçons — la configuration réelle —, le pas passe de **7,876 à 8,022 s**, soit 1 531 à
+        1 504 tokens/s : le GPU **perd 1,8 %**.  Sans pipeline il gagnerait 3 % (11,881 → 11,517 s), mais cette
+        configuration n'est pas celle du programme.  La région de l'aller, elle, passe de 1,076 à 2,074 s avec le
+        pipeline (×1,93) et de 0,983 à 1,498 s sans (×1,52) : le second fil **double** l'attente des scores
+        (0,793 s contre 0,366 s), et c'est la seconde cause, réelle mais minoritaire.
+
+        **La première cause, chiffrée par le banc réparé** (`atelier_eleve gemm`, lots à la disposition du code) :
+        à T = 400, le chemin du code fait **306 GF/s** sur les scores et **312** sur la sortie, contre 1 219 et
+        1 431 au processeur — **×0,25 et ×0,22**.  Un lot unique de seize têtes donnerait 565 et 1 402 GF/s, soit
+        1,8 à 4,5 fois mieux, et c'est ce lot-là que le banc de la 9.0.4 mesurait quand il promettait l'égalité :
+        les clés étant partagées par groupe (GQA, KVH = 4), le code ne peut grouper que **quatre** têtes, et quatre
+        têtes ne remplissent pas cette puce.  Rendre les matrices contiguës rattrape une part de l'écart (395 et
+        655 GF/s) sans le combler.
+
+        **Ce que la même mesure ouvre** : à T = 1 024 les rapports remontent à ×0,79 et ×0,59, et le lot unique
+        atteint 3 232 GF/s.  La voie des lots n'est donc pas mauvaise en soi : elle est mauvaise **à la longueur
+        des leçons de cet atelier** (351 tokens en moyenne).  Un atelier à longues leçons la rouvrirait, et un
+        noyau qui traite toutes les têtes en une grille — comme `attention_nax`, déjà écrit pour le moteur — n'aurait
+        pas du tout ce défaut, le partage des clés ne le gênant pas.
+
+        Le code est gardé parce qu'il est juste (la perte, l'accord et la norme des gradients sont identiques
+        chiffre pour chiffre entre les deux chemins sur deux pas), qu'il porte son témoin, et qu'il est la base de
+        l'une ou l'autre de ces deux suites.  ATELIER_ATTN_GPU=1 l'allume ; une règle du projet veut qu'une
         optimisation ne soit gardée allumée que si elle gagne en mesure alternée, et celle-ci perd.
     */
     const bool attn_gpu = []() {
@@ -1898,94 +1914,217 @@ namespace
 
 
         /*
-            L'attention tête par tête (chantier X9, pas 0 du plan logs/plan-x9-attention-gpu.md).
+            L'attention tête par tête, **à la disposition du vrai code** (chantier X9, pas 3 du plan
+            logs/plan-x9-attention-gpu.md).
 
-            Ces produits ne ressemblent à aucun de ceux déjà portés : ils sont **petits et nombreux**, un par tête
-            et par couche, là où le vocabulaire et le MLP sont gros et rares.  À T = 400 et hd = 64, un produit
-            fait 20 MFLOP, que le GPU calculerait en 0,010 ms à 2 000 GF/s — pour 0,015 ms de latence par envoi
-            (mesurée plus haut).  Un produit par envoi coûterait donc plus en péage qu'en calcul, et la seule
-            forme qui ait un sens est de **grouper toutes les têtes dans un seul envoi**.  C'est ce qui est
-            mesuré ici.
+            Ce bloc a menti, et il faut dire comment.  Jusqu'au pas 2 il rangeait les H têtes côte à côte et les
+            groupait toutes en **un** lot ; il a promis l'égalité sur les scores et +62 % sur la sortie, et le
+            portage de la 9.1.0 a mesuré 1,9 fois le temps du processeur.  Le code, lui, ne peut pas grouper les H
+            têtes : les clés et les valeurs sont partagées par groupe (GQA), et un lot unique ferait lire la même
+            tête de clés par toutes les têtes de requêtes.  Il fait donc KVH lots de grp têtes — quatre fois moins
+            de travail par noyau sur l'apprenti des mesures — et il lit des matrices entrelacées (les requêtes au
+            pas Dq, la sortie au pas Dq) avec un opérande droit partagé (saut 0).
+
+            Quatre chemins sont donc mesurés sur les **vrais** tampons, pour que la comparaison de deux colonnes
+            voisines n'isole qu'une seule différence à la fois :
+
+              1. processeur, pour(H, …) avec les vrais pas de ligne, comme calcul le fait ;
+              2. GPU, KVH lots de grp têtes : les deux appels de produit_gpu_lot() du code ;
+              3. GPU, un lot de H têtes, à la même disposition : la seule différence avec le 2 est la **taille du
+                 lot**.  Cette disposition est celle que le code n'a pas ; son résultat est faux par construction
+                 (toutes les têtes liraient la même tête de clés), donc seul son temps est lu ;
+              4. GPU, KVH lots de grp têtes mais **tout contigu** : les requêtes recopiées côte à côte pour les
+                 scores, la sortie écrite côte à côte pour P·V.  La seule différence avec le 2 est
+                 l'**entrelacement**.  Cette colonne existe parce que la mesure du code donne la sortie P·V 1,8
+                 fois plus chère que les scores à travail identique, et que son résultat entrelacé est le seul
+                 suspect.  Le temps n'inclut pas la recopie qu'il faudrait faire ensuite : T·Dq flottants, soit
+                 1,6 Mo par couche, de l'ordre du centième de milliseconde à 258 Go/s.
+
+            L'écart relatif n'est calculé que sur le chemin 2, le seul dont le résultat doive être juste.
 
             Côté processeur, les H produits tournent dans une région parallèle, comme dans l'entraîneur : les
             mesurer sur un seul cœur comparerait le GPU à un processeur bridé et surévaluerait le gain d'un ordre
             de grandeur.
+
+            Le P du banc est du bruit centré, là où le vrai P est une distribution (positive, de somme 1 par
+            ligne).  Cela ne change pas le temps d'un produit, seulement l'échelle de l'écart relatif affiché.
         */
-        std::printf("\n  l'attention tête par tête, H = %ld têtes groupées en un seul envoi :\n", f.H);
-        std::printf("  configuration              T    hd      processeur   GPU (à la file)   GPU (un lot)"
-                    "   rapport   par couche   écart relatif\n");
-        struct cas_tete { const char* quoi; long T; bool scores; };
-        const cas_tete tetes[] = {
-            { "scores Q.K^T", 400, true },
-            { "sortie P.V", 400, false },
-            { "scores Q.K^T", 1024, true },
-            { "sortie P.V", 1024, false },
-        };
-        for (const cas_tete& c : tetes)
         {
-            // scores : (T, T, hd) ; sortie : (T, hd, T).  Une tête après l'autre dans le même tampon.
-            const long M = c.T, N = c.scores ? c.T : f.hd, K = c.scores ? f.hd : c.T;
-            const size_t na = static_cast<size_t>(M) * K, nb = static_cast<size_t>(N) * K,
-                         nc = static_cast<size_t>(M) * N;
-            const long H = f.H;
-            metal_buffer A = gpu->allocate(4 * na * static_cast<size_t>(H));
-            metal_buffer B = gpu->allocate(4 * nb * static_cast<size_t>(H));
-            metal_buffer C = gpu->allocate(4 * nc * static_cast<size_t>(H));
-            float* a = static_cast<float*>(A.contents());
-            float* b = static_cast<float*>(B.contents());
-            float* cg = static_cast<float*>(C.contents());
+            const long H = f.H, hd = f.hd, KVH = f.KVH, grp = H / KVH, Dq = f.Dq(), Dkv = f.Dkv();
+            const long Tmax = 1024;   // la plus grande longueur mesurée ; les tampons sont alloués une fois
+            const size_t nq = static_cast<size_t>(Tmax) * Dq, nkv = static_cast<size_t>(Tmax) * Dkv,
+                         nP = static_cast<size_t>(H) * Tmax * Tmax;
+            metal_buffer Bq = gpu->allocate(4 * nq), Bqc = gpu->allocate(4 * nq);
+            metal_buffer Bk = gpu->allocate(4 * nkv), Bv = gpu->allocate(4 * nkv);
+            metal_buffer BP = gpu->allocate(4 * nP);
+            metal_buffer BO = gpu->allocate(4 * nq), BOc = gpu->allocate(4 * nq);
+            float* q = static_cast<float*>(Bq.contents());
+            float* k = static_cast<float*>(Bk.contents());
+            float* v = static_cast<float*>(Bv.contents());
+            float* P = static_cast<float*>(BP.contents());
             std::mt19937 rng(11);
             std::uniform_real_distribution<float> u(-0.05f, 0.05f);
-            for (size_t i = 0; i < na * static_cast<size_t>(H); ++i) a[i] = u(rng);
-            for (size_t i = 0; i < nb * static_cast<size_t>(H); ++i) b[i] = u(rng);
-            std::vector<float> ref(nc * static_cast<size_t>(H), 0.0f);
-            double tc = 1e30, tg = 1e30, tl = 1e30;   // processeur, GPU têtes à la file, GPU en un lot
-            for (long e = 0; e < essais; ++e)
+            for (size_t i = 0; i < nq; ++i) q[i] = u(rng);
+            for (size_t i = 0; i < nkv; ++i) { k[i] = u(rng); v[i] = u(rng); }
+            for (size_t i = 0; i < nP; ++i) P[i] = u(rng);
+            std::memcpy(Bqc.contents(), q, 4 * nq);
+
+            std::printf("\n  l'attention tête par tête, à la disposition du code : H = %ld têtes en %ld groupes,"
+                        " donc des lots de %ld\n", H, KVH, grp);
+            std::printf("  configuration              T    hd      processeur   %ld lots de %ld   1 lot de %ld"
+                        "   %ld lots contigus   rapport   ms/couche   écart relatif\n", KVH, grp, H, KVH);
+            struct cas_tete { const char* quoi; long T; bool scores; };
+            const cas_tete tetes[] = {
+                { "scores Q.K^T", 400, true },
+                { "sortie P.V", 400, false },
+                { "scores Q.K^T", 1024, true },
+                { "sortie P.V", 1024, false },
+            };
+            std::vector<float> ref(nP, 0.0f);   // reçoit P (scores) ou O (sortie) selon le cas
+            for (const cas_tete& c : tetes)
             {
-                auto t0 = clock_type::now();
-                pour(H, [&](long h) {
-                    mm(false, true, M, N, K, 1.0f, a + static_cast<size_t>(h) * na, K,
-                       b + static_cast<size_t>(h) * nb, K, 0.0f, ref.data() + static_cast<size_t>(h) * nc, N);
-                });
-                tc = std::min(tc, std::chrono::duration<double>(clock_type::now() - t0).count());
-                std::fill_n(cg, nc * static_cast<size_t>(H), 0.0f);
-                t0 = clock_type::now();
-                auto cmd = gpu->begin();
-                for (long h = 0; h < H; ++h)
-                    cmd->gemm(metal_view(A, 4 * static_cast<size_t>(h) * na), static_cast<unsigned>(M),
-                              static_cast<unsigned>(K), static_cast<unsigned>(K),
-                              metal_view(B, 4 * static_cast<size_t>(h) * nb), static_cast<unsigned>(N),
-                              static_cast<unsigned>(K), metal_view(C, 4 * static_cast<size_t>(h) * nc),
-                              static_cast<unsigned>(N), 1.0f, 0.0f, false, true);
-                cmd->finish();
-                tg = std::min(tg, std::chrono::duration<double>(clock_type::now() - t0).count());
-                // Le même calcul en **un seul** produit par lots : MPS n'encode alors qu'un noyau pour les H
-                // têtes, au lieu de H noyaux qui s'exécutent l'un après l'autre.
-                std::fill_n(cg, nc * static_cast<size_t>(H), 0.0f);
-                t0 = clock_type::now();
-                auto lot = gpu->begin();
-                lot->gemm_batch(metal_view(A), static_cast<unsigned>(M), static_cast<unsigned>(K),
-                                static_cast<unsigned>(K), static_cast<unsigned>(na), metal_view(B),
-                                static_cast<unsigned>(N), static_cast<unsigned>(K), static_cast<unsigned>(nb),
-                                metal_view(C), static_cast<unsigned>(N), static_cast<unsigned>(nc),
-                                1.0f, 0.0f, false, true, static_cast<unsigned>(H));
-                lot->finish();
-                tl = std::min(tl, std::chrono::duration<double>(clock_type::now() - t0).count());
+                const long T2 = c.T;
+                const size_t pas_tete = static_cast<size_t>(T2) * T2;
+                double tc = 1e30, tg = 1e30, tl = 1e30, tk = 1e30;
+                for (long e = 0; e < essais; ++e)
+                {
+                    // 1. Le processeur, aux vrais pas de ligne.
+                    auto t0 = clock_type::now();
+                    pour(H, [&](long h) {
+                        const long kg = h / grp;
+                        if (c.scores)
+                            mm(false, true, T2, T2, hd, 1.0f, q + h * hd, Dq, k + kg * hd, Dkv, 0.0f,
+                               ref.data() + static_cast<size_t>(h) * pas_tete, T2);
+                        else
+                            mm(false, false, T2, hd, T2, 1.0f, P + static_cast<size_t>(h) * pas_tete, T2,
+                               v + kg * hd, Dkv, 0.0f, ref.data() + h * hd, Dq);
+                    });
+                    tc = std::min(tc, std::chrono::duration<double>(clock_type::now() - t0).count());
+
+                    // 2. Le GPU, KVH lots de grp têtes : les appels du code, au bit près.
+                    t0 = clock_type::now();
+                    auto cmd = gpu->begin();
+                    for (long kg = 0; kg < KVH; ++kg)
+                    {
+                        if (c.scores)
+                            cmd->gemm_batch(metal_view(Bq, 4 * static_cast<size_t>(kg) * grp * hd),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(hd),
+                                static_cast<unsigned>(Dq), static_cast<unsigned>(hd),
+                                metal_view(Bk, 4 * static_cast<size_t>(kg) * hd), static_cast<unsigned>(T2),
+                                static_cast<unsigned>(Dkv), 0,
+                                metal_view(BP, 4 * static_cast<size_t>(kg) * grp * pas_tete),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete), 1.0f, 0.0f,
+                                false, true, static_cast<unsigned>(grp));
+                        else
+                            cmd->gemm_batch(metal_view(BP, 4 * static_cast<size_t>(kg) * grp * pas_tete),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(T2),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete),
+                                metal_view(Bv, 4 * static_cast<size_t>(kg) * hd), static_cast<unsigned>(hd),
+                                static_cast<unsigned>(Dkv), 0,
+                                metal_view(BO, 4 * static_cast<size_t>(kg) * grp * hd),
+                                static_cast<unsigned>(Dq), static_cast<unsigned>(hd), 1.0f, 0.0f,
+                                false, false, static_cast<unsigned>(grp));
+                    }
+                    cmd->finish();
+                    tg = std::min(tg, std::chrono::duration<double>(clock_type::now() - t0).count());
+
+                    // 3. Le même travail en **un** lot de H têtes : la disposition que le code n'a pas.
+                    t0 = clock_type::now();
+                    auto un = gpu->begin();
+                    if (c.scores)
+                        un->gemm_batch(metal_view(Bq), static_cast<unsigned>(T2), static_cast<unsigned>(hd),
+                            static_cast<unsigned>(Dq), static_cast<unsigned>(hd), metal_view(Bk),
+                            static_cast<unsigned>(T2), static_cast<unsigned>(Dkv), 0, metal_view(BP),
+                            static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete), 1.0f, 0.0f,
+                            false, true, static_cast<unsigned>(H));
+                    else
+                        un->gemm_batch(metal_view(BP), static_cast<unsigned>(T2), static_cast<unsigned>(T2),
+                            static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete), metal_view(Bv),
+                            static_cast<unsigned>(hd), static_cast<unsigned>(Dkv), 0, metal_view(BO),
+                            static_cast<unsigned>(Dq), static_cast<unsigned>(hd), 1.0f, 0.0f,
+                            false, false, static_cast<unsigned>(H));
+                    un->finish();
+                    tl = std::min(tl, std::chrono::duration<double>(clock_type::now() - t0).count());
+
+                    // 4. KVH lots de grp têtes, mais **tout contigu** : requêtes côte à côte, sortie côte à côte.
+                    t0 = clock_type::now();
+                    auto co = gpu->begin();
+                    for (long kg = 0; kg < KVH; ++kg)
+                    {
+                        if (c.scores)
+                            co->gemm_batch(metal_view(Bqc, 4 * static_cast<size_t>(kg) * grp * T2 * hd),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(hd),
+                                static_cast<unsigned>(hd), static_cast<unsigned>(T2 * hd),
+                                metal_view(Bk, 4 * static_cast<size_t>(kg) * hd), static_cast<unsigned>(T2),
+                                static_cast<unsigned>(Dkv), 0,
+                                metal_view(BP, 4 * static_cast<size_t>(kg) * grp * pas_tete),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete), 1.0f, 0.0f,
+                                false, true, static_cast<unsigned>(grp));
+                        else
+                            co->gemm_batch(metal_view(BP, 4 * static_cast<size_t>(kg) * grp * pas_tete),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(T2),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete),
+                                metal_view(Bv, 4 * static_cast<size_t>(kg) * hd), static_cast<unsigned>(hd),
+                                static_cast<unsigned>(Dkv), 0,
+                                metal_view(BOc, 4 * static_cast<size_t>(kg) * grp * T2 * hd),
+                                static_cast<unsigned>(hd), static_cast<unsigned>(T2 * hd), 1.0f, 0.0f,
+                                false, false, static_cast<unsigned>(grp));
+                    }
+                    co->finish();
+                    tk = std::min(tk, std::chrono::duration<double>(clock_type::now() - t0).count());
+                }
+                /*
+                    L'écart relatif ne vaut que pour le chemin 2 : il faut donc le recalculer après lui, et non
+                    après les chemins 3 et 4 qui ont écrasé le résultat.  Un envoi de plus, hors chronomètre.
+                */
+                {
+                    auto cmd = gpu->begin();
+                    for (long kg = 0; kg < KVH; ++kg)
+                    {
+                        if (c.scores)
+                            cmd->gemm_batch(metal_view(Bq, 4 * static_cast<size_t>(kg) * grp * hd),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(hd),
+                                static_cast<unsigned>(Dq), static_cast<unsigned>(hd),
+                                metal_view(Bk, 4 * static_cast<size_t>(kg) * hd), static_cast<unsigned>(T2),
+                                static_cast<unsigned>(Dkv), 0,
+                                metal_view(BP, 4 * static_cast<size_t>(kg) * grp * pas_tete),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete), 1.0f, 0.0f,
+                                false, true, static_cast<unsigned>(grp));
+                        else
+                            cmd->gemm_batch(metal_view(BP, 4 * static_cast<size_t>(kg) * grp * pas_tete),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(T2),
+                                static_cast<unsigned>(T2), static_cast<unsigned>(pas_tete),
+                                metal_view(Bv, 4 * static_cast<size_t>(kg) * hd), static_cast<unsigned>(hd),
+                                static_cast<unsigned>(Dkv), 0,
+                                metal_view(BO, 4 * static_cast<size_t>(kg) * grp * hd),
+                                static_cast<unsigned>(Dq), static_cast<unsigned>(hd), 1.0f, 0.0f,
+                                false, false, static_cast<unsigned>(grp));
+                    }
+                    cmd->finish();
+                }
+                const float* obtenu = c.scores ? P : static_cast<const float*>(BO.contents());
+                const size_t compares = c.scores ? static_cast<size_t>(H) * pas_tete
+                                                 : static_cast<size_t>(T2) * Dq;
+                double worst = 0, echelle = 0;
+                for (size_t i = 0; i < compares; ++i)
+                {
+                    worst = std::max(worst, std::fabs(static_cast<double>(obtenu[i]) - ref[i]));
+                    echelle = std::max(echelle, std::fabs(static_cast<double>(ref[i])));
+                }
+                const double flops = 2.0 * static_cast<double>(T2) * (c.scores ? T2 : hd)
+                                   * (c.scores ? hd : T2) * static_cast<double>(H);
+                /*
+                    Le rapport affiché est celui du **chemin du code** (colonne 2) contre le processeur, et non
+                    celui du meilleur des quatre : c'est en affichant le meilleur que ce banc a laissé un chiffre
+                    flatteur en tête du relevé, et promis un gain que le portage n'a pas trouvé.
+                */
+                std::printf("  %-22s %5ld %5ld  %6.0f GF/s %6.0f GF/s %6.0f GF/s %6.0f GF/s  ×%5.2f  %6.2f ms"
+                            "  %8.1e  (échelle %.3f)\n",
+                            c.quoi, T2, c.scores ? hd : T2, 1e-9 * flops / tc, 1e-9 * flops / tg,
+                            1e-9 * flops / tl, 1e-9 * flops / tk, tc / tg, 1e3 * tg,
+                            echelle > 0 ? worst / echelle : -1.0, echelle);
+                std::fflush(stdout);
             }
-            double worst = 0, echelle = 0;
-            for (size_t i = 0; i < nc * static_cast<size_t>(H); ++i)
-            {
-                worst = std::max(worst, std::fabs(static_cast<double>(cg[i]) - ref[i]));
-                echelle = std::max(echelle, std::fabs(static_cast<double>(ref[i])));
-            }
-            const double flops = 2.0 * static_cast<double>(M) * N * K * static_cast<double>(H);
-            // Le temps par couche est le chiffre qui se compare au relevé : 9,3 s de trou sur 8 pas, 28 couches.
-            std::printf("  %-22s %5ld %5ld  %6.0f GF/s %6.0f GF/s %6.0f GF/s  ×%5.2f  %6.2f ms  %8.1e"
-                        "  (échelle %.3f)\n",
-                        c.quoi, c.T, c.scores ? f.hd : c.T, 1e-9 * flops / tc, 1e-9 * flops / tg,
-                        1e-9 * flops / tl, tc / std::min(tg, tl), 1e3 * std::min(tc, std::min(tg, tl)),
-                        echelle > 0 ? worst / echelle : -1.0, echelle);
-            std::fflush(stdout);
         }
 
         /*

@@ -107,7 +107,7 @@ Un service d'essai isolé (port 18491, hors ligne, données dans `build/page-tes
 build/macos-gulliver/bin/atelier_eleve verifier          # passe arrière contre différences finies (0,5 s)
 build/macos-gulliver/tests/test_atelier_tampon           # les tampons, mémoire du GPU
 ATELIER_GPU=0 build/macos-gulliver/tests/test_atelier_tampon   # les mêmes, mémoire ordinaire
-build/macos-gulliver/bin/atelier_eleve gemm <apprenti.gguf>    # Accelerate contre le GPU, formes de l'entraîneur
+build/macos-gulliver/bin/atelier_eleve gemm <apprenti.gguf>    # Accelerate contre le GPU, formes et dispositions de l'entraîneur
 ```
 
 `verifier` est le juge de dernier recours : il calcule en `double`, donc toujours sur le processeur, et ne doit

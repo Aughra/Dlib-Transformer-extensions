@@ -549,3 +549,214 @@ dessus.
    à marquer comme ne décrivant pas le code.
 3. Seulement ensuite, l'étape 3 (le retour) ou l'abandon de la voie des lots au profit d'un noyau d'attention
    dérivé d'`attention_nax`, qui traite toutes les têtes en une grille et ne souffre donc pas du partage des clés.
+
+---
+
+## Plan du pas 3 (2026-12-09) — refaire le banc des têtes à la vraie disposition
+
+### Pourquoi ce plan existe
+
+Le banc du pas 0 (`atelier_eleve gemm`, bloc « l'attention tête par tête ») a promis l'égalité sur les scores et
++62 % sur la sortie ; le vrai code, lui, met **2,3 fois** le temps du processeur. L'écart ne vient pas d'une erreur
+de portage : il vient de ce que le banc **a mesuré une disposition que le code n'a pas**. Trois différences, toutes
+dans le même sens :
+
+| Ce que le banc fait | Ce que le code fait |
+|---|---|
+| un lot de **H** matrices (16 sur l'apprenti) | **KVH lots de `grp`** matrices (4 lots de 4) |
+| matrices de `q` **côte à côte**, saut `T·hd`, `lda = hd` | `q` **entrelacé**, saut `hd`, `lda = Dq = H·hd` |
+| une matrice de `k` **par tête**, saut `T·hd` | `k` **partagé** par le groupe, saut `0`, `ldb = Dkv` |
+| résultat côte à côte, `ldc = N` | scores côte à côte (`ldc = T`), sortie **entrelacée** (`ldc = Dq`) |
+
+La première différence divise par quatre le travail d'un noyau ; les deux autres changent la localité des lectures,
+pour le GPU **comme pour le processeur** — un banc qui range tout côte à côte avantage les deux chemins, mais pas
+forcément du même facteur. Tant que le banc mesure l'ancienne disposition, il ne peut servir à rien : ni à décider
+du retour (pas 4), ni à comparer un futur noyau dérivé d'`attention_nax`. C'est l'instrument qu'il faut réparer
+avant de s'en servir à nouveau.
+
+### Ce que le banc doit mesurer
+
+Pour chacun des quatre cas déjà présents (`scores Q·Kᵀ` et `sortie P·V`, à T = 400 et T = 1 024), **trois** temps
+au lieu de deux, sur des tampons aux **vraies** formes (`q` de `T × Dq`, `k` et `v` de `T × Dkv`, `P` de `H × T × T`,
+`O` de `T × Dq`) :
+
+1. **processeur** : `pour(H, …)` avec les vrais pas de ligne, comme `calcul` le fait ;
+2. **GPU, KVH lots de `grp`** : exactement les deux appels de `produit_gpu_lot()` du code ;
+3. **GPU, un lot de H** : l'ancien chiffre, gardé pour **mesurer la perte** due au partage des clés — et marqué
+   comme ne décrivant pas le code, puisqu'il ferait lire la même tête de clés par les H têtes de requêtes. Son
+   résultat n'est donc **pas** vérifié ; seul son temps a un sens.
+
+### Fichier par fichier, dans l'ordre
+
+Un seul fichier : `gulliver/atelier/eleve.cpp`, dans `banc_gemm()`, bloc des `cas_tete` (lignes ~1898 à ~1985).
+
+1. **Le commentaire d'en-tête du bloc.** Il dit aujourd'hui que « la seule forme qui ait un sens est de grouper
+   toutes les têtes dans un seul envoi ». C'est faux depuis l'épreuve du pas 2a : le partage des clés l'interdit.
+   Le réécrire pour dire ce que le bloc mesure maintenant, et **pourquoi il a fauté** — un banc qui a menti doit
+   porter sa propre histoire, sinon la leçon se perd.
+2. **Les tampons.** Remplacer les trois allocations `A`, `B`, `C` de `H` matrices contiguës par cinq tampons aux
+   vraies formes, alloués une fois pour les quatre cas (ils ne dépendent que de T) : `q`, `k`, `v` (`T × Dq` et
+   `T × Dkv` deux fois), `P` (`H · T · T`), `O` (`T × Dq`). `Dkv = KVH · hd`, lu dans `f`.
+3. **Le chemin processeur.** `pour(H, …)` avec `kg = h / grp`, et les mêmes arguments de `mm()` que `calcul` :
+   `mm(false, true, T, T, hd, 1, q + h·hd, Dq, k + kg·hd, Dkv, 0, P + h·T·T, T)` pour les scores,
+   `mm(false, false, T, hd, T, 1, P + h·T·T, T, v + kg·hd, Dkv, 0, O + h·hd, Dq)` pour la sortie. L'échelle `as`
+   reste à 1 : elle ne change rien au temps.
+4. **Le chemin « KVH lots »**, les deux appels de `gemm_batch()` recopiés du code, dans une seule liste de
+   commandes (le code en ouvre une par région, pas une par groupe).
+5. **Le chemin « un lot de H »**, inchangé dans sa forme, mais lisant `q` et `P` à leur vraie disposition
+   (`lda = Dq`, saut `hd`) avec `w_matrix = 0` : ainsi la seule chose qui le distingue du chemin 2 est **la taille
+   du lot**, et la comparaison des deux isole enfin la cause soupçonnée.
+6. **L'affichage.** Une colonne de plus, et le rapport calculé contre le chemin 2 (celui du code), pas contre le
+   meilleur des trois : un banc qui affiche le meilleur des trois cacherait de nouveau l'écart.
+7. **La vérification.** Écart relatif du chemin 2 contre le chemin 1 seulement, sur `P` puis sur `O`.
+
+### Critères vérifiables
+
+- `cmake --build build/macos-gulliver` sans erreur ni avertissement ;
+- `atelier_eleve gemm build/apprentis/granite-4.0-350m-Q8_0.gguf 5` affiche les trois colonnes, et l'écart relatif
+  du chemin 2 est de l'ordre de 10⁻⁷ ou moins (MPS ne somme pas dans l'ordre d'Accelerate ; l'épreuve du pas 2a
+  donnait 0, mais elle portait sur des tampons neufs, pas sur un `P` rempli par un premier produit) ;
+- `atelier_eleve verifier` rend 6,97·10⁻⁷ / 1,1·10⁻⁵ / 0 / 1,26·10⁻¹², **inchangés** ;
+- le relevé par lots de `grp` est **cohérent avec la mesure du code** : le temps par couche des deux cas à T = 400,
+  multiplié par 28 couches et par le nombre de leçons du pas, doit retrouver l'ordre des 1,59 s d'attente mesurés
+  en 9.1.0. S'il ne le retrouve pas, c'est le banc qui a encore tort, et rien ne s'écrit sur sa foi.
+
+### Ce qui pourrait casser ailleurs
+
+- **Rien du chemin de calcul** : `banc_gemm()` est une commande à part, qu'aucun entraînement n'appelle. C'est la
+  raison pour laquelle ce pas passe avant le retour : il ne risque rien.
+- **La mémoire** : `P` pour H têtes à T = 1 024 fait 16 · 1 024² · 4 = 67 Mo, et le bloc alloue pour T = 1 024 même
+  quand il mesure T = 400. Allouer au plus grand T une fois, et n'en lire que le début : 67 Mo sur 64 Go.
+- **Le remplissage aléatoire** de `P` avant le cas « sortie » : le vrai `P` est une distribution (positive, de
+  somme 1 par ligne), pas du bruit centré. Cela ne change pas le **temps** d'un produit, mais changerait l'échelle
+  de l'écart relatif ; à dire dans la sortie plutôt qu'à corriger.
+
+### Première relecture
+
+- **Retiré** : une quatrième colonne « GPU, un noyau par tête » que j'avais prévue. Le pas 0 l'a déjà mesurée et
+  condamnée (la latence d'un envoi dépasse le calcul) ; la remesurer coûte du temps de banc et n'éclaire aucune
+  décision ouverte.
+- **Ajouté** : le dernier critère, celui qui demande au banc de **retrouver la mesure du vrai code**. C'est le seul
+  garde-fou contre la faute qui a coûté trois versions : un banc qui ne sait pas reproduire un chiffre déjà connu
+  n'a aucune autorité pour en prédire un nouveau.
+- **Changé** : le rapport affiché. Je l'avais laissé contre « le meilleur des trois » comme aujourd'hui ; c'est
+  précisément la mécanique qui a laissé le chiffre flatteur en tête du relevé.
+
+### Deuxième relecture
+
+- **Ajouté** : au point 5, la précision que le chemin « un lot de H » doit lire **la vraie disposition**. Sans
+  elle, la comparaison des chemins 2 et 3 mélangerait deux causes (taille du lot, localité des lectures) et ce
+  plan refaisait la faute qu'il prétend réparer.
+- **Retiré** : un essai à T = 2 048 que j'avais ajouté « pour voir la pente ». Aucune leçon ne fait 2 048 tokens
+  dans cet atelier ; la pente intéressante est entre 400 et 1 024, déjà couverte.
+- **Changé** : l'ordre des deux premiers points. Le commentaire passe devant le code, parce que ce qu'il faut
+  d'abord fixer, c'est **ce que le bloc prétend mesurer** ; le code suit.
+
+### Troisième relecture
+
+- **Ajouté** : dans « ce qui pourrait casser », la remarque sur la nature de `P` (distribution contre bruit). Elle
+  ne change pas la mesure, et c'est justement ce qu'il faut avoir écrit **avant** de lire un écart relatif
+  inhabituel, pour ne pas le prendre pour un défaut du GPU.
+- **Retiré** : du point 3, une variante du chemin processeur « sur un seul cœur, pour voir le gain brut ». Le
+  commentaire du pas 0 dit déjà pourquoi c'est trompeur, et la relire ici affaiblirait la règle.
+- **Changé** : le critère de l'écart relatif, passé de « 0 » à « de l'ordre de 10⁻⁷ ou moins ». Exiger zéro aurait
+  fait échouer le pas sur une attente que l'épreuve du pas 2a ne soutient pas : elle comparait un produit unique
+  sur des tampons neufs, pas une chaîne de deux produits.
+
+### Quatrième relecture, écrite après la mesure du pipeline
+
+Elle n'était pas prévue, et la mesure 1 l'a rendue nécessaire : les deux causes jouent, et **le pas entier ne se
+comporte pas comme la région**.
+
+- **Ajouté** : un quatrième chemin au banc, « KVH lots mais tout contigu » (requêtes recopiées côte à côte pour les
+  scores, sortie écrite côte à côte pour P·V). La mesure du code donne la sortie P·V **1,8 fois** plus chère que
+  les scores (0,650 s contre 0,366 s sans pipeline) à travail rigoureusement identique, et son résultat entrelacé
+  est le seul suspect. Sans cette colonne, le banc n'aurait pas pu départager la taille du lot de l'entrelacement.
+- **Changé** : le critère de cohérence avec le vrai code. Il demandait de « retrouver l'ordre des 1,59 s d'attente
+  mesurés en 9.1.0 » ; ce chiffre était celui du pipeline allumé, où l'attente inclut le temps passé derrière
+  l'autre fil. C'est à **1,016 s**, l'attente sans pipeline, que le banc doit se comparer.
+- **Retiré** : rien.
+
+## Résultat du pas 3 (Gulliver 9.1.1, 2026-12-09) — la voie des lots est close, et on sait pourquoi
+
+### La mesure du pipeline (douze relevés, quatre configurations, trois tours)
+
+Deux pas, `ATELIER_PROFIL=1 ATELIER_PAS=2`, apprenti Granite 4.0 350M, 4 788 leçons avec distributions, charge 1,7
+à 4,2, même séance, configurations alternées.
+
+| Configuration | Pas entier | tokens/s | Région de l'aller | Attente scores | Attente sortie |
+|---|---|---|---|---|---|
+| pipeline, processeur | 7,830 / 7,874 / 7,924 s | 1 540 / 1 532 / 1 522 | 1,057 / 1,091 / 1,081 s | — | — |
+| pipeline, GPU | 7,835 / 8,004 / 8,226 s | 1 539 / 1 507 / 1 466 | 1,988 / 2,066 / 2,168 s | 0,755 / 0,786 / 0,838 s | 0,780 / 0,810 / 0,869 s |
+| séquentiel, processeur | 11,902 / 13,398 / 11,860 s | 1 013 / 900 / 1 017 | 0,989 / 1,125 / 0,977 s | — | — |
+| séquentiel, GPU | 11,390 / 11,428 / 11,733 s | 1 059 / 1 055 / 1 028 | 1,472 / 1,525 / 1,563 s | 0,358 / 0,363 / 0,378 s | 0,616 / 0,655 / 0,680 s |
+
+Ce qu'elle dit, et c'est **plus nuancé que le relevé d'hier** :
+
+1. **Les deux causes existent.** Sans pipeline, la région de l'aller passe de 0,983 à 1,498 s (×1,52) ; avec
+   pipeline, de 1,076 à 2,074 s (×1,93). Le second fil **double** l'attente des scores (0,793 contre 0,366 s) et
+   laisse celle de la sortie presque intacte (0,820 contre 0,650 s) : il encombre bien le GPU, mais il n'explique
+   qu'un tiers de l'écart.
+2. **Le pas entier ne suit pas la région.** Avec le pipeline, la configuration réelle, le pas passe de **7,876 à
+   8,022 s** en moyenne : le GPU **perd 1,8 %** (1 531 → 1 504 tokens/s), là où la région perd 0,998 s. Les cœurs
+   rendus pendant l'attente servent donc à quelque chose — presque assez pour annuler le retard, pas assez pour
+   gagner. Sans pipeline, c'est l'inverse : le pas gagne 3 % (11,881 → 11,517 s, le tour 2 du témoin écarté comme
+   aberrant à 13,398 s), alors que la région perd 0,515 s.
+3. **La justesse est parfaite** : perte 2,3351 puis 2,2702, accord 53,80 puis 54,98 %, norme des gradients 32,309
+   puis 33,078 — **identiques chiffre pour chiffre** entre les deux chemins, aux douze relevés. Le critère de
+   0,0001 de perte était large : MPS, sur ces formes, somme comme Accelerate.
+
+### Le banc réparé, et le verdict
+
+`atelier_eleve gemm build/apprentis/granite-4.0-350m-Q8_0.gguf 5`, charge 3,2, quatre chemins à la disposition
+du code :
+
+| Configuration | T | processeur | 4 lots de 4 (le code) | 1 lot de 16 | 4 lots contigus | rapport | ms/couche |
+|---|---|---|---|---|---|---|---|
+| scores Q·Kᵀ | 400 | 1 219 GF/s | **306 GF/s** | 565 GF/s | 395 GF/s | ×0,25 | 1,07 ms |
+| sortie P·V | 400 | 1 431 GF/s | **312 GF/s** | 1 402 GF/s | 655 GF/s | ×0,22 | 1,05 ms |
+| scores Q·Kᵀ | 1 024 | 1 873 GF/s | **1 477 GF/s** | 3 232 GF/s | 2 652 GF/s | ×0,79 | 1,45 ms |
+| sortie P·V | 1 024 | 1 804 GF/s | **1 059 GF/s** | 1 114 GF/s | 949 GF/s | ×0,59 | 2,03 ms |
+
+Écart relatif du chemin du code contre le processeur : **0,0e+00** aux quatre cas — la justesse des douze relevés
+n'était pas un hasard.
+
+**La cause principale est la taille du lot, et le banc de la 9.0.4 mesurait bien ce qu'il annonçait — pour une
+disposition interdite.** À T = 400, passer de quatre têtes par lot à seize fait ×1,85 sur les scores et **×4,49**
+sur la sortie. C'est exactement le chiffre qui avait promis l'égalité et les +62 % : 1 402 GF/s contre 1 431 au
+processeur. Mais GQA l'interdit, puisque les quatre têtes d'un groupe partagent une tête de clés.
+
+**L'entrelacement est une cause secondaire, et elle est réelle** : rendre les matrices contiguës fait ×1,29 sur les
+scores et **×2,10** sur la sortie — ce qui explique enfin pourquoi la sortie coûtait 1,8 fois les scores dans le
+relevé à travail identique. Elle ne suffit pourtant pas : 655 GF/s contre 1 431 au processeur, et la recopie
+resterait à payer (1,6 Mo par couche, de l'ordre du centième de milliseconde).
+
+**Le banc reste à prendre avec prudence sur l'absolu** : 2,12 ms par couche aux deux cas de T = 400, soit 1,90 s
+pour les 896 passages d'un relevé à deux pas, contre 1,016 s mesurés dans le code. Les leçons font 351 tokens en
+moyenne et non 400, ce qui en explique un quart (0,77 en T²) ; le reste ne l'est pas, et le banc est donc
+**pessimiste** pour le GPU — il ne retient que le meilleur de cinq essais, mais attend chaque chemin séparément là
+où le code enchaîne. La hiérarchie des quatre colonnes, elle, est franche (facteurs 1,3 à 4,5) et c'est elle qui
+décide.
+
+### Décision : le pas de l'attention de X9 est clos
+
+La voie des lots **ne peut pas gagner à la longueur des leçons de cet atelier**, et ce n'est plus une hypothèse :
+le code tourne à un quart du débit du processeur sur ces formes, parce qu'un lot de quatre matrices de 400 × 400 × 64
+ne remplit pas cette puce. Le témoin reste **éteint**.
+
+**Le retour n'est pas porté**, et c'est la mesure qui l'évite : ses quatre produits ont les mêmes formes et le même
+partage des clés que ceux de l'aller. Les porter serait écrire, mesurer et éteindre une seconde fois le même code.
+C'est le premier pas de ce chantier qu'on s'épargne **parce que** le banc est maintenant juste.
+
+**Le code du portage est gardé** : il est exact au bit près, il porte son témoin, il n'ajoute rien au chemin
+ordinaire, et il est la base des deux seules suites que la mesure laisse ouvertes :
+
+1. **un atelier à longues leçons** : à T = 1 024, le chemin du code est déjà à ×0,79 et ×0,59, et la pente va dans
+   le bon sens ;
+2. **un noyau qui traite toutes les têtes en une grille**, comme `attention_nax` (`engine/metal_kernels_nax.metal`,
+   dérivé de MLX, licence MIT), que le partage des clés ne gêne pas du tout — mais il demanderait aussi la dérivée
+   du softmax causal en Metal, et le critère de justesse du chantier passerait du bit à la tolérance.
+
+Aucune des deux ne se justifie aujourd'hui : l'attention de l'aller ne pèse que 1,08 s sur les 7,88 s du pas
+(13,7 %), le chantier X9 est dans ses rendements décroissants depuis l'étape 10, et son plus gros gain (le
+pipeline, +39,1 %) est venu de l'organisation, non du portage.
