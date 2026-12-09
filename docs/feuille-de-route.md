@@ -394,9 +394,37 @@ seront pas atteints : **I1 attend qu'un autre chantier libère le GPU**, et non 
 
 **Ce que la même mesure désigne à sa place** : le processeur neuronal (I4) est le seul calculateur **entièrement
 libre** pendant un entraînement, et c'est lui, non le partage d'un GPU déjà plein, qui porte le prochain gisement
-de l'atelier. Mais l'atelier n'est pas la priorité du projet : la priorité déclarée (2026-11-21) est **le moteur**,
-et la rubrique des tests de vitesse nomme son défaut — l'écriture après une longue conversation. Le chantier
-suivant est donc celui-là.
+de l'atelier. Au 2026-12-09, l'atelier n'était pas la priorité : elle allait au **moteur**, dont les tests de
+vitesse nommaient le défaut — l'écriture après une longue conversation.
+
+**Ce paragraphe est dépassé depuis le 2026-12-09 au soir : le chantier du moteur est clos.** Les quatre pistes de
+l'attention d'écriture sont fermées (mesures 83, 86, 87, 93), V9 était déjà fait (88), la lecture est instruite
+poste par poste (89) et a gagné 1,15 % (changement 90), la répartition des têtes a gagné 2,4 % de plus
+(mesure 93, 9.1.9), et V5 — un produit dense quantifié sur les accélérateurs — est **réfutée** par la mesure 94 :
+les accélérateurs valent ×2,8 à llama.cpp, mais MPS fait mieux qu'eux, et l'emploie probablement déjà en interne.
+Il ne reste au moteur aucune piste ouverte à plus de 2 % : `restore_outputs` et `kv_gather` pèsent ensemble 3,6 %
+du temps de lecture et sont documentés comme bornés par leur calcul, non par la mémoire.
+
+**I4 est écartée à son tour par une mesure, avant qu'une ligne soit écrite (2026-12-09, mesure 95).** L'ANE est
+bien présent et adressable (`AppleH16ANE`), mais deux constats l'ont vidée de son objet. **Le premier** : le
+décodage spéculatif est **séquentiel**, donc déplacer l'apprenti d'un calculateur à l'autre ne recouvre rien par
+soi-même ; pour qu'I4 rapporte, il faut **aussi** que l'apprenti brouillonne en avance — un changement
+d'algorithme, non de calculateur. **Le second** : le seul service que l'ANE rendrait, fournir un calculateur libre
+pendant que le GPU vérifie, est **déjà rendu par le processeur**, qui ne perd que 18 % sur le GPU pour un pas
+d'apprenti (3,30 ms à 8 fils contre 2,80) et, surtout, **ne gêne pas le GPU du tout** : les deux programmes
+lancés ensemble, le gros modèle reste à 20,45-20,53 ms contre 20,49-20,53 ms seul (0 %), l'apprenti ne perdant
+que 4 à 10 %. Le calcul de bande passante qui annonçait une contention était faux : le plafond de 276-291 Go/s
+est celui d'**un** consommateur, non la capacité agrégée. Écrire l'export Core ML, la quantification contrainte
+et la sonde de latence serait payer cher ce qui est acquis. Plan et révision : `logs/plan-i4-neural-engine.md`.
+
+**Ce que la même mesure désigne à sa place — la seule piste nommée qui reste à l'atelier et au moteur** :
+
+| N° | Objectif | Borne mesurée | Obstacle nommé d'avance |
+|---|---|---|---|
+| **I8** | **La spéculation en pipeline** : l'apprenti brouillonne le tour suivant **sur le processeur** pendant que le GPU vérifie le tour courant. | **29 %** du temps d'un tour (part de l'apprenti : 11,2 ms sur 38,5 ms mesurés, Granite 4.2 8B + 350M, k = 4) | Le brouillon d'avance commence **avant** le verdict : il parie que toutes les propositions seront acceptées, ce qui n'arrive pas souvent (3,09 tokens gardés sur 4, 52,5 %). Quand le pari échoue, les brouillons sont à refaire **après** le verdict, sur le chemin critique. **Le gain réel sera nettement sous 29 %, et la mesure à faire avant d'écrire une ligne est la part des tours entièrement acceptés.** |
+
+Aucun autre chantier nommé n'a de gisement mesuré supérieur : le moteur n'a plus de piste à plus de 2 %, I1 et
+I4 sont écartées, X9 est clos. La suite est donc I8, ou un sujet neuf que l'humain désignera.
 
 **Reconnaissance du terrain (2026-12-06, lecture seule, en attendant la machine libre)** : tout le calcul de l'entraîneur
 passe par **une seule fonction**, `mm` (`gulliver/atelier/eleve.cpp`, ligne 65 pour les `float`, 72 pour les `double`),

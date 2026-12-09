@@ -3316,6 +3316,93 @@ du matériel neuf, chercher qui l'a déjà écrit — un concurrent libre qui l'
 le désactiver donne, pour le prix de deux commandes, le chiffre qu'une sonde maison aurait mis des
 jours à produire, et avec moins de risque de se tromper de régime (leçon des mesures 80 et 86).
 
+### Mesure 95 : I4 écartée, et la place qu'elle visait est déjà tenue par le processeur, gratuitement (2026-12-09)
+
+Le chantier du moteur clos (mesures 93 et 94) et I1 écarté, la feuille de route désignait **I4** — faire
+brouillonner l'apprenti du décodage spéculatif sur le processeur neuronal (l'ANE) pendant que le gros
+modèle vérifie sur le GPU — avec cette réserve : « la latence par appel pourrait tout manger sur un 350M.
+**À mesurer avant d'y croire.** » Mesuré, et I4 n'est pas nécessaire.
+
+**L'étape 0 est pourtant favorable** : l'ANE est présent et adressable sur ce Mac (`AppleH16ANE`, nœuds
+`ANE0` et `ane0` dans `ioreg`, framework du système `ANEClientSignals`, macOS 27.2).
+
+**Mais l'étape 0 a révélé un défaut du raisonnement d'I4, et il est de fond.** Le décodage spéculatif est
+**séquentiel** : l'apprenti doit avoir fini ses k brouillons avant que le gros modèle les vérifie, et le
+gros doit avoir vérifié avant que l'apprenti reprenne. Déplacer l'apprenti d'un calculateur à l'autre ne
+recouvre donc **rien** par soi-même — le temps d'un tour reste `k × t_apprenti + t_vérification`, où que
+chacun calcule. Pour qu'I4 rapporte, il faut **aussi** que l'apprenti brouillonne **en avance**, pendant
+que le gros modèle vérifie. Ce n'est pas un changement de calculateur, c'est un changement d'algorithme.
+
+**La borne du gain, mesurée.** Granite 4.2 8B avec son apprenti Granite 4.0 350M instruit, quatre
+questions de l'épreuve, k = 4, 120 tokens, charge 1,4 :
+
+| | Mesure |
+|---|---|
+| Un pas du gros modèle, sur le GPU | **20,47 ms** |
+| Un pas de l'apprenti, sur le GPU | **2,80 ms** |
+| Un tour complet (4 brouillons + 1 vérification), mesuré | **38,5 ms** (5,81 s pour 151 tours) |
+| Part de l'apprenti dans un tour (4 × 2,80) | **11,2 ms, soit 29 %** |
+
+**29 % est donc tout ce qu'un recouvrement parfait pourrait rendre**, et c'est le plafond d'I4 comme de
+toute variante de cette idée.
+
+**Et ce plafond est atteignable sans l'ANE.** Le seul service que l'ANE rendrait est de fournir un
+calculateur libre pendant que le GPU vérifie. Or il en existe déjà un : le **processeur**, que le moteur
+sait déjà faire calculer (`cpu_runtime`), sans conversion de modèle, sans quantification contrainte et sans
+les 700 Mo que Core ML prendrait pour sa copie des poids.
+
+| Un pas de l'apprenti | Temps |
+|---|---|
+| Sur le GPU | 2,80 ms |
+| Sur le processeur, 4 fils | 3,74 ms |
+| Sur le processeur, **8 fils** | **3,30 ms** |
+| Sur le processeur, 18 fils | 3,90 ms |
+
+Le processeur ne perd que **18 %** sur le GPU, et quatre brouillons y tiennent en 13,2 ms — bien sous les
+quelque 24 ms que dure la vérification du gros modèle.
+
+**L'objection qu'il fallait lever, et la mesure qui la lève.** Le processeur et le GPU partagent la même
+mémoire ; sur le papier, leurs besoins additionnés (environ 230 Go/s pour le gros modèle, 112 pour
+l'apprenti) dépassent le plafond de la puce (276 à 291 Go/s), et l'étape 9 du chantier X9 avait établi que
+partager un calcul entre deux consommateurs **fait perdre**. Les deux programmes ont donc été lancés
+ensemble, chacun mesuré seul dans la même séance, deux tours (charge 1,65) :
+
+| | Seul | En même temps que l'autre |
+|---|---|---|
+| Gros modèle, GPU | 20,49 et 20,53 ms | **20,53 et 20,45 ms** |
+| Apprenti, processeur 8 fils | 3,31 et 3,30 ms | 3,44 et 3,63 ms |
+
+**Le gros modèle ne perd rien du tout** (0 %, les quatre relevés se chevauchent), et l'apprenti perd 4 à
+10 %. Le calcul sur le papier était faux : le plafond de 276 à 291 Go/s est celui d'**un** consommateur,
+non la capacité agrégée du contrôleur mémoire. **Les deux calculateurs cohabitent presque gratuitement.**
+
+**Donc I4 est écartée**, non parce que l'ANE serait mauvais — on ne l'a pas mesuré —, mais parce que le
+service qu'il rendrait est déjà rendu, gratuitement, par un calculateur que le moteur sait employer. Écrire
+l'export Core ML, la quantification contrainte et la sonde de latence serait payer cher ce qui est acquis.
+
+**Ce que la même mesure désigne à sa place : la spéculation en pipeline, sur le processeur.** L'apprenti
+brouillonnerait le tour suivant sur le processeur pendant que le GPU vérifie le tour courant. **Borne :
+29 %.** **Obstacle, à nommer d'avance** : le brouillon d'avance doit commencer avant le verdict, donc il
+parie que toutes les propositions seront acceptées. Elles le sont à 52,5 % en moyenne (3,09 tokens gardés
+sur 4 proposés) : le pari échoue souvent, et dans ce cas les brouillons sont à refaire **après** le verdict,
+sur le chemin critique. Le gain réel sera donc nettement sous 29 %, et c'est la part des tours entièrement
+acceptés qu'il faudrait relever avant d'écrire une ligne — la prochaine mesure, si cette piste est prise.
+
+**Ce qui est vérifié** : les cinq temps de pas, le tour complet, la cohabitation des deux calculateurs, et
+la présence de l'ANE. **Ce qui ne l'est pas** : la vitesse de l'apprenti sur l'ANE (non mesurée, et devenue
+sans objet) ; la part des tours entièrement acceptés ; et le coût de gestion d'un brouillon d'avance.
+
+**Un défaut rencontré en passant, déjà connu** : sur ce Mac, les produits en demi-précision de l'apprenti
+350M divergent sur le GPU (« the check disagrees with half precision prompt products… most likely token
+different »), et le contrôle de chargement les rattrape en repassant aux produits en float. Le moteur reste
+donc juste, mais paie cette précaution ; la cause est ouverte depuis le 2026-12-04.
+
+**Mac ou Windows** : propre au Mac (mémoire unifiée). Deux remarques de méthode valent partout. Avant de
+porter un calcul sur un calculateur neuf, vérifier que ce qu'on cherche — ici un calculateur **libre** —
+n'est pas déjà disponible sur un calculateur ancien : le processeur ne perdait que 18 %. Et un calcul de
+bande passante fait sur le papier, à partir d'un plafond mesuré pour un seul consommateur, ne dit rien de
+deux consommateurs : ici il annonçait une contention qui n'existe pas.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

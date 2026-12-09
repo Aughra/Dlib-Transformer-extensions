@@ -1,3 +1,35 @@
+## 2026-12-09 — Écarter I4 : le calculateur libre qu'elle cherchait est déjà là, c'est le processeur
+
+- **Quoi** : la feuille de route désignait I4 (faire brouillonner l'apprenti du décodage spéculatif sur le
+  processeur neuronal pendant que le gros modèle vérifie sur le GPU), « à mesurer avant d'y croire ». Mesuré,
+  et écarté. **L'ANE est bien présent et adressable** (`AppleH16ANE`, nœuds `ANE0`, framework
+  `ANEClientSignals`), mais deux constats vident I4 de son objet. **(1)** Le décodage spéculatif est
+  **séquentiel** : déplacer l'apprenti ne recouvre rien par soi-même ; il faut **aussi** le faire
+  brouillonner en avance, ce qui est un changement d'algorithme, non de calculateur. **(2)** Le seul service
+  que l'ANE rendrait — un calculateur libre — est **déjà rendu par le processeur** : un pas d'apprenti y coûte
+  3,30 ms à 8 fils contre 2,80 sur le GPU (+18 %), et surtout **les deux cohabitent presque gratuitement**,
+  le gros modèle restant à 20,45-20,53 ms avec l'apprenti en parallèle contre 20,49-20,53 ms seul (0 %),
+  l'apprenti perdant 4 à 10 %. L'objection de bande passante que j'avais posée (230 + 112 Go/s contre un
+  plafond de 276-291) **était fausse** : ce plafond est celui d'un seul consommateur. **Borne du gisement
+  établie** : la part de l'apprenti dans un tour est de 11,2 ms sur 38,5 mesurés, soit **29 %** — plafond
+  d'I4 comme de toute variante. **Piste neuve inscrite (I8)** : la spéculation en pipeline sur le processeur,
+  bornée à 29 %, avec son obstacle nommé (le brouillon d'avance parie sur l'acceptation totale, qui n'arrive
+  que dans une minorité de tours ; 3,09 tokens gardés sur 4).
+- **Fichiers** : `logs/plan-i4-neural-engine.md` (neuf, plan relu trois fois puis révisé après l'étape 0) ;
+  `docs/notes-pour-l-auteur.md` (mesure 95) ; `docs/feuille-de-route.md` (le paragraphe qui désignait le
+  chantier du moteur était devenu faux ce soir, corrigé ; I4 écartée ; I8 inscrite) ; `logs/reprise.md`.
+  **Aucun code touché, donc pas de version nouvelle.**
+- **Pourquoi** : le chantier du moteur étant clos (mesures 93 et 94), la feuille de route désignait I4 comme
+  suivant ; et sa propre réserve demandait de la mesurer d'abord.
+- **Étapes** : plan écrit et relu trois fois, puis **révisé après l'étape 0** quand elle a montré que le
+  critère du plan était faux (il supposait un recouvrement que la séquentialité du décodage spéculatif
+  interdit) ; ANE relevé par `ioreg` ; cinq temps de pas mesurés ; tour complet relevé par
+  `apprenti_runtime` ; cohabitation des deux calculateurs mesurée en deux tours, chacun seul et ensemble
+  dans la même séance ; documents mis à jour ; commit et push.
+- **Noté en passant** : les produits en demi-précision de l'apprenti 350M divergent sur le GPU et le contrôle
+  de chargement repasse aux produits en float (défaut ouvert depuis le 2026-12-04, le moteur reste juste mais
+  paie la précaution).
+
 ## 2026-12-09 — Écrire l'épisode 90 du blog : lire par-dessus l'épaule du voisin
 
 - **Quoi** : l'épisode de la grande étape qui clôt le chantier Vitesse — les trois géométries des trois

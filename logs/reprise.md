@@ -4,6 +4,32 @@
 
 ## État actuel
 
+- **2026-12-09 : I4 écartée par la mesure — le calculateur libre qu'elle cherchait est déjà là, c'est le
+  processeur.** Le chantier du moteur clos, la feuille de route désignait I4 (l'apprenti brouillonnant sur le
+  processeur neuronal pendant que le GPU vérifie), « à mesurer avant d'y croire ». **L'ANE est bien présent et
+  adressable** (`AppleH16ANE`, `ANE0`, `ANEClientSignals`, macOS 27.2), mais deux constats la vident de son
+  objet. **(1) Le décodage spéculatif est séquentiel** : déplacer l'apprenti ne recouvre rien par soi-même ;
+  il faut **aussi** le faire brouillonner **en avance**, ce qui est un changement d'algorithme, non de
+  calculateur — défaut du plan trouvé **en exécutant son étape 0**, et noté dans sa révision.
+  **(2) Le processeur rend déjà ce service, presque gratuitement** : un pas d'apprenti y coûte **3,30 ms** à
+  8 fils contre 2,80 sur le GPU (+18 %), et les deux programmes lancés ensemble, **le gros modèle ne perd
+  rien** (20,45-20,53 ms contre 20,49-20,53 seul), l'apprenti perdant 4 à 10 %. **Mon objection de bande
+  passante était fausse** : j'avais additionné 230 et 112 Go/s contre un plafond de 276-291, mais ce plafond
+  est celui d'**un** consommateur, non la capacité agrégée du contrôleur. **Borne du gisement** : la part de
+  l'apprenti dans un tour vaut 11,2 ms sur 38,5 mesurés, soit **29 %** — plafond d'I4 comme de toute
+  variante. Écrire l'export Core ML, la quantification contrainte et la sonde de latence serait payer cher ce
+  qui est acquis. Mesure 95, plan et révision dans `logs/plan-i4-neural-engine.md`. **Aucun code touché.**
+  **Piste neuve inscrite à la feuille de route, I8 — la seule qui reste avec un gisement mesuré** : la
+  **spéculation en pipeline** sur le processeur (l'apprenti brouillonne le tour suivant pendant que le GPU
+  vérifie le tour courant), bornée à 29 %, avec son obstacle nommé d'avance — le brouillon d'avance parie que
+  toutes les propositions seront acceptées, ce qui n'arrive que dans une minorité de tours (3,09 tokens
+  gardés sur 4, 52,5 %), et sinon il est à refaire après le verdict, sur le chemin critique. **Où reprendre**
+  : la mesure qui décide d'I8, c'est-à-dire **la part des tours entièrement acceptés** (relevable dans
+  `apprenti_runtime` sans toucher au moteur) ; si elle est basse, I8 s'écarte comme I1 et I4, et la suite
+  revient à l'humain.
+  **Défaut ouvert croisé en passant** : les produits en demi-précision de l'apprenti 350M divergent sur le
+  GPU et le contrôle repasse aux produits en float (ouvert depuis le 2026-12-04 ; le moteur reste juste).
+
 - **2026-12-09, V5 close et réfutée : les accélérateurs neuronaux valent 2,7 fois à llama.cpp, et MPS fait
   mieux qu'eux.** La mesure 93 avait rendu la question mesurable sans écrire une ligne (llama.cpp a
   `mul_mm_tensor.metal`, un produit dense quantifié sur les accélérateurs, et `GGML_METAL_TENSOR_DISABLE`
