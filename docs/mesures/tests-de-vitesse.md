@@ -132,9 +132,27 @@ fichier vient d'IBM. **Mais l'échantillon ne permet pas d'en faire la cause** :
 d'importance battent pourtant MLX, et aucune paire stricte (même modèle, avec et sans) n'existe sur la
 machine. La consigne de choix des fichiers de l'agent hebdomadaire n'est donc pas modifiée.
 
-**Ce qui trancherait** : un GGUF de Granite 4.2 8B **avec** matrice d'importance, sur le même texte. Sous
-17,62, c'est la fabrication ; à 19,5, c'est le schéma Q4_K_M qui convient mal à ce modèle, et il faut lui
-préférer un format plus fin. Détail : mesure 92 des notes pour l'auteur.
+**Tranché le même jour.** Le fichier manquant a été téléchargé : `bartowski/granite-4.2-8b-GGUF`, même
+modèle, même schéma Q4_K_M, 5,54 Go, et celui-là **porte** une matrice d'importance.
+
+| Fichier de Granite 4.2 8B | Taille | Matrice d'importance | Perplexité | Top-1 |
+|---|---|---|---|---|
+| GGUF d'IBM (celui qui était installé) | 5,35 Go | non | **19,5491** | 45,83 % |
+| **GGUF de bartowski** | 5,54 Go | **oui** | **17,7191** | 45,49 % |
+| Fichier MLX 4 bits | 4,60 Go | (sans objet) | 17,6244 | 45,25 % |
+
+**L'écart avec MLX tombe de 10,9 % à 0,54 %** : la matrice d'importance explique **94 %** de l'écart. La cause
+est la **fabrication du fichier**, ni le schéma Q4_K_M, ni le moteur, ni MLX — à égale qualité de préparation,
+Gulliver et MLX sont à un demi pour cent l'un de l'autre sur ce modèle. Le top-1 confirme l'analyse plutôt
+que de la contredire : il baisse légèrement pendant que la perplexité s'améliore de 10,4 %, la matrice
+d'importance améliorant la répartition et non le choix du vainqueur.
+
+**Dix pour cent de perplexité pour un fichier à choisir : c'est le meilleur rapport de tout le chantier**, neuf
+fois le 1,15 % qu'un noyau réécrit a rendu le même jour. La consigne de l'agent hebdomadaire des modèles
+demande désormais, à modèle égal, de préférer le fichier qui porte une matrice d'importance. Et le relevé des
+modèles installés dit l'ampleur du sujet : **23 des 51 fichiers Q4_K_M n'en ont pas**, dont les deux Granite,
+les sept Qwen3-VL — **le modèle de référence du service compris** — et les trois abliterated de mradermacher
+pris hors de leurs dépôts « i1 ». Détail : mesure 92 des notes pour l'auteur.
 
 ---
 

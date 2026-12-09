@@ -1,3 +1,34 @@
+## 2026-12-09 — Trancher la justesse des fichiers : la matrice d'importance vaut 10,4 % de perplexité
+
+- **Quoi** : suite immédiate de l'entrée précédente, qui laissait la question ouverte faute de paire stricte.
+  Le fichier manquant a été téléchargé (`bartowski/granite-4.2-8b-GGUF`, même modèle, même schéma Q4_K_M,
+  5,54 Go, **avec** matrice d'importance) et mesuré sur le même texte, avec le même moteur : **17,7191**
+  contre **19,5491** pour le fichier d'IBM, et 17,6244 pour le fichier MLX. **L'écart avec MLX tombe de
+  10,9 % à 0,54 %** : la matrice d'importance explique **94 %** de l'écart. La cause est la **fabrication du
+  fichier**, ni le schéma, ni le moteur, ni MLX. Le top-1 confirme l'analyse (45,83 → 45,49 % pendant que la
+  perplexité s'améliore de 10,4 %) : la matrice d'importance améliore la répartition, pas le choix du
+  vainqueur.
+- **Ce qui en découle** : la consigne de l'agent hebdomadaire des modèles demande désormais, à modèle égal, de
+  préférer le fichier qui porte une matrice d'importance (clés `quantize.imatrix.*`), avec le chiffre mesuré
+  et la liste des éditeurs qui en mettent. Relevé des modèles installés : **23 des 51 fichiers Q4_K_M n'en ont
+  pas**, dont les deux Granite, les sept Qwen3-VL (le modèle de référence du service compris) et trois
+  abliterated de mradermacher pris hors de leurs dépôts « i1 ».
+- **Décision laissée à l'humain** : remplacer le fichier installé de Granite 4.2 8B par celui de bartowski
+  (dans `build/essai-imatrix/`) touche à ses modèles et à son service ; ce n'est pas fait de moi-même.
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (mesure 92 complétée, titre réécrit),
+  `docs/mesures/tests-de-vitesse.md`, `docs/feuille-de-route.md` (point 3 **clos**),
+  `macos/modeles-semaine/README.md` (la consigne), `docs/manuel-gulliver.md` (ligne « Version décrite » passée
+  à 9.1.8 : rien n'a changé pour l'utilisateur depuis la 9.0.0, les versions 9.0.1 à 9.1.8 ne portant que des
+  performances, des mesures et l'atelier), `logs/journal-modifications.md`, `logs/reprise.md`. Aucun fichier
+  de code.
+- **Pourquoi** : « sans rien perdre en justesse » est la contrainte du chantier Vitesse, et dix pour cent de
+  perplexité pour un fichier à choisir est le meilleur rapport de tout le chantier — neuf fois le 1,15 %
+  qu'un noyau réécrit a rendu le même jour.
+- **Étapes** : recherche des dépôts GGUF du modèle ; téléchargement dans un dossier neuf
+  (`build/essai-imatrix/`, hors des modèles du service) ; vérification de la présence des clés de matrice
+  d'importance ; mesure de la perplexité ; relevé des 51 fichiers Q4_K_M installés ; documentation ; commit et
+  push.
+
 ## 2026-12-09 — Instruire la justesse des fichiers : l'écart de Granite vient des poids, pas du moteur
 
 - **Quoi** : second volet du point 3 du chantier Vitesse, jamais instruit (le premier, la perplexité de

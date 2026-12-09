@@ -4,6 +4,25 @@
 
 ## État actuel
 
+- **2026-12-09 : tranché — la matrice d'importance vaut 10,4 % de perplexité, et 23 modèles installés n'en
+  ont pas.** Le fichier manquant a été téléchargé (`bartowski/granite-4.2-8b-GGUF`, même modèle, même schéma
+  Q4_K_M, 5,54 Go, **avec** matrice d'importance, dans `build/essai-imatrix/`) et mesuré sur le même texte
+  avec le même moteur : **17,7191** contre **19,5491** pour le fichier d'IBM et 17,6244 pour MLX. **L'écart
+  avec MLX tombe de 10,9 % à 0,54 %** — la matrice d'importance explique **94 %** de l'écart. La cause est la
+  **fabrication du fichier**, ni le schéma, ni le moteur, ni MLX ; à égale qualité de préparation, Gulliver et
+  MLX sont à un demi pour cent l'un de l'autre. Le top-1 confirme (45,83 → 45,49 % pendant que la perplexité
+  gagne 10,4 %) : la matrice d'importance améliore la répartition, pas le choix du vainqueur. **Dix pour cent
+  de perplexité pour un fichier à choisir, c'est neuf fois le meilleur gain obtenu en réécrivant du code le
+  même jour.** Fait : la consigne de l'agent du lundi (`macos/modeles-semaine/README.md`) demande désormais, à
+  modèle égal, de préférer le fichier qui porte une matrice d'importance ; point 3 de la feuille de route
+  **clos**. **Relevé des modèles installés : 23 des 51 fichiers Q4_K_M n'en ont pas**, dont les deux Granite,
+  les sept Qwen3-VL — **le modèle de référence du service compris** — et trois abliterated de mradermacher
+  pris hors de leurs dépôts « i1 ». **Décision laissée à l'humain** (ses modèles, son service) : remplacer le
+  fichier de Granite par celui de bartowski, et passer les autres au crible. **Où reprendre** : mesurer, sur
+  **le modèle de référence du service** (Qwen3-VL 4B Thinking), ce que vaudrait un fichier avec matrice
+  d'importance — c'est le chiffre qui rend la décision possible, et le plus gros gain de justesse à portée.
+  Mesure 92.
+
 - **2026-12-09 : la justesse des fichiers instruite — l'écart de Granite vient des poids, et deux pistes du
   chantier Vitesse se ferment par raisonnement.** Point 3 de l'ordre décidé avec l'humain, second volet
   (le premier, Gemma 4, l'avait été le 7 décembre). Les deux fichiers de Granite 4.2 8B étaient déjà là :

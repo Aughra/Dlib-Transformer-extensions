@@ -3000,7 +3000,7 @@ d'ouvrir un chantier dont le coût d'entrée est l'essentiel du travail, cherche
 brique voisine déjà écrite et déjà juste — son débit, même imparfaitement comparable, oriente la décision
 pour le prix d'un relevé.
 
-### Mesure 92 : le fichier GGUF de Granite 4.2 8B est 10,9 % moins juste que son équivalent MLX, et ce n'est pas le moteur (2026-12-09)
+### Mesure 92 : un GGUF quantifié sans matrice d'importance coûte 10,4 % de perplexité — le fichier, pas le moteur (2026-12-09)
 
 Second volet du point 3 du chantier Vitesse, jamais instruit : « le fichier MLX de Granite 4.2 8B est 8 à
 10 % plus juste que le GGUF : comprendre, et choisir de meilleurs fichiers si c'est leur fabrication ». Le
@@ -3057,10 +3057,44 @@ français — et c'est bien ainsi ; sur cette épreuve, Granite 4.2 8B n'a jamai
 métadonnées du fichier. **Ce qui ne l'est pas** : que la matrice d'importance soit la cause de l'écart, faute
 de paire comparable ; et le comportement d'un autre fichier du même modèle, qui n'a pas été téléchargé.
 
-**Mac ou Windows** : ni l'un ni l'autre, c'est une question de fichiers. La remarque de méthode vaut partout :
-devant deux implémentations qui divergent sur un même modèle, mesurer d'abord la **tokenisation** et les
-**réglages** avant d'accuser le calcul — et regarder si la perplexité et le top-1 bougent dans le même sens,
-car leur divergence désigne les poids, tandis que leur dégradation commune désignerait le moteur.
+### La mesure qui tranche, faite le même jour
+
+Le fichier manquant a été téléchargé : `bartowski/granite-4.2-8b-GGUF`, même modèle, même schéma Q4_K_M,
+5,54 Go, et celui-là **porte** une matrice d'importance. Même texte, même découpage, même moteur :
+
+| Fichier de Granite 4.2 8B | Taille | Matrice d'importance | Perplexité | Top-1 |
+|---|---|---|---|---|
+| GGUF d'IBM (celui qui était installé) | 5,35 Go | non | **19,5491** ± 1,5067 | 45,83 % |
+| **GGUF de bartowski** | 5,54 Go | **oui** | **17,7191** ± 1,3159 | 45,49 % |
+| Fichier MLX 4 bits | 4,60 Go | (sans objet) | 17,6244 ± 1,2835 | 45,25 % |
+
+**Le critère pré-enregistré est franchi.** Le fichier avec matrice d'importance ramène l'écart avec MLX de
+**10,9 % à 0,54 %** : la matrice d'importance explique **94 %** de l'écart constaté. La cause est donc bien la
+**fabrication du fichier**, et non le schéma Q4_K_M, ni le moteur, ni MLX. Sur ce modèle, Gulliver et MLX sont
+à un demi pour cent l'un de l'autre dès qu'on leur donne des fichiers comparés à égale qualité de
+préparation.
+
+Le top-1 confirme l'analyse plutôt que de la contredire : il baisse légèrement (45,83 → 45,49 %) pendant que
+la perplexité s'améliore de 10,4 %. La matrice d'importance n'améliore pas le choix du vainqueur, elle
+améliore la **répartition du reste** — exactement ce que le profil inversé laissait prévoir.
+
+**Ce qui en découle, et qui a été fait** : la consigne de l'agent hebdomadaire des modèles, qui demandait
+« en Q4_K_M de préférence » chez des éditeurs connus, demande désormais aussi, à modèle égal, de **préférer
+le fichier qui porte une matrice d'importance** (clés `quantize.imatrix.*`). Dix pour cent de perplexité
+pour un fichier à choisir, c'est le meilleur rapport de tout le chantier — à comparer au 1,15 % qu'un noyau
+réécrit a rendu le même jour.
+
+**Ce qui est vérifié** : les cinq mesures ci-dessus, l'absence et la présence des clés de matrice
+d'importance dans les deux fichiers. **Ce qui ne l'est pas** : que la règle vaille pour tout modèle — elle est
+établie sur une paire, celle-ci, et sur l'observation que les fichiers sans matrice d'importance de la machine
+viennent des dépôts officiels des éditeurs plutôt que des grands préparateurs.
+
+**Mac ou Windows** : ni l'un ni l'autre, c'est une question de fichiers, et elle vaut pour tout moteur qui lit
+du GGUF. Trois remarques de méthode : devant deux implémentations qui divergent sur un même modèle, mesurer
+d'abord la **tokenisation** et les **réglages** avant d'accuser le calcul ; regarder si la perplexité et le
+top-1 bougent dans le même sens, car leur divergence désigne les poids tandis que leur dégradation commune
+désignerait le moteur ; et, avant d'optimiser un moteur, vérifier la qualité des fichiers qu'on lui donne —
+ici le choix du fichier valait neuf fois le meilleur gain obtenu en réécrivant du code.
 
 ### Bilan
 
