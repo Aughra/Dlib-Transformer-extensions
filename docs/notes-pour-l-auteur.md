@@ -3259,11 +3259,68 @@ pour les contextes courts et faux pour les moyens, et il a tenu seize jours. Et 
 concurrents vaut une mesure : ce ne sont pas leurs noyaux qu'il a fallu copier, mais l'arbitrage
 qu'ils rendent — octets contre registres — qui a montré de quel côté chercher chez nous.
 
+### Mesure 94 : les accélérateurs neuronaux valent 2,7 fois à llama.cpp, et MPS fait mieux qu'eux — V5 est close pour de bon (2026-12-09)
+
+La mesure 93 avait trouvé le moyen de trancher V5 sans écrire une ligne : llama.cpp a un produit de
+matrices **dense** qui déquantifie ses poids à la volée sur les accélérateurs
+(`kernels/mul_mm_tensor.metal`), il s'en sert pour tous ses produits, et `GGML_METAL_TENSOR_DISABLE`
+les coupe à l'exécution. Le même binaire, le même fichier, la même séance.
+
+**Premier relevé** : ce que les accélérateurs valent à llama.cpp (Qwen3-VL 4B Thinking Q4_K_M,
+`llama-bench -p 512,4096 -n 0 -r 3`, trois tours alternés, charge 1,2 à 2,2) :
+
+| Lecture d'un prompt | 512 tokens | 4 096 tokens |
+|---|---|---|
+| Accélérateurs actifs (`has tensor = true`) | 2 540 | 2 015 |
+| Accélérateurs coupés | 896 | 773 |
+| **Rapport** | **×2,8** | **×2,6** |
+
+Ils ne sont donc pas un détail : ils valent près de trois fois, et c'est bien là l'essentiel de la
+lecture rapide d'un moteur sur un M5.
+
+**Second relevé, celui qui tranche** : Gulliver, dont les produits denses passent par
+`MPSMatrixMultiplication` (mesure 89 : 68 % du temps de lecture), contre llama.cpp **avec** ses
+accélérateurs, dans la même séance, cache en demi-précision des deux côtés, trois tours alternés
+(charge 1,6) :
+
+| Lecture d'un prompt | 512 tokens | 4 096 tokens |
+|---|---|---|
+| **Gulliver, par MPS** | **2 682** | **2 852** |
+| llama.cpp, par ses accélérateurs | 2 591 | 2 007 |
+| Écart | **+3,5 %** | **+42 %** |
+
+**V5 pour la lecture est close, et cette fois réfutée, non laissée faute d'indice.** Écrire un produit
+dense quantifié sur les accélérateurs ne pourrait, au mieux, que rejoindre ce que MPS donne déjà : le
+seul produit de ce genre qui existe dans un moteur libre reste 3,5 % derrière lui sur un petit prompt
+et 42 % derrière sur un grand.
+
+**L'explication la plus simple, et elle est plaisante.** `MPSMatrixMultiplication` est écrit par Apple
+pour ses propres puces : il emploie très probablement **déjà** les accélérateurs du M5, en interne. Si
+c'est le cas, Gulliver s'en sert depuis toujours sans le savoir, par la bibliothèque du système, et
+« porter les produits denses sur les accélérateurs » n'était pas un chantier à faire mais un chantier
+**déjà fait par le fournisseur**. Cela expliquerait aussi le relevé de la mesure 91, où notre propre
+noyau indexé `mm_id_nax` atteignait 12 à 14 TFLOP/s là où MPS en atteint environ 34 : l'écart n'est
+pas entre deux matériels, il est entre notre code et celui d'Apple sur le même matériel. **Ce point
+n'est pas vérifiable directement** (Apple ne documente pas l'intérieur de MPS) : il est cohérent avec
+les trois relevés, rien de plus.
+
+**Ce qui est vérifié** : les deux tableaux, en mesures alternées dans une même séance, charge relevée,
+et le fait que la version installée de llama.cpp a bien les accélérateurs actifs
+(`ggml_metal_device_init: has tensor = true`, mis à `false` par la variable). **Ce qui ne l'est pas** :
+le contenu de MPS ; et ce que `GGML_METAL_TENSOR_DISABLE` coupe exactement en plus des produits (son
+attention des prompts y passe aussi quand le cache est en demi-précision, ce qui est le cas ici), donc
+le ×2,7 porte sur la lecture entière et non sur les seuls produits.
+
+**Mac ou Windows** : propre au Mac. Une remarque de méthode vaut partout : avant d'écrire un noyau pour
+du matériel neuf, chercher qui l'a déjà écrit — un concurrent libre qui l'a fait **et** qui offre de
+le désactiver donne, pour le prix de deux commandes, le chiffre qu'une sonde maison aurait mis des
+jours à produire, et avec moins de risque de se tromper de régime (leçon des mesures 80 et 86).
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
 |---|---|---|
-| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; et **lire moins d'octets ne paie pas** : le cache en 4 bits rend −10,6 % pour −47 % d'octets (mesure 83) et une tuile de 2 tokens 0 % pour −50 % (mesure 86) ; la granularité est déjà à son optimum (mesure 87) et c'est l'**occupation** qui borne, pas la bande passante — ce que les noyaux de llama.cpp et de MLX confirment, qui relisent le cache deux à quatre fois pour garder plus de voies en vol et vont pourtant plus vite (mesure 93) ; le réglage de cette répartition chez nous valait **+2,4 %** à 4 096 et 8 192 positions |
+| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; et **lire moins d'octets ne paie pas** : le cache en 4 bits rend −10,6 % pour −47 % d'octets (mesure 83) et une tuile de 2 tokens 0 % pour −50 % (mesure 86) ; la granularité est déjà à son optimum (mesure 87) et c'est l'**occupation** qui borne, pas la bande passante — ce que les noyaux de llama.cpp et de MLX confirment, qui relisent le cache deux à quatre fois pour garder plus de voies en vol et vont pourtant plus vite (mesure 93) ; le réglage de cette répartition chez nous valait **+2,4 %** à 4 096 et 8 192 positions ; et en lecture, les accélérateurs neuronaux du M5 valent **×2,8** à llama.cpp, mais **MPS fait mieux qu'eux** (+3,5 % à 512 tokens, +42 % à 4 096, mesure 94) : la piste d'un produit dense maison sur les accélérateurs est réfutée, l'explication la plus simple étant que MPS les emploie déjà |
 | Génération, question courte | environ 7 à 11 tokens/s | 49,4 à 49,6 tokens/s sur le GPU (changement 9) ; 39,7 à 40,8 sur le processeur (37 à 39 avec les changements 1 à 7, 33 à 37 avec 1 à 5) |
 | Prompt de 64 tokens | environ 8 à 13 tokens/s | 262 à 264 tokens/s sur le GPU (changement 10) ; 114 à 136 sur le processeur (38 à 50 avec les changements 1 à 3) |
 | Prompt de 512 tokens | pas mesuré | 418 à 422 tokens/s sur le GPU ; 217 à 224 sur le processeur (64 à 72 avec les changements 1 à 3) |

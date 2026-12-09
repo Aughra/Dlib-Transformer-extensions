@@ -107,6 +107,39 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, pour clore V5 : les accélérateurs valent 2,7 fois à llama.cpp, et MPS fait mieux qu'eux
+
+La lecture des noyaux de llama.cpp (mesure 93) avait donné le moyen de trancher V5 sans écrire une
+ligne : il a un produit de matrices **dense** quantifié sur les accélérateurs neuronaux, il s'en sert
+pour tous ses produits, et `GGML_METAL_TENSOR_DISABLE` les coupe à l'exécution.
+
+**Ce que les accélérateurs valent à llama.cpp** (Qwen3-VL 4B Thinking Q4_K_M, `llama-bench`, trois
+tours alternés, charge 1,2 à 2,2) :
+
+| Lecture d'un prompt | 512 tokens | 4 096 tokens |
+|---|---|---|
+| Accélérateurs actifs | 2 540 | 2 015 |
+| Accélérateurs coupés | 896 | 773 |
+| Rapport | **×2,8** | **×2,6** |
+
+**Et pourtant MPS fait mieux** (même séance, même fichier, cache en demi-précision des deux côtés,
+trois tours alternés, charge 1,6) :
+
+| Lecture d'un prompt | 512 tokens | 4 096 tokens |
+|---|---|---|
+| **Gulliver, par MPS** | **2 682** | **2 852** |
+| llama.cpp, par ses accélérateurs | 2 591 | 2 007 |
+| Écart | **+3,5 %** | **+42 %** |
+
+**V5 pour la lecture est close, réfutée** et non plus laissée faute d'indice : écrire un produit dense
+quantifié sur les accélérateurs ne pourrait, au mieux, que rejoindre ce que MPS donne déjà.
+L'explication la plus simple est que `MPSMatrixMultiplication`, écrit par Apple pour ses puces, les
+emploie **déjà** en interne — non vérifiable, mais cohérent avec la mesure 91, où notre propre noyau
+indexé plafonnait à 12-14 TFLOP/s contre 34 pour MPS : l'écart serait entre notre code et celui
+d'Apple sur le même matériel, non entre deux matériels.
+
+---
+
 ## Le 9 décembre (Gulliver 9.1.9) : lire les noyaux des concurrents, et y gagner 2,4 % d'écriture
 
 Dernier reste du point 2 de l'ordre décidé avec l'humain : lire les noyaux Metal de llama.cpp

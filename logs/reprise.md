@@ -4,6 +4,23 @@
 
 ## État actuel
 
+- **2026-12-09, V5 close et réfutée : les accélérateurs neuronaux valent 2,7 fois à llama.cpp, et MPS fait
+  mieux qu'eux.** La mesure 93 avait rendu la question mesurable sans écrire une ligne (llama.cpp a
+  `mul_mm_tensor.metal`, un produit dense quantifié sur les accélérateurs, et `GGML_METAL_TENSOR_DISABLE`
+  pour les couper). **Ce qu'ils lui valent** : 512 tokens 2 540 avec contre 896 sans (**×2,8**) ; 4 096
+  tokens 2 015 contre 773 (×2,6). **Et pourtant** (même séance, même fichier, cache en demi-précision des
+  deux côtés, trois tours alternés) : **Gulliver par MPS 2 682 contre 2 591 (+3,5 %)** à 512 tokens et
+  **2 852 contre 2 007 (+42 %)** à 4 096. Écrire un produit dense maison sur les accélérateurs ne pourrait,
+  au mieux, que rejoindre MPS : **la piste est réfutée, non laissée de côté**. L'explication la plus simple,
+  non vérifiable mais cohérente avec la mesure 91 (notre `mm_id_nax` à 12-14 TFLOP/s contre 34 pour MPS) :
+  `MPSMatrixMultiplication`, écrit par Apple pour ses puces, les emploie **déjà** en interne — Gulliver s'en
+  sert donc depuis toujours, par la bibliothèque du système. Mesure 94 ; aucun code touché, pas de version
+  nouvelle. **Conséquence pour la feuille de route : le chantier Vitesse n'a plus aucune piste ouverte à plus
+  de 2 %.** Les quatre pistes de l'attention d'écriture sont fermées (mesures 83, 86, 87, 93), V9 était déjà
+  fait (88), la lecture est instruite poste par poste (89), V5 est réfutée (94), et les deux recopies qui
+  restent (`restore_outputs`, `kv_gather`) valent ensemble 2 % au mieux et sont documentées comme bornées
+  par leur calcul. **Où reprendre : la partie 3 de la feuille de route (l'atelier).**
+
 - **2026-12-09 (Gulliver 9.1.9) : les noyaux des concurrents lus — nous sommes les seuls à ne lire le cache
   qu'une fois, et c'est leur arbitrage qui a montré où chercher chez nous.** Dernier reste du point 2 du
   chantier Vitesse. Lus : `fa_vec_common.metal` de llama.cpp (commit `5e01c72`, sources récupérées hors du

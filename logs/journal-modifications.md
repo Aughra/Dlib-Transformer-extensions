@@ -1,3 +1,27 @@
+## 2026-12-09 — Clore V5 : les accélérateurs valent 2,7 fois à llama.cpp, et MPS fait mieux qu'eux
+
+- **Quoi** : la mesure 93 avait trouvé le moyen de trancher V5 (un produit dense quantifié sur les
+  accélérateurs neuronaux du M5) sans écrire une ligne : llama.cpp en a un (`mul_mm_tensor.metal`), il
+  s'en sert pour tous ses produits, et `GGML_METAL_TENSOR_DISABLE` les coupe. Mesuré. **Ils valent ×2,8**
+  à llama.cpp en lecture (512 tokens : 2 540 avec, 896 sans ; 4 096 : 2 015 contre 773) — ce n'est pas un
+  détail. **Mais MPS fait mieux qu'eux** : dans la même séance, même fichier, cache en demi-précision des
+  deux côtés, Gulliver lit à 2 682 contre 2 591 (+3,5 %) à 512 tokens et 2 852 contre 2 007 (+42 %) à
+  4 096. **V5 pour la lecture est close, réfutée** et non plus laissée faute d'indice : un produit dense
+  maison sur les accélérateurs ne pourrait, au mieux, que rejoindre MPS. L'explication la plus simple est
+  que `MPSMatrixMultiplication`, écrit par Apple pour ses puces, les emploie **déjà** en interne — non
+  vérifiable, mais cohérent avec la mesure 91 (notre `mm_id_nax` à 12-14 TFLOP/s contre 34 pour MPS :
+  l'écart serait entre notre code et celui d'Apple sur le même matériel).
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (mesure 94, Bilan) ; `docs/mesures/tests-de-vitesse.md` ;
+  `docs/feuille-de-route.md` (V5 close) ; `docs/differences-mac-windows.md` ;
+  `docs/memo-portage-macos-arm64.md` (le témoin de llama.cpp) ; `logs/reprise.md`. **Aucun code touché,
+  donc pas de version nouvelle.**
+- **Pourquoi** : V5 était la dernière grande piste ouverte du chantier Vitesse, et la mesure 91 l'avait
+  laissée fermée « faute d'indice favorable », avec une condition de réouverture précise. La condition est
+  remplie, et la réponse est non.
+- **Étapes** : vérifié que le llama.cpp installé a les accélérateurs actifs et que la variable les coupe ;
+  deux séances de mesures alternées (trois tours chacune, charge relevée) ; documents mis à jour ; commit
+  et push. Plan court, dit d'avance : une mesure sans code.
+
 ## 2026-12-09 — Lire les noyaux des concurrents, et en tirer 2,4 % d'écriture (Gulliver 9.1.9)
 
 - **Quoi** : dernier reste du point 2 du chantier Vitesse — lire les noyaux Metal de llama.cpp
