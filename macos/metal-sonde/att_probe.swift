@@ -58,9 +58,11 @@ func makeTable(blocks: Int, interleave: Int) -> MTLBuffer {
 }
 var qb: [Int: MTLBuffer] = [:]
 for hd in [128, 256] {
-    let b = dev.makeBuffer(length: 8 * hd * 4, options: .storageModeShared)!
-    let p = b.contents().bindMemory(to: Float.self, capacity: 8 * hd)
-    for i in 0..<(8 * hd) { p[i] = Float((i % 17)) * 0.01 - 0.08 }
+    // Assez grand pour l'adressage croisé de la tuile : deux tokens séparés par q_stride (4 096 flottants).
+    let n = max(8 * hd, 2 * 4096 + 8 * hd)
+    let b = dev.makeBuffer(length: n * 4, options: .storageModeShared)!
+    let p = b.contents().bindMemory(to: Float.self, capacity: n)
+    for i in 0..<n { p[i] = Float((i % 17)) * 0.01 - 0.08 }
     qb[hd] = b
 }
 
@@ -337,6 +339,39 @@ do {
             print(String(format: "  REP %d : %7.2f ms, %.4f ms par couche, %.2f fois REP 1, %6.1f Go/s",
                 rep, t, t / Double(launches), t / base,
                 Double(gpl * per * launches) * Double(octets) * 2.0 / t / 1e6))
+        }
+    }
+}
+
+/*
+    La tuile : ce que coûtent, en plus du partage déjà mesuré, le masque par token, l'adressage croisé des
+    requêtes et la dispersion des sorties.  Trois mesures à volume et géométrie égaux : la référence
+    d'aujourd'hui (4 requêtes, borne commune), la même avec les trois ajouts (4 requêtes : le coût des
+    ajouts seuls), puis la tuile (8 requêtes pour une lecture).  Une passe de 8 tokens vaut aujourd'hui
+    8 lancements du premier ; par tuiles de 2, 4 lancements du troisième.
+*/
+print("\n== La tuile : 2 tokens par groupe (HD 128, REP 4) ==")
+do {
+    let hd = 128, rep = 4, per = 256, gpl = 512, launches = 34
+    let (buf, rows, scales) = makeCache(hd: hd)
+    tableBuf = makeTable(blocks: (rows + 255) / 256, interleave: 1)
+    let drap = per | (1 << 31) | (1 << 30) | (1 << 29)
+    var ref = 0.0
+    let cas: [(String, String, Int)] = [
+        ("read_keys_full_\(rep)_\(hd)_4_4", "référence : 4 requêtes, borne commune", 1),
+        ("read_keys_tile_\(rep)_\(hd)_4_1", "+ masque, adressage croisé, sorties dispersées", 1),
+        ("read_keys_tile_\(rep)_\(hd)_4_2", "la tuile : 8 requêtes pour une lecture", 2),
+    ]
+    for (nom, note, tok) in cas {
+        let t = run(nom, hd: hd, sgs: 4, groups: gpl * launches, buf: buf, rows: rows, scales: scales,
+            perGroup: drap, slices: launches, distinct: true)
+        if t > 0 {
+            let couche = t / Double(launches)
+            if ref == 0 { ref = couche }
+            // Le coût d'une passe de 8 tokens : 8 / tok lancements de ce noyau.
+            let passe = couche * Double(8 / tok)
+            print(String(format: "  %-48s %.4f ms par couche, passe de 8 tokens %.3f ms (%+.1f %%)",
+                (note as NSString).utf8String!, couche, passe, passe / (ref * 8.0) * 100.0 - 100.0))
         }
     }
 }

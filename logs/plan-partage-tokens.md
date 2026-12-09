@@ -214,3 +214,26 @@ une **exigence vérifiable** : le noyau à `TOK = 1` doit être identique au bit
 qui se vérifie en comparant la perplexité **et** le temps avant tout autre changement — sans quoi une
 régression sur le chemin ordinaire, qui sert à chaque mot écrit, passerait inaperçue derrière un gain sur un
 chemin rare.
+
+
+### Résultat de l'étape 1 : le critère est franchi, et mieux qu'estimé
+
+Mesuré le 2026-12-09, charge 2,31, géométrie du moteur, volume égal dans les trois cas :
+
+| Cas (Qwen3-4B, HD 128, REP 4) | ms par couche | Passe de 8 tokens |
+|---|---|---|
+| Référence : 4 requêtes, borne commune (le noyau d'aujourd'hui) | 0,2151 | 1,721 ms |
+| + **masque par token**, **adressage croisé** des requêtes, **sorties dispersées** | 0,2043 | 1,634 (−5,0 %) |
+| **La tuile : 8 requêtes pour une lecture** (2 tokens par groupe) | 0,3076 | **1,230 (−28,5 %)** |
+
+**Les trois coûts que la mesure 84 ne contenait pas ne coûtent rien.** Le deuxième cas est même 5 % plus
+rapide que la référence, ce qui tient au masque : il élague du travail que la borne commune faisait faire.
+C'est dans le bruit, mais le signe compte — on craignait un surcoût, il n'y en a pas.
+
+**Le critère** demandait moins de 0,24 ms par couche : la tuile tient 0,3076 pour **huit** requêtes, soit
+0,1538 par paire, et le gain net sur une passe de 8 tokens est de **−28,5 %**, au-dessus des −26 % estimés.
+**L'étape 1 est franchie**, et le chantier passe à l'étape 2, le noyau du moteur.
+
+**Ce que cela vaudra dans le moteur, si la mesure se transporte** : l'attention d'une passe de 8 tokens
+passe de 46,74 à environ 33,4 ms, et la passe de 63,6 à 50,3 ms, soit **−21 %** — donc autant sur le gain du
+décodage spéculatif, qui vaut aujourd'hui +16 à +35 % selon le duo de modèles.

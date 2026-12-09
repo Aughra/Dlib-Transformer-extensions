@@ -107,6 +107,30 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, tard : la tuile vaut −28,5 %, et ses trois surcoûts craints ne coûtent rien
+
+Dernière mesure de la soirée, dans la sonde, avant d'écrire le noyau : la **tuile**, un groupe qui sert deux
+tokens au lieu d'un, donc 8 requêtes pour une lecture du cache. La mesure précédente avait chiffré le
+partage, mais sans le **masque par token** (le token `k` voit `L + k` positions), sans l'**adressage croisé**
+des requêtes (deux tokens séparés par `q_stride`) ni la **dispersion des sorties**. Les trois sont ajoutés
+ici. Charge 2,31, géométrie du moteur, volume égal :
+
+| Cas (Qwen3-4B, HD 128, REP 4) | ms par couche | Passe de 8 tokens |
+|---|---|---|
+| Référence : 4 requêtes, borne commune (aujourd'hui) | 0,2151 | 1,721 ms |
+| + masque par token, adressage croisé, sorties dispersées | 0,2043 | 1,634 (−5,0 %) |
+| **La tuile : 8 requêtes pour une lecture** | 0,3076 | **1,230 (−28,5 %)** |
+
+**Les trois surcoûts craints ne coûtent rien** — le cas du milieu est même 5 % plus rapide, le masque
+élaguant du travail que la borne commune faisait faire. Dans le moteur, l'attention d'une passe de 8 tokens
+passerait de 46,74 à environ 33,4 ms et la passe de 63,6 à 50,3, soit **−21 %**, donc autant sur le gain du
+décodage spéculatif (+16 à +35 % aujourd'hui). Reste à écrire le noyau : les instances à 8 requêtes par
+lecture existent déjà, ce qui manque est l'adressage et le masque dans `attention_dec`, plus le cas d'une
+passe de longueur impaire — le cas normal d'un brouillon partiellement accepté. Détail :
+`logs/plan-partage-tokens.md`.
+
+---
+
 ## Le 9 décembre, tard : le chemin des prompts ne convient pas à une passe de 8 tokens
 
 Le moteur a deux chemins pour l'attention (bascule `step = T <= 8`). Mesure des deux sur la même passe, par
