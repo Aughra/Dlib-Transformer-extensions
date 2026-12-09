@@ -2306,6 +2306,60 @@ idées fausses que ce document et les notes de mesure portaient.
   changé** : quand un chemin dépend d'une condition, le test doit la remplir, et il faut le dire au lieu de
   le supposer.
 
+### Mesure 80 : le noyau d'attention de l'écriture tourne à la moitié de ce que sa propre structure permet — et six explications sont fausses (sonde du 2026-12-09)
+
+Cette entrée ne livre aucun changement de code. Elle consigne une **mesure** et, surtout, **six voies à ne
+pas prendre** : chacune aurait donné un changement inutile, et l'une d'elles était déjà écrite dans le plan
+de travail.
+
+**Le constat.** Après les changements 78 et 79, le noyau Metal du fork qui calcule l'attention d'une étape
+d'écriture (`attention_dec`, propre au fork : l'original n'a pas de moteur Metal) lit son cache à
+**129 Go/s** sur Gemma 3 4B et **148** sur Qwen3-4B, alors que la puce du Mac mini M5 Pro en donne **290**
+en lecture coalescée pure. Les produits par les poids du modèle, eux, sont à 100 % de ce plafond
+(changement 78) : l'attention est donc le seul endroit où il reste de la marge.
+
+**La méthode.** Plutôt que de deviner, on a écrit une sonde autonome
+(`macos/metal-sonde/att_probe.swift`, `att_kernels.metal`) qui reproduit la boucle du noyau sur un tampon
+de 1224 Mio — la taille d'un vrai cache à 16 384 tokens — puis on lui a ajouté **une à une** les parties du
+vrai noyau. La sonde n'ouvre aucun modèle et ne touche pas au moteur : aucune justesse n'est en jeu, et
+une hypothèse se réfute en une minute au lieu d'une demi-journée.
+
+**Les six réfutations**, chacune mesurée en trois essais après un tour de chauffe, charge notée :
+
+| Hypothèse | Mesure qui la tue | Écart |
+|---|---|---|
+| la déquantisation du cache 8 bits coûte | noyau lancé sans lire les échelles (résultat faux, temps seul lu) | au plus 4 %, et une partie vient de la contamination |
+| le motif de lecture des clés (une ligne entière par voie) n'est pas coalescé et coûte | le même motif, isolé, atteint **290,8 Go/s** | 0 %, il est au plafond |
+| précharger les 32 lignes en mémoire de groupe par une lecture coalescée aiderait | le noyau de préchargement est **plus lent** | −13 à −22 % |
+| la chaîne de dépendances du softmax en ligne empêche de lancer les lectures d'avance | palier « clés + softmax » contre « clés seules » | +0,6 et +1,6 % |
+| le prologue et l'épilogue (réunion des simdgroups, deux barrières, écriture des parties) ne sont amortis sur rien quand un groupe n'a que deux itérations utiles | palier avec épilogue, à 256 positions par groupe | +0,5 et +2,9 % |
+| les groupes sont trop courts pour cacher la latence mémoire | de 128 à 16 384 positions par groupe | 5 % |
+
+Le seul coût réel trouvé : le découpage en **36 lancements**, un par couche (+4,8 et +9,6 %).
+
+**Ce qui est vérifié** : les débits ci-dessus, sur le Mac mini M5 Pro (20 cœurs GPU), le 9 décembre 2026,
+charge 1,5 à 1,6, chaque noyau portant un garde-fou qui empêche le compilateur d'effacer la lecture.
+**Ce qui ne l'est pas** : la cause. Il reste une seule différence entre la sonde et le moteur, et c'est
+donc elle qu'il faut mesurer ensuite : le cache du moteur est **paginé en blocs** de 256 positions, dont
+l'adresse passe par une table, et que le pool attribue au fil du prompt — donc entrelacés entre les 36
+couches au lieu d'être contigus, là où la sonde lit un tampon d'un seul tenant.
+
+**Deux leçons de méthode, payées en séance.**
+
+1. **Un garde-fou du programme peut protéger contre la mesure elle-même.** La sonde qui ignore les échelles
+   donne un résultat faux ; le contrôle de justesse que le moteur passe au démarrage l'a vu (63 % d'écart
+   sur les logits, jeton le plus probable différent) et a **renvoyé tout le travail au processeur**. Les
+   premiers temps relevés étaient donc ceux du processeur, et les rapports de profil GPU étaient vides. Il
+   a fallu neutraliser ce contrôle **dans la sonde seule** pour mesurer le GPU. Le contrôle a fait
+   exactement son travail ; c'est la mesure qui était mal posée.
+2. **Un débit supérieur au plafond de la puce n'est jamais un bon résultat : c'est une mesure fausse.** Au
+   premier jet, la sonde lisait les valeurs sur les mêmes lignes que les clés, donc le cache les servait
+   gratuitement, et elle affichait 326 Go/s pour un plafond de 289. Les faire lire ailleurs dans le
+   tampon, comme le slab séparé du moteur, a porté le temps de 8,93 à 9,90 ms.
+
+**Mac ou Windows** : propre au Mac. Le moteur Metal et ses noyaux sont propres au fork ; l'original n'a pas
+d'équivalent. Les deux leçons de méthode, elles, valent partout.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

@@ -768,3 +768,348 @@ qu'à la moitié du débit de la puce, alors que les produits par les poids y so
 explications candidates sont inchangées (la déquantisation, ou la chaîne de dépendances du softmax en
 ligne), et la mesure qui les sépare est écrite plus haut : faire tourner le noyau en ignorant les échelles
 du cache, résultat faux, temps seul lu.
+
+---
+
+## Pas 3 : pourquoi le noyau ne lit qu'à la moitié du plafond (sonde du 9 décembre)
+
+### Le protocole, écrit avant d'en voir le résultat
+
+Les deux pas précédents ont montré que la **forme** du travail n'explique pas le débit : on a élargi les
+lectures (pas 1) et retiré les parties vides (pas 2), et `attention_dec` reste à 129 Go/s chez Gemma et
+148 chez Qwen pour un plafond de puce de 264,5 Go/s mesuré par la sonde Metal. Deux explications restent :
+
+1. **la déquantisation** : chaque groupe de 32 octets du cache demande une lecture d'échelle (un `half`
+   ailleurs en mémoire) et une multiplication flottante avant de servir au produit scalaire ;
+2. **la chaîne de dépendances du softmax en ligne** : chaque position met à jour un maximum courant et une
+   somme courante, donc le fil ne peut pas lancer la lecture suivante avant d'avoir fini la précédente —
+   la mémoire attend le calcul, pas l'inverse.
+
+La mesure qui les sépare est une **sonde** : `GULLIVER_ATT_WIDE=2` fait lire le cache q8 **sans son
+échelle** (`d = 1`). Le résultat est faux par construction — la sonde n'est donc **pas livrée**, et son
+code est retiré après la mesure, comme le banc à quatre voies du chantier X9. Ce qu'elle garde identique :
+le nombre d'octets lus du cache, le nombre de produits scalaires, le nombre de positions, le découpage en
+parties, la chaîne du softmax. Ce qu'elle retire : une lecture d'échelle et une multiplication par groupe
+de 32 octets.
+
+**Ce que chaque issue décide, fixé avant la mesure** :
+
+| Issue | Lecture | Suite |
+|---|---|---|
+| le temps **tombe** d'au moins 10 % | la déquantisation coûte, et elle est sur le chemin critique | pas 4 = déquantiser moins souvent : échelles lues en bloc dans la mémoire du groupe, ou cache f16 pour les clés seules |
+| le temps **ne bouge pas** (moins de 5 %) | la déquantisation est gratuite : la puce attend autre chose | pas 4 = casser la chaîne du softmax : plusieurs positions en vol par fil, ou plus de fils par tête |
+| entre les deux | les deux comptent | le pas 4 attaque la chaîne d'abord, qui est la plus grosse |
+
+Ordre **A B B A**, pauses de 120 s, relevé par noyau (`GULLIVER_GPU_PROFILE=16`), sur Gemma 3 4B et
+Qwen3-4B après 16 384 tokens.
+
+**Correction apportée pendant la séance** : d'autres sessions de travail occupaient le Mac (services
+Python et boucles de scrutation d'un autre projet), et la charge de fond a oscillé entre 1,5 et 9 au lieu
+de 1,5. Le **pas d'écriture complet** en devient inexploitable : il compte aussi l'attente du processeur
+qui pilote le GPU (16,71 ms au premier lancement contre 12,63 la veille, +32 %). Le **temps GPU du noyau**
+reste bon, parce qu'il est pris par horodatage sur le GPU et ne mesure que la durée du noyau : 1,865 ms
+contre 1,803 la veille, +3,4 %. Cette séance se lit donc **sur `attention_dec` seul**, et la colonne du
+pas est ignorée. C'est une leçon de méthode à garder : quand la machine est partagée, le relevé par noyau
+est la seule mesure fiable, et le pas entier ne sert qu'à confirmer un gain déjà vu sur le noyau. Aucune vérification de justesse ici : le résultat est faux exprès, et c'est
+le seul cas du chantier où on lit un temps sans sa perplexité.
+
+### Ce que la sonde a d'abord révélé : le moteur se protège tout seul
+
+Premier essai, et bonne surprise : la sonde n'a pas tourné. Le **contrôle de justesse** que le moteur passe
+au démarrage a comparé deux étapes d'écriture entre le GPU et le processeur, vu 63 % d'écart sur les
+logits et un jeton le plus probable différent, et **renvoyé tout le travail au processeur** — exactement
+ce qu'on lui demande de faire. Les 22 à 28 ms relevés étaient donc du calcul processeur, et les rapports
+de profil GPU étaient vides. Il n'existe aucun témoin pour forcer le GPU malgré un désaccord, et c'est
+bien ainsi : la neutralisation (`agree = true` quand la sonde est active, `cpu_runtime_metal.cpp`) fait
+partie du code jetable de la sonde, et n'est pas livrée.
+
+### Le résultat, et pourquoi il faut le lire comme un majorant
+
+Séance A B B A, pauses de 120 s, temps GPU du noyau par pas :
+
+| Modèle | A normal | B sonde | Écart | Entre les deux A | `merge_attention` (témoin) |
+|---|---|---|---|---|---|
+| Gemma 3 4B | 1,8396 ms | 1,7639 ms | **−4,1 %** | 0,91 % | 0,2477 → 0,2403 ms (−3,0 %) |
+| Qwen3-4B | 8,3544 ms | 8,0867 ms | **−3,2 %** | 0,46 % | 0,6632 → 0,5464 ms (**−17,6 %**) |
+
+Dans les deux cas les deux A encadrent les deux B et l'écart entre les deux A est bien plus petit que
+l'écart A-B : le signal est réel. Mais **la sonde est contaminée**, et son propre témoin le prouve :
+`merge_attention` ne lit pas le cache quantifié et ne contient pas une seule déquantisation, or il tombe
+de 17,6 % chez Qwen. L'explication est dans la nature de la sonde : en posant `d = 1`, elle ne retire pas
+seulement une lecture et une multiplication, elle **change les nombres calculés** — les scores partent à
+une tout autre échelle, l'exponentielle du softmax sature, et les valeurs qui traversent ensuite la
+réunion ne sont plus du même genre (beaucoup de zéros là où il y avait des flottants ordinaires). Une
+partie du gain apparent vient donc des valeurs, pas du travail retiré.
+
+C'est une faiblesse de conception de la sonde, et il faut la dire : **on ne peut pas retirer la
+déquantisation sans fausser le résultat, et on ne peut pas fausser le résultat sans changer la vitesse.**
+
+Mais la conclusion tient quand même, parce que la contamination ne peut que **gonfler** le gain apparent,
+jamais le réduire. Donc 3 à 4 % est un **majorant** du coût de la déquantisation. Et même en lui
+attribuant la totalité :
+
+> **La déquantisation du cache n'explique pas le débit de moitié.** Il faudrait qu'elle pèse la moitié du
+> temps du noyau pour rendre compte des 129 Go/s contre 264,5 de plafond ; elle en pèse au plus 4 %.
+
+C'est l'issue « moins de 5 % » du tableau pré-enregistré, et elle désigne la suite : **la chaîne de
+dépendances**, c'est-à-dire la façon dont le noyau enchaîne ses lectures, et non le calcul qu'il fait
+dessus. Le pas 4 part de là.
+
+---
+
+## Pas 4 : plan du 9 décembre (premier jet)
+
+### Ce que le noyau fait vraiment, lu ligne à ligne
+
+En lisant `attention_dec` de bout en bout, une asymétrie saute aux yeux, et elle n'était notée nulle part :
+
+- **les valeurs** (`load_row<PER>`) sont lues avec `e0 = lane * PER` : les 32 voies du simdgroup se
+  partagent **une même ligne**, chacune sa tranche de 8 éléments, soit 256 octets contigus par simdgroup ;
+  le poids de la position arrive par `simd_shuffle`. Lecture **coalescée**, le motif que la puce aime ;
+- **les clés** sont lues avec `p = pb + lane` : chaque voie prend **une position à elle** et lit la ligne
+  entière de HD octets. Les 32 voies parcourent donc 32 lignes de front, par tranches de 16 octets
+  espacées de HD octets. Lecture **transposée**.
+
+Les deux moitiés du cache pèsent le même nombre d'octets et sont lues selon deux motifs opposés.
+
+### Les trois hypothèses, et pourquoi aucune n'est encore solide
+
+1. **Le motif transposé des clés.** Séduisant, mais il faut tout de suite en dire la faiblesse : les 32
+   positions d'une itération sont **consécutives**, donc leurs 32 lignes forment une zone **contiguë** de
+   32 × HD octets (8 Kio pour HD = 256). Le simdgroup lit donc les mêmes 8 Kio qu'une lecture coalescée,
+   seulement dans un autre ordre, et le cache d'un cœur GPU est plus grand que cela. L'hypothèse peut
+   très bien être fausse.
+2. **Le travail en vol trop peu nombreux.** La grille est `parts × kv_heads × T` groupes de 128 fils. Chez
+   Gemma, une couche à fenêtre donne 8 × 4 × 1 = **32 groupes** pour **20 cœurs** : de quoi mal cacher la
+   latence mémoire. Mais le compte des octets limite la portée de cette piste : les 29 couches à fenêtre
+   ne font que 61 Mio des 228 Mio d'un pas, et les 5 couches sans fenêtre, qui en portent 167, ont
+   beaucoup de parties et donc une occupation correcte. L'hypothèse ne peut donc expliquer qu'un quart
+   du problème au mieux.
+3. **La chaîne du softmax en ligne.** Chaque itération met à jour un maximum courant, une somme courante
+   et l'accumulateur, et la suivante en dépend. Les **lectures**, elles, n'en dépendent pas : le
+   compilateur a le droit de les lancer d'avance. Reste à savoir s'il le fait.
+
+### Étape 1 : la mesure qui tranche, et elle ne touche pas au moteur
+
+Plutôt que de deviner, on reproduit **la boucle des clés seule** dans la sonde Metal
+(`macos/metal-sonde/`), où rien ne dépend de la justesse d'un modèle : même structure de grille, même
+`ATT_SG`, 32 positions par simdgroup, une ligne de clé par voie, même déquantisation q8, même produit
+scalaire contre un `q` en mémoire de groupe — et **pas de softmax, pas de valeurs, pas de réunion**.
+
+C'est une mesure décisive à elle seule :
+
+| Résultat de l'étape 1 | Ce qu'il dit | Suite |
+|---|---|---|
+| le débit approche le plafond (≥ 220 Go/s) | lire les clés ainsi et les multiplier ne coûte rien : le frein est **ce que le noyau fait autour**, c'est-à-dire le softmax en ligne et ses dépendances | étape 2b |
+| le débit plafonne vers 130 Go/s | le frein est **dans la lecture des clés elle-même** | étape 2a, et la variante coalescée de la sonde dit s'il est dans le motif |
+
+Fichiers touchés : `macos/metal-sonde/kernels.metal` (noyau neuf `read_keys`), `macos/metal-sonde/probe.swift`
+(lancement et affichage), `macos/metal-sonde/README.md` (la ligne du nouveau relevé). **Rien dans
+`gulliver/`** : aucune version, aucun test du moteur, aucune perplexité en jeu à cette étape.
+
+Critère vérifiable de l'étape 1 : la sonde compile, affiche un débit en Go/s pour `read_keys` sur le même
+volume d'octets que `read_only`, et les deux chiffres sont relevés dans la même séance, à charge notée.
+
+### Étape 2a (si le frein est dans la lecture des clés)
+
+Deuxième noyau de sonde, `read_keys_tg` : les 32 × HD octets contigus sont d'abord copiés en **mémoire de
+groupe** par une lecture coalescée (32 voies × 16 octets), puis chaque voie lit sa ligne **depuis la
+mémoire de groupe**, où un accès transposé ne coûte rien. Si ce noyau rejoint le plafond, le motif est
+coupable et le même préchargement se porte dans `attention_dec`.
+
+Place en mémoire de groupe : `qs` prend 2 Kio, `to[4][2][256]` en prend 8 ; il reste de la marge sur 32
+Kio, et 32 × 256 = 8 Kio de clés tiennent. À la frontière d'un bloc du cache les 32 positions ne sont plus
+contiguës : ce cas retombe sur le chemin actuel.
+
+Dans le moteur, le changement serait **sans effet sur les nombres** : les mêmes octets, déquantisés de la
+même façon, sommés dans le même ordre. La perplexité doit donc rester identique chiffre pour chiffre, au
+contexte 16 384 où le chemin est actif.
+
+### Étape 2b (si le frein est autour de la lecture)
+
+Alors c'est la chaîne du softmax, et la piste est de la casser : traiter **deux groupes de 32 positions en
+vol** par simdgroup, avec deux maximums et deux sommes courants réunis à la fin. Les lectures du second
+groupe peuvent alors partir pendant que le premier se calcule. Cela **change l'ordre des sommes**, donc le
+critère de justesse n'est pas l'identité au bit mais l'écart relatif inférieur à 1e-3, comme pour les
+étapes de sommation du chantier X9, avec un cas de réglage qui reproduit l'ordre actuel à l'identique.
+
+### Ce qui pourrait casser ailleurs
+
+- La sonde Metal n'est pas construite par le build de Gulliver : un noyau cassé n'arrête rien d'autre, mais
+  il faut penser à vérifier que son README reste vrai.
+- À l'étape 2a dans le moteur : la mémoire de groupe demandée monte ; si elle dépassait la limite, le
+  pipeline ne se créerait pas et le moteur retomberait sur le processeur sans rien dire d'autre qu'une
+  ligne de journal. À vérifier explicitement, pas à supposer.
+- `attention_part` (ancien chemin, `GULLIVER_OLD_DECODE=1`) partage la structure : le changement ne doit
+  pas le casser, et le test complet le couvre.
+
+### Relecture 1
+
+**Ajouté, et c'est un défaut qui aurait ruiné l'étape 1** : le plan ne disait pas sur **quel volume**
+d'octets la sonde lit. Si `read_keys` travaille sur un petit tampon, il le lira depuis le cache du GPU et
+affichera un débit fantaisiste qui ne dira rien du cache réel. Le volume doit être du même ordre que le
+cache d'écriture mesuré : **1224 Mio** chez Qwen3-4B à 16 384 tokens, 228 Mio par pas chez Gemma. On lit
+donc un tampon de l'ordre du gigaoctet, comme `read_only` le fait déjà pour établir son plafond.
+
+**Ajouté** : le plan mesurait l'hypothèse 1 et laissait l'hypothèse 2 (le travail en vol) sans mesure. Or
+la sonde la donne **gratuitement** : il suffit de lancer `read_keys` à deux tailles de grille, une avec
+32 groupes (l'occupation d'une couche à fenêtre de Gemma) et une avec 512 (celle de Qwen). L'écart entre
+les deux chiffre l'hypothèse 2 sans une ligne de code de plus.
+
+**Ajouté** : les deux modèles n'ont pas la même géométrie, et le plan l'ignorait. Gemma est
+`attention_dec_2_256` (REP = 2, HD = 256, PER = 8), Qwen est `attention_dec_4_128` (REP = 4, HD = 128,
+PER = 4). La sonde doit mesurer **les deux**, sinon elle répondra pour un seul des deux modèles. Cela
+corrige aussi l'étape 2a : la place en mémoire de groupe est de 8 Kio pour Gemma et de 4 Kio pour Qwen.
+
+**Changé** : le tableau des issues de l'étape 1 n'avait que deux lignes et laissait un trou entre 130 et
+220 Go/s. Ligne ajoutée : entre les deux, les deux freins comptent, et on attaque celui que la sonde
+chiffre le plus gros.
+
+### Relecture 2
+
+**Ajouté** : le noyau de sonde doit se protéger du compilateur. `read_only` le fait déjà avec son
+`if ((s.x ^ s.y ^ s.z ^ s.w) == 0x12345678u)` — une condition jamais vraie qui empêche d'effacer la
+lecture comme inutile. `read_keys` doit avoir le même garde-fou sur ses scores, sans quoi on mesurera un
+noyau vide et on en conclura, triomphalement, que lire les clés est gratuit.
+
+**Ajouté** : le relevé du pas 4 doit noter que `attention_dec` pèse **41,4 %** du pas chez Qwen3-4B et
+13,7 % chez Gemma. C'est ce qui justifie le chantier, et c'est Qwen qui en est le juge, non Gemma — les
+deux pas précédents ont porté sur Gemma seul, et il faut le dire pour ne pas croire à un progrès général.
+
+**Changé** : la description du pas 2b parlait de « deux groupes de 32 positions en vol » sans dire que
+cela **double la mémoire de registres** du noyau (deux jeux de `m`, `l` et `o[REP][PER]`). Chez Qwen,
+`o` fait déjà 4 × 4 = 16 floats par voie ; le doubler peut faire déborder les registres et réduire
+l'occupation — exactement ce qu'on cherchait à améliorer. À mesurer, pas à supposer, et c'est une raison
+de préférer l'étape 2a si la sonde laisse le choix.
+
+### Relecture 3
+
+**Ajouté, et c'est la leçon du pas 1** : il manquait de **chiffrer le gisement avant de coder**. Le pas 1
+a livré 0,82 ms là où le plan en espérait dix fois plus, parce que le gisement n'avait jamais été borné.
+Ici, la sonde le borne : si `read_keys` lit à X Go/s pour les mêmes octets, alors le temps plancher du
+noyau est connu, et le gain maximal du pas 4 est la différence entre le temps actuel et ce plancher. On
+écrit ce chiffre **avant** de toucher au moteur, et on ne code que s'il vaut la peine.
+
+**Ajouté** : ce qui se passe si l'étape 1 ne tranche pas. Si les deux freins comptent à peu près autant,
+on ne poursuit pas les deux : on prend la plus grosse part mesurée et on s'arrête là pour ce pas, le
+second frein devenant le pas 5. Un pas, un changement, une mesure.
+
+**Retiré** : la phrase du premier jet qui promettait que le changement de l'étape 2a serait « sans effet
+sur les nombres » a été trop vite. Elle n'est vraie que si le préchargement copie les octets **tels
+quels** et que la déquantisation reste au même endroit, dans le même ordre. C'est bien ce qui est prévu,
+mais la promesse doit être **vérifiée** par la perplexité au contexte 16 384 et non énoncée d'avance —
+l'erreur du pas 2 était précisément d'avoir vérifié la justesse là où le code changé ne tournait pas.
+
+**Changé** : le critère de l'étape 1 demandait « le même volume d'octets que `read_only` ». Formulé ainsi,
+il laissait passer une comparaison entre deux tampons de tailles différentes. Il devient : `read_keys` et
+`read_only` lisent **le même tampon**, dans la même séance, et leurs débits sont calculés sur le même
+compte d'octets.
+
+### Étape 1, le résultat (9 décembre) : les trois hypothèses tombent, et le gisement se chiffre
+
+Sonde autonome `macos/metal-sonde/att_probe.swift` + `att_kernels.metal`, tampon de 1224 Mio (le cache
+d'écriture de Qwen3-4B à 16 384 tokens), trois essais après un tour de chauffe, charge 1,64 :
+
+| | HD 256, REP 2 (Gemma 3) | HD 128, REP 4 (Qwen3) |
+|---|---|---|
+| `read_ref`, coalescé pur (plafond du tampon) | 290,2 Go/s | 277,6 Go/s |
+| `read_keys`, le motif du moteur, 4 simdgroups, 128 groupes | 232,0 | **277,9** |
+| `read_keys`, le motif du moteur, 4 simdgroups, 2048 groupes | **235,1** | **290,9** |
+| `read_keys_tg`, les lignes par la mémoire de groupe | 183,2 | 252,9 |
+| **`attention_dec` dans le moteur** | **129** | **148** |
+
+**Hypothèse 1 (le motif transposé) : réfutée.** Lire les clés une ligne par voie, les déquantiser et en
+faire les produits scalaires atteint **le plafond de la puce** : 290,9 Go/s chez Qwen, soit 105 % de la
+lecture coalescée pure. La transposition ne coûte rien, et l'explication est celle que la relecture 1
+avait vue sans y croire assez : les 32 lignes d'une itération sont contiguës, le cache du cœur les sert.
+
+**Et l'étape 2a est morte avant d'avoir touché le moteur** : `read_keys_tg`, le préchargement en mémoire
+de groupe que le plan prévoyait d'y porter, est **plus lent de 13 à 22 %**. Il ajoute deux barrières et
+une copie pour résoudre un problème qui n'existe pas. C'est exactement ce que l'étape 1 devait éviter —
+et sans elle, ce préchargement aurait été écrit dans le moteur, mesuré, puis jeté.
+
+**Hypothèse 2 (le travail en vol) : réelle, mais mineure ici.** Passer de 32 à 128 groupes rapporte
+beaucoup à petit volume, et presque rien à 1224 Mio (228,2 → 235,1 chez Gemma, 227,4 → 277,9 chez Qwen) :
+le volume lui-même suffit à occuper la puce. Elle ne peut donc pas expliquer l'écart du moteur.
+
+**Hypothèse 3 (ce que le noyau fait autour) : c'est elle, par élimination et par l'écart.** Le noyau de
+sonde fait les mêmes lectures et les mêmes produits scalaires que le moteur, et va **deux fois plus
+vite**. La différence tient dans ce que la sonde ne fait pas : le softmax en ligne, la boucle des valeurs
+avec ses `simd_shuffle`, et la réunion des simdgroups.
+
+**Le gisement, chiffré avant de coder** (ce que la relecture 3 exigeait) :
+
+| Modèle | octets d'un pas | plancher à la vitesse de la sonde | `attention_dec` réel | à prendre |
+|---|---|---|---|---|
+| Qwen3-4B | 1224 Mio | 4,41 ms | 8,354 ms | **3,95 ms, soit 47 % du noyau et 19 % du pas** |
+| Gemma 3 4B | 228 Mio | 0,97 ms | 1,840 ms | **0,87 ms, soit 47 % du noyau et 6,5 % du pas** |
+
+C'est plus que les pas 1 et 2 réunis, et cela justifie de continuer. Mais « ce que le noyau fait autour »
+n'est pas encore une cause : c'est un sac qui contient le softmax, les valeurs et la réunion. Avant
+d'écrire une ligne dans le moteur, la sonde doit dire **lequel des trois** coûte, en ajoutant des paliers :
+clés seules (fait), clés + softmax en ligne, puis clés + softmax + valeurs. Trois chiffres, et la cause
+est nommée au lieu d'être supposée.
+
+### Les paliers : quatre hypothèses de plus, quatre réfutations (9 décembre)
+
+On a ajouté à la sonde, un à un, tout ce que le vrai noyau fait et qu'elle ne faisait pas. Tampon de
+1224 Mio, trois essais après chauffe, charge 1,5 à 1,6. Les temps sont ceux du noyau, en ms :
+
+| Palier | HD 256, REP 2 | HD 128, REP 4 |
+|---|---|---|
+| les clés seules | 5,38 | 4,41 |
+| + le softmax en ligne | 5,41 (**+0,6 %**) | 4,48 (**+1,6 %**) |
+| + les valeurs sur les lignes des clés | 5,56 | 8,93 |
+| + les valeurs dans un slab à part | 9,25 | 9,90 |
+| + l'épilogue (réunion, barrières, écriture des parties) | 9,30 (**+0,5 %**) | 10,13 (**+2,9 %**) |
+| + le découpage en 36 lancements, un par couche | 9,75 (**+4,8 %**) | 11,10 (**+9,6 %**) |
+| **soit, en débit** | **263,3 Go/s** | **231,3 Go/s** |
+| **le moteur, pour le même travail** | **129 Go/s** | **148 Go/s** |
+
+Ce tableau coûte quatre hypothèses :
+
+- **le softmax en ligne est gratuit** (0,6 et 1,6 %). La chaîne de dépendances que le pas 3 désignait comme
+  la suite logique ne coûte rien : le compilateur lance bien les lectures d'avance. L'étape 2b du plan,
+  qui prévoyait de casser cette chaîne en mettant deux groupes de positions en vol, **n'a plus d'objet** ;
+- **l'épilogue est gratuit** (0,5 et 2,9 %), même à 256 positions par groupe, c'est-à-dire deux itérations
+  utiles seulement. L'intuition qui disait « le prologue et l'épilogue ne sont amortis sur rien » était
+  fausse, et elle est réfutée à l'endroit exact où elle se prétendait la plus forte ;
+- **la longueur du travail d'un groupe ne compte presque pas** : de 128 à 16 384 positions par groupe, le
+  temps bouge de 5 % (mesuré à part). Cela recoupe le balayage du pas 2, qui trouvait 128 à peine meilleur
+  que 256 ;
+- **le découpage par couche coûte peu** (4,8 et 9,6 %), et ce coût-là est le seul des quatre qui soit réel.
+
+Et une erreur de lecture de la mienne, corrigée par une mesure de contrôle : au premier jet des paliers,
+les valeurs se lisaient **sur les mêmes lignes que les clés**, donc le cache les servait gratuitement, et
+le palier 3 affichait un débit de 326 Go/s — au-dessus du plafond de la puce, ce qui est impossible et
+aurait dû m'arrêter aussitôt. Les faire lire dans une autre zone du tampon, comme le slab séparé du
+moteur, a porté Qwen de 8,93 à 9,90 ms. **Un débit supérieur au plafond n'est jamais un bon résultat :
+c'est une mesure fausse.**
+
+### Où en est le pas 4, et ce qui reste
+
+Le gisement est confirmé et il est gros :
+
+| Modèle | la sonde, tout compris | le moteur | à prendre |
+|---|---|---|---|
+| Qwen3-4B | 231,3 Go/s → 5,29 ms pour 1224 Mio | 8,354 ms | **3,06 ms, 37 % du noyau, 15 % du pas** |
+| Gemma 3 4B | 263,3 Go/s → 0,87 ms pour 228 Mio | 1,840 ms | **0,97 ms, 53 % du noyau, 7 % du pas** |
+
+Mais **la cause n'est pas nommée**, et il serait malhonnête de coder quoi que ce soit dans le moteur avant
+qu'elle le soit : les six hypothèses essayées jusqu'ici ont toutes été réfutées, et chacune aurait donné
+un changement inutile, voire nuisible — `read_keys_tg` était 13 à 22 % plus lent que ce qu'il prétendait
+améliorer.
+
+Il reste **une** différence structurelle entre la sonde et le moteur, et c'est donc elle qu'il faut
+mesurer au pas 5 : **l'indirection par la table des blocs**. Dans le moteur, le cache est paginé en blocs
+de 256 positions, l'adresse de chaque ligne passe par `table[p / a.positions]`, la boucle des valeurs
+ajoute deux `simd_shuffle` par position pour diffuser le bloc et la ligne, et surtout **les blocs d'une
+même couche ne sont pas contigus en mémoire** : le pool les attribue au fil du prompt, donc entrelacés
+entre les 36 couches. La sonde, elle, lit un tampon d'un seul tenant. C'est la seule chose qui reste, et
+la mesure est claire : donner à la sonde une table de blocs dispersés, et voir.
+
+**Ce que le pas 4 livre donc** : aucun changement du moteur, et c'est le bon résultat. Il livre la sonde
+(`macos/metal-sonde/att_probe.swift`, `att_kernels.metal`), qui a réfuté six hypothèses en une séance
+sans toucher une ligne de Gulliver, et un gisement chiffré de 37 à 53 % du noyau d'attention. Les deux pas
+précédents ont rapporté 0,82 et 0,64 ms sur Gemma ; celui-là dit où sont les 0,97 ms suivantes, et
+interdit six façons de les chercher.

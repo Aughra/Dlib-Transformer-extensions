@@ -4,6 +4,37 @@
 
 ## État actuel
 
+- **2026-12-09, pas 4 : la sonde du cache d'attention réfute six explications, et aucun code n'est livré —
+  c'est le bon résultat.** Les 9.1.2 et 9.1.3 avaient traité la **forme** du travail de l'attention sans
+  toucher à son débit : `attention_dec` restait à **129 Go/s** chez Gemma 3 et **148** chez Qwen3-4B pour
+  un plafond de puce de **290**. Plutôt que d'écrire une septième tentative, on a mesuré **hors du
+  moteur** : une sonde autonome (`macos/metal-sonde/att_probe.swift`, `att_kernels.metal`, aucun modèle
+  ouvert, aucune justesse en jeu) reproduit la boucle du noyau sur un tampon de 1224 Mio, puis on lui
+  ajoute **une à une** les parties du vrai noyau. **Six hypothèses réfutées** : la déquantisation du cache
+  (au plus 4 %), le motif transposé des clés (**290,8 Go/s, soit au plafond**), le préchargement des lignes
+  en mémoire de groupe (**13 à 22 % plus lent** — et il était écrit dans le plan, donc il aurait été livré),
+  la chaîne du softmax en ligne (+0,6 et +1,6 %), l'épilogue non amorti (+0,5 et +2,9 %, même à deux
+  itérations par groupe), les groupes trop courts (5 % de 128 à 16 384 positions). Seul coût réel : les
+  **36 lancements**, un par couche (+4,8 et +9,6 %). **Le gisement, chiffré avant de coder** : la sonde
+  refait tout le travail du noyau à 231 à 263 Go/s, donc il reste **3,06 ms chez Qwen3-4B** (37 % du
+  noyau, 15 % du pas) et **0,97 ms chez Gemma 3** (53 % du noyau, 7 % du pas) — plus que les 9.1.2 et
+  9.1.3 réunies. **Aucun incrément de version** : rien n'a changé dans `gulliver/` (`git status` vérifié).
+  **Prochain pas, et c'est la seule différence qui reste entre la sonde et le moteur** : l'**indirection
+  par la table des blocs**. Le cache est paginé en blocs de 256 positions dont l'adresse passe par
+  `table[p / a.positions]`, la boucle des valeurs ajoute deux `simd_shuffle` par position, et surtout le
+  pool attribue les blocs **au fil du prompt**, donc entrelacés entre les 36 couches au lieu d'être
+  contigus — là où la sonde lit un tampon d'un seul tenant. La mesure : donner à la sonde une table de
+  blocs dispersés, et voir. **Trois leçons de méthode** : (1) le **contrôle de justesse du moteur** a
+  renvoyé la première sonde au processeur, à juste titre (63 % d'écart sur les logits) — les temps relevés
+  étaient ceux du processeur et les rapports GPU vides ; il a fallu le neutraliser **dans la sonde seule**,
+  code jetable non commité ; (2) un **débit supérieur au plafond de la puce** (326 Go/s pour 289) n'est
+  jamais un bon résultat mais une mesure fausse — les valeurs étaient lues sur les mêmes lignes que les
+  clés, donc servies par le cache ; (3) quand la machine est **partagée** avec d'autres sessions, le pas
+  d'écriture complet est inexploitable (+32 % de dérive) mais le **temps GPU du noyau** reste bon (+3,4 %),
+  parce qu'il est pris par horodatage sur le GPU. Plan, paliers et réserves :
+  `logs/plan-attention-ecriture.md` ; mesure 80 des notes pour l'auteur ; section du 9 décembre de
+  `docs/mesures/tests-de-vitesse.md` ; mode d'emploi dans `macos/metal-sonde/README.md`.
+
 - **2026-12-09 : Gulliver 9.1.3 — l'attention d'une couche à fenêtre glissante travaillait à un seizième de
   son parallélisme, et la réunion de ses parties lisait faux.** Suite du pas 1 (9.1.2), qui avait désigné
   l'attention comme premier poste d'une étape d'écriture sans expliquer son débit. **La cause, trouvée dans

@@ -1,3 +1,34 @@
+## 2026-12-09 — Mesurer pourquoi l'attention de l'écriture lit à la moitié du plafond, et réfuter six explications
+
+- **Quoi** : une sonde autonome du motif de lecture du cache d'attention, hors du moteur, qui reproduit la
+  boucle de `attention_dec` sur un tampon de 1224 Mio puis lui ajoute une à une les parties du vrai noyau.
+  Elle établit que le noyau tourne à **la moitié** de ce que sa structure permet (129 Go/s chez Gemma 3 et
+  148 chez Qwen3-4B contre 231 à 263 pour la sonde, plafond de la puce 290), et elle **réfute six
+  explications** : la déquantisation du cache (au plus 4 %), le motif transposé des clés (au plafond,
+  290,8 Go/s), le préchargement en mémoire de groupe (13 à 22 % **plus lent**), la chaîne du softmax en
+  ligne (+0,6 et +1,6 %), l'épilogue non amorti (+0,5 et +2,9 %), les groupes trop courts (5 %). Seul coût
+  réel trouvé : les 36 lancements, un par couche (+4,8 et +9,6 %). **Aucun changement du moteur, donc
+  aucun incrément de version** : le préchargement en mémoire de groupe était écrit dans le plan et aurait
+  été livré sans cette mesure.
+- **Fichiers** : `macos/metal-sonde/att_probe.swift` et `macos/metal-sonde/att_kernels.metal` (neufs),
+  `macos/metal-sonde/README.md`, `logs/plan-attention-ecriture.md`, `docs/mesures/tests-de-vitesse.md`,
+  `docs/notes-pour-l-auteur.md` (mesure 80), `logs/reprise.md`.
+- **Pourquoi** : les deux gains de la journée (9.1.2 et 9.1.3) ont porté sur la forme du travail sans
+  toucher au débit ; il fallait nommer la cause avant d'écrire une septième tentative. La sonde chiffre
+  aussi le gisement : **3,06 ms chez Qwen3-4B** (37 % du noyau, 15 % du pas) et **0,97 ms chez Gemma 3**
+  (53 % du noyau, 7 % du pas), plus que les deux gains de la journée réunis.
+- **Étapes** : plan du pas 4 relu trois fois (`logs/plan-attention-ecriture.md`), avec les issues écrites
+  **avant** les chiffres ; sonde de la déquantisation posée puis **retirée** du moteur (code jetable, non
+  commité, `git status` vérifié vide sur `gulliver/`) ; sonde autonome compilée et mesurée en six paliers,
+  trois essais après chauffe, charge relevée ; documents mis à jour ; commit et push.
+- **Trois leçons de méthode, payées en séance** : (1) le **contrôle de justesse du moteur** a renvoyé la
+  première sonde au processeur, à juste titre — les temps relevés étaient ceux du processeur et les
+  rapports GPU vides ; il a fallu le neutraliser dans la sonde seule ; (2) un **débit supérieur au plafond
+  de la puce** (326 Go/s pour un plafond de 289) n'est jamais un bon résultat mais une mesure fausse : les
+  valeurs étaient lues sur les mêmes lignes que les clés, donc servies par le cache ; (3) quand la machine
+  est **partagée** avec d'autres sessions, le pas d'écriture complet est inexploitable (+32 % de dérive)
+  mais le **temps GPU du noyau** reste bon (+3,4 %), parce qu'il est pris par horodatage sur le GPU.
+
 ## 2026-12-09 — Gulliver 9.1.3 : faire partir les parties de l'attention du début de la fenêtre glissante
 
 - **Quoi** : le pas 2 du chantier de vitesse, qui cherchait pourquoi l'attention d'une étape d'écriture ne lit

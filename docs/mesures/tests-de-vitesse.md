@@ -107,6 +107,50 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, la sonde du cache d'attention : le noyau tourne à la moitié de ce que sa structure permet
+
+Les deux gains de la journée (9.1.2 et 9.1.3) ont porté sur la **forme** du travail de l'attention, et
+`attention_dec` reste à **129 Go/s** chez Gemma 3 et **148** chez Qwen3-4B, pour un plafond de puce de
+290 Go/s. Pour savoir pourquoi, on a mesuré hors du moteur, avec une sonde neuve
+(`macos/metal-sonde/att_probe.swift`) : elle reproduit la boucle du noyau sur un tampon de 1224 Mio, puis
+on lui ajoute une à une les parties du vrai noyau. Aucun modèle, aucune justesse en jeu, aucun risque.
+
+| | HD 256, REP 2 (Gemma 3 4B) | HD 128, REP 4 (Qwen3-4B) |
+|---|---|---|
+| lecture coalescée pure (plafond du tampon) | 290,9 Go/s | 289,5 Go/s |
+| les clés, dans le motif exact du moteur | 235,1 | **290,8** |
+| les clés par la mémoire de groupe (préchargement) | 183,2 | 252,9 |
+| tout : clés, softmax, valeurs à part, épilogue, 36 lancements | 263,3 | 231,3 |
+| **`attention_dec` dans le moteur** | **129** | **148** |
+
+**Six hypothèses réfutées en une séance**, chacune à l'endroit où elle se croyait la plus forte :
+
+| Hypothèse | Mesure | Verdict |
+|---|---|---|
+| la déquantisation du cache coûte | noyau lancé sans lire les échelles (résultat faux, temps seul lu) | au plus 4 % : **non** |
+| le motif transposé des clés coûte | le motif du moteur atteint 290,8 Go/s | **non**, il est au plafond |
+| précharger les lignes en mémoire de groupe aiderait | 13 à 22 % **plus lent** | **non**, et le changement était prévu au plan |
+| la chaîne du softmax en ligne freine | +0,6 et +1,6 % | **non**, gratuite |
+| l'épilogue n'est amorti sur rien | +0,5 et +2,9 %, même à deux itérations par groupe | **non**, gratuit |
+| les groupes sont trop courts | de 128 à 16 384 positions par groupe : 5 % d'écart | **non** |
+
+Ce qui coûte un peu : le découpage en 36 lancements, un par couche (+4,8 et +9,6 %).
+
+**Le gisement, chiffré** : la sonde fait tout le travail du noyau et va deux fois plus vite. Il reste donc
+**3,06 ms à prendre chez Qwen3-4B** (37 % du noyau, 15 % du pas d'écriture) et **0,97 ms chez Gemma 3**
+(53 % du noyau, 7 % du pas). C'est plus que les deux gains de la journée réunis.
+
+**La cause n'est pas encore nommée**, et aucun changement n'a été livré pour cela : il reste une seule
+différence entre la sonde et le moteur, l'**indirection par la table des blocs** du cache, paginé en
+blocs de 256 positions que le pool attribue au fil du prompt, donc entrelacés entre les 36 couches au
+lieu d'être contigus. C'est la mesure du prochain pas.
+
+**Une mesure fausse, repérée et corrigée en séance** : au premier jet, la sonde lisait les valeurs sur les
+mêmes lignes que les clés, donc le cache les servait, et elle affichait 326 Go/s — **au-dessus du plafond
+de la puce**, ce qui est impossible. Un débit supérieur au plafond n'est jamais un bon résultat.
+
+---
+
 ## Le 9 décembre (Gulliver 9.1.3) : l'attention d'une couche à fenêtre glissante travaillait à un seizième de son parallélisme
 
 Suite du relevé par noyau de la section ci-dessous, qui avait désigné l'attention comme premier poste d'une étape d'écriture. Il restait à savoir **pourquoi** elle ne lit qu'à 37 à 56 % du plafond de la puce quand les produits par les poids y sont à 100 %. Deux pas y ont répondu en partie, et le second a trouvé la cause chez les modèles à fenêtre glissante.

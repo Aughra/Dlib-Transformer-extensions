@@ -1,0 +1,147 @@
+// Copyright (C) 2026  papy cyber
+//
+// Sonde du motif de lecture du cache d'attention (chantier Vitesse, pas 4).  Programme autonome : il
+// n'ouvre aucun modèle et ne dépend pas du moteur.  Il alloue un tampon de la taille d'un cache
+// d'écriture réel, le fait lire par les noyaux d'att_kernels.metal, et donne leurs débits en Go/s.
+//
+//   build/att-sonde macos/metal-sonde/att_kernels.metal [Mio] [essais]
+import Foundation
+import Metal
+
+let args = CommandLine.arguments
+guard args.count >= 2 else {
+    FileHandle.standardError.write("usage: att-sonde <att_kernels.metal> [Mio] [essais]\n".data(using: .utf8)!)
+    exit(2)
+}
+let mib = args.count > 2 ? Int(args[2]) ?? 1224 : 1224
+let tries = args.count > 3 ? Int(args[3]) ?? 3 : 3
+
+let dev = MTLCreateSystemDefaultDevice()!
+let q = dev.makeCommandQueue()!
+let src = try String(contentsOfFile: args[1], encoding: .utf8)
+let lib = try dev.makeLibrary(source: src, options: nil)
+print("GPU \(dev.name), mémoire de groupe \(dev.maxThreadgroupMemoryLength / 1024) Kio")
+
+struct Args { var rows: UInt32; var scales: UInt32; var per_group: UInt32 }
+
+// Un tampon de `mib` Mio : des lignes de HD octets, puis leurs échelles (une par 32 éléments).
+func makeCache(hd: Int) -> (MTLBuffer, Int, Int) {
+    let rows = (mib * 1024 * 1024) / (hd + hd / 32 * 2)
+    let bytes = rows * hd + rows * (hd / 32) * 2
+    let buf = dev.makeBuffer(length: bytes, options: .storageModeShared)!
+    // De quoi lire : des octets variés, et des échelles en demi-précision qui ne soient pas nulles.
+    let p = buf.contents().bindMemory(to: UInt8.self, capacity: bytes)
+    for i in 0..<(rows * hd) { p[i] = UInt8((i * 37 + 11) & 0xff) }
+    let s = buf.contents().advanced(by: rows * hd).bindMemory(to: UInt16.self, capacity: rows * (hd / 32))
+    for i in 0..<(rows * (hd / 32)) { s[i] = 0x3000 }   // 0,125 en half
+    return (buf, rows, rows * hd)
+}
+
+let outb = dev.makeBuffer(length: 256 * 1024 * 1024, options: .storageModeShared)!
+var qb: [Int: MTLBuffer] = [:]
+for hd in [128, 256] {
+    let b = dev.makeBuffer(length: 8 * hd * 4, options: .storageModeShared)!
+    let p = b.contents().bindMemory(to: Float.self, capacity: 8 * hd)
+    for i in 0..<(8 * hd) { p[i] = Float((i % 17)) * 0.01 - 0.08 }
+    qb[hd] = b
+}
+
+// Un lancement : `groups` groupes de SGS simdgroups, chacun prenant sa tranche de lignes.
+func run(_ name: String, hd: Int, sgs: Int, groups: Int, buf: MTLBuffer, rows: Int, scales: Int,
+         perGroup: Int = 0, slices: Int = 1) -> Double {
+    guard let fn = lib.makeFunction(name: name) else { print("  \(name) : absent"); return 0 }
+    let pipe = try! dev.makeComputePipelineState(function: fn)
+    var best = Double.greatestFiniteMagnitude
+    var a = Args(rows: UInt32(rows), scales: UInt32(scales),
+        per_group: UInt32(perGroup > 0 ? perGroup : (rows + groups - 1) / groups))
+    // Un tour de chauffe : sur un tampon neuf, le premier lancement paie la migration des pages et
+    // donnerait un débit deux fois trop bas (constaté le 9 décembre sur le premier noyau de chaque HD).
+    for essai in 0..<(tries + 1) {
+        let cb = q.makeCommandBuffer()!
+        let enc = cb.makeComputeCommandEncoder()!
+        // slices : le moteur lance ce noyau une fois par couche ; on imite ce découpage.
+        for _ in 0..<slices {
+            enc.setComputePipelineState(pipe)
+            enc.setBuffer(buf, offset: 0, index: 0)
+            enc.setBuffer(qb[hd]!, offset: 0, index: 1)
+            enc.setBuffer(outb, offset: 0, index: 2)
+            enc.setBytes(&a, length: 12, index: 3)
+            enc.dispatchThreadgroups(MTLSize(width: max(1, groups / slices), height: 1, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: sgs * 32, height: 1, depth: 1))
+        }
+        enc.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        if essai > 0 { best = min(best, (cb.gpuEndTime - cb.gpuStartTime) * 1000.0) }
+    }
+    return best
+}
+
+for hd in [256, 128] {
+    let rep = hd == 256 ? 2 : 4
+    let (buf, rows, scales) = makeCache(hd: hd)
+    let bytes = rows * hd + rows * (hd / 32) * 2
+    print(String(format: "\n== HD %d, REP %d : %d lignes, %.0f Mio ==", hd, rep, rows,
+        Double(bytes) / 1048576.0))
+    // La référence coalescée, sur le même tampon.
+    let tr = run("read_ref", hd: hd, sgs: 8, groups: 2048, buf: buf, rows: rows, scales: scales)
+    print(String(format: "  read_ref (coalescé, référence)   %7.2f ms -> %6.1f Go/s", tr,
+        Double(scales) / tr / 1e6))
+    // Le motif du moteur, à plusieurs occupations.
+    for sgs in (hd == 256 ? [4, 2] : [4]) {
+        for groups in [32, 128, 512, 2048] {
+            let t = run("read_keys_\(rep)_\(hd)_\(sgs)", hd: hd, sgs: sgs, groups: groups, buf: buf,
+                rows: rows, scales: scales)
+            if t > 0 {
+                print(String(format: "  read_keys  %d simdgroups, %4d groupes  %7.2f ms -> %6.1f Go/s",
+                    sgs, groups, t, Double(bytes) / t / 1e6))
+            }
+        }
+    }
+    // Les paliers : clés seules (ci-dessus), puis + le softmax en ligne, puis + les valeurs.
+    for (nom, note, mult) in [("read_keys_sm", "clés + softmax", 1), ("read_keys_full", "clés + softmax + valeurs", 2)] {
+        for groups in [128, 512, 2048] {
+            let t = run("\(nom)_\(rep)_\(hd)_4", hd: hd, sgs: 4, groups: groups, buf: buf,
+                rows: rows, scales: scales)
+            if t > 0 {
+                print(String(format: "  %-26s %4d groupes %7.2f ms -> %6.1f Go/s", (note as NSString).utf8String!,
+                    groups, t, Double(bytes * mult) / t / 1e6))
+            }
+        }
+    }
+    // Le point décisif : la longueur du travail d'un groupe.  Le moteur donne part_len positions à
+    // chaque groupe (256 par défaut, 128 pour une couche à fenêtre), soit deux itérations à 128 fils ;
+    // la sonde en donnait des milliers.  On refait donc le palier 3 à la longueur du moteur.
+    // Le découpage par couche : 36 lancements d'un trente-sixième du volume, dans le même encodeur.
+    for sl in [1, 36] {
+        let per = 256
+        let g = (rows + per - 1) / per
+        let t = run("read_keys_full_\(rep)_\(hd)_4", hd: hd, sgs: 4, groups: g, buf: buf,
+            rows: rows, scales: scales, perGroup: per | (1 << 31) | (1 << 30), slices: sl)
+        if t > 0 {
+            print(String(format: "  tout + épilogue, %2d lancement(s) %7.2f ms -> %6.1f Go/s", sl, t,
+                Double(bytes * 2) / Double(sl == 1 ? 1 : 1) / t / 1e6))
+        }
+    }
+    for per in [256] {
+        for (sep, note) in [(1 << 31, "valeurs à part"), ((1 << 31) | (1 << 30), "valeurs à part + épilogue")] {
+            let g = (rows + per - 1) / per
+            let t = run("read_keys_full_\(rep)_\(hd)_4", hd: hd, sgs: 4, groups: g, buf: buf,
+                rows: rows, scales: scales, perGroup: per | sep)
+            if t > 0 {
+                print(String(format: "  tout, %5d par groupe, %-32s %7.2f ms", per,
+                    (note as NSString).utf8String!, t))
+            }
+        }
+    }
+    // Le même motif, les lignes passant par la mémoire de groupe.
+    let sgs = hd == 256 ? 2 : 4
+    for groups in [32, 128, 512, 2048] {
+        let t = run("read_keys_tg_\(rep)_\(hd)_\(sgs)", hd: hd, sgs: sgs, groups: groups, buf: buf,
+            rows: rows, scales: scales)
+        if t > 0 {
+            print(String(format: "  read_keys_tg %d simdgroups, %4d groupes %7.2f ms -> %6.1f Go/s",
+                sgs, groups, t, Double(bytes) / t / 1e6))
+        }
+    }
+}

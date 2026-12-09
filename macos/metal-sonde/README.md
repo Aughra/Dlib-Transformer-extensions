@@ -77,3 +77,50 @@ build/nax-sonde macos/metal-sonde/nax_kernels.metal 512 9728 2560 20
 | Noyau naïf `simdgroup_matrix` | 66 à 68 ms | 0,4 Tflop/s | 5,24e-6 |
 
 MPS et le noyau des accélérateurs donnent exactement le même écart : **MPS passe déjà par les accélérateurs du M5**. Les produits des prompts de Gulliver y sont donc déjà ; l'écart avec MLX en lecture est ailleurs (voir `docs/mesures/tests-de-vitesse.md`).
+
+---
+
+## `att_probe.swift` et `att_kernels.metal` : le motif de lecture du cache d'attention
+
+Programme autonome, ajouté le 9 décembre 2026 pour le chantier Vitesse. Il n'ouvre **aucun modèle** et ne
+dépend pas du moteur : il alloue un tampon de la taille d'un cache d'écriture réel, et y fait tourner des
+copies de la boucle de `attention_dec()` auxquelles on ajoute une à une les parties du vrai noyau. Le but
+est de savoir à quel débit cette lecture-là **peut** aller, et donc ce qu'il reste à prendre dans le
+moteur, sans rien y changer ni risquer sa justesse.
+
+```sh
+swiftc -O -o build/att-sonde macos/metal-sonde/att_probe.swift
+build/att-sonde macos/metal-sonde/att_kernels.metal 1224 3     # 1224 Mio, 3 essais
+```
+
+Le premier argument est la taille du tampon en Mio (1224 = le cache de Qwen3-4B à 16 384 tokens), le
+second le nombre d'essais, dont on garde le meilleur. Un **tour de chauffe** précède toujours la mesure :
+sur un tampon neuf, le premier lancement paie la migration des pages et donne un débit deux fois trop bas.
+
+Les noyaux, du plus nu au plus complet :
+
+| Noyau | Ce qu'il fait |
+|---|---|
+| `read_ref` | lecture coalescée pure, la référence du tampon |
+| `read_keys` | le motif du moteur : une voie prend une position et lit sa ligne de clé entière |
+| `read_keys_tg` | le même, les 32 lignes passant d'abord en mémoire de groupe par une lecture coalescée |
+| `read_keys_sm` | `read_keys` plus le softmax en ligne (maximum et somme courants) |
+| `read_keys_full` | tout le noyau : clés, softmax, valeurs ; bit 31 de `per_group` = valeurs dans un slab à part, bit 30 = épilogue (réunion des simdgroups et écriture des parties) |
+
+Chaque noyau porte un garde-fou (une comparaison jamais vraie sur son résultat) : sans lui, le compilateur
+a le droit d'effacer la lecture comme inutile, et l'on mesurerait un noyau vide.
+
+Relevé du 9 décembre 2026 sur le Mac mini M5 Pro (20 cœurs GPU), tampon de 1224 Mio, charge 1,5 :
+
+| | HD 256, REP 2 (Gemma 3 4B) | HD 128, REP 4 (Qwen3-4B) |
+|---|---|---|
+| `read_ref`, coalescé pur | 290,9 Go/s | 289,5 Go/s |
+| `read_keys`, le motif du moteur | 235,1 | **290,8** |
+| `read_keys_tg`, par la mémoire de groupe | 183,2 | 252,9 |
+| tout, valeurs à part, épilogue, 36 lancements | 263,3 | 231,3 |
+| **`attention_dec` dans le moteur** | **129** | **148** |
+
+Ce que la sonde a établi : le motif transposé des clés ne coûte rien, le préchargement en mémoire de
+groupe est **plus lent**, le softmax en ligne et l'épilogue sont gratuits, et le noyau du moteur tourne
+donc à **la moitié** de ce que sa propre structure permet. Le détail des six hypothèses réfutées est dans
+[logs/plan-attention-ecriture.md](../../logs/plan-attention-ecriture.md).
