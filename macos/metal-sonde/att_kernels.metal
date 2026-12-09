@@ -22,6 +22,13 @@ struct att_probe_args
     uint scales;      // décalage des échelles, en octets, depuis le début du tampon
     uint per_group;   // lignes confiées à un groupe, plus les drapeaux des bits 29 à 31
     uint positions;   // positions par bloc du cache (256 dans le moteur)
+    /*
+        Première ligne confiée au groupe 0 (pas 8, 2026-12-09).  Le moteur lance ce noyau une fois par
+        couche, et chaque couche lit *un autre* cache ; la sonde, elle, redispatchait la même grille, donc
+        ses lancements relisaient tous la même zone, assez petite pour être servie par le cache de dernier
+        niveau.  row0 donne à chaque lancement sa propre tranche.  À 0, le noyau est celui d'avant.
+    */
+    uint row0;
 };
 
 // Lecture coalescée pure, sur le même tampon : la référence.
@@ -208,7 +215,7 @@ kernel void read_keys_full(device const uchar* ks [[buffer(0)]], device const fl
     // (vf[4][PER]) : douze floats de registres en moins par voie chez Qwen, une latence moins masquée.
 
     const uint vshift = (a.per_group & 0x80000000u) != 0 ? a.rows / 2 : 0u;
-    const uint p0 = tg.x * per;
+    const uint p0 = (a.row0 + tg.x) * per;
     const uint p1 = min(a.rows, p0 + per);
     const uint e0 = lane * PER;
     float m[REP], l[REP], o[REP][PER];

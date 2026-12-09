@@ -123,6 +123,44 @@ Relevé du 9 décembre 2026 sur le Mac mini M5 Pro (20 cœurs GPU), tampon de 12
 | **`attention_dec` dans le moteur** | **129** | **148** |
 
 Ce que la sonde a établi : le motif transposé des clés ne coûte rien, le préchargement en mémoire de
-groupe est **plus lent**, le softmax en ligne et l'épilogue sont gratuits, et le noyau du moteur tourne
-donc à **la moitié** de ce que sa propre structure permet. Le détail des six hypothèses réfutées est dans
-[logs/plan-attention-ecriture.md](../../logs/plan-attention-ecriture.md).
+groupe est **plus lent**, le softmax en ligne et l'épilogue sont gratuits.
+
+> **Attention, le relevé ci-dessus mesure un régime que le moteur ne peut pas atteindre.** Il conclut que
+> le noyau du moteur tourne à la moitié de ce que sa structure permet : **c'est faux**, et la faute était
+> dans la sonde. Voir ci-dessous.
+
+### La géométrie du dispatch (correction du 9 décembre au soir)
+
+Deux défauts trouvés en relisant l'instrument avant de s'en servir de nouveau :
+
+1. **Les lancements relisaient la même zone.** Le pilote dispatchait `slices` fois la même grille avec les
+   mêmes arguments, et la ligne de départ d'un groupe était `tg.x * per` : `tg.x` repartant de 0, les
+   36 lancements lisaient tous le même trente-sixième du tampon, assez petit pour être servi en partie par
+   le cache de dernier niveau. Le champ **`row0`** d'`att_probe_args` donne désormais à chaque lancement sa
+   propre tranche (`distinct: true` dans `run`). À `row0 = 0`, les noyaux sont ceux d'avant.
+2. **Le palier « clés + softmax + valeurs » était muet** depuis l'ajout des positions d'avance : il
+   appelait `read_keys_full_<rep>_<hd>_4`, un nom qui n'existe plus, et la sonde affichait « absent ».
+
+Et surtout, **tous** les paliers avaient été pris dans le même régime : un lancement balayant 1,2 Gio avec
+36 700 groupes. Le moteur fait l'inverse — **36 lancements de 512 groupes** (parts × têtes de clés) sur
+32 Mio chacun, soit 0,21 ms de travail par couche pour 20 cœurs. Le palier « la géométrie du moteur » le
+reproduit, en quatre cas qui séparent les causes :
+
+| Cas (Qwen3-4B, HD 128, REP 4) | Temps | Débit |
+|---|---|---|
+| 34 lancements de 512 groupes, zones **distinctes** (le moteur) | 7,09 ms | **171,0 Go/s** |
+| 34 lancements, la même zone (l'ancien palier) | 6,95 ms | 174,5 Go/s |
+| **1** lancement de 512 groupes (une couche seule) | 0,21 ms | 171,7 Go/s |
+| 1 lancement, tout le tampon (l'ancien régime) | 12,27 ms | 209,3 Go/s |
+
+Ni la froideur d'une zone neuve ni le nombre de lancements n'expliquent l'écart : un seul lancement va déjà
+à la vitesse des 34. Ce qui coûte 19 %, c'est la **petitesse de la grille**. Et le moteur, mesuré le même
+soir, prend 0,2164 ms par couche contre 0,2085 à la sonde en géométrie réelle : **3,8 %**. Le noyau tourne
+donc à **96 %** de ce que sa géométrie permet, et le gisement annoncé plus haut n'existe pas.
+
+**La leçon pour qui se sert de cet instrument** : reproduire le volume et le motif du travail réel ne
+suffit pas, il faut reproduire sa **géométrie** — le nombre de groupes, la taille d'un lancement et la
+zone que chacun lit. Sinon la sonde mesure un autre problème. Détail des onze hypothèses réfutées et des
+mesures :
+[logs/plan-attention-ecriture.md](../../logs/plan-attention-ecriture.md), mesures 80 et 82 des
+[notes pour l'auteur](../../docs/notes-pour-l-auteur.md).

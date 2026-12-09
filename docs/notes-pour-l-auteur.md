@@ -2306,7 +2306,14 @@ idées fausses que ce document et les notes de mesure portaient.
   changé** : quand un chemin dépend d'une condition, le test doit la remplir, et il faut le dire au lieu de
   le supposer.
 
-### Mesure 80 : le noyau d'attention de l'écriture tourne à la moitié de ce que sa propre structure permet — et six explications sont fausses (sonde du 2026-12-09)
+### Mesure 80 : six explications fausses du débit du noyau d'attention de l'écriture (sonde du 2026-12-09)
+
+> **Corrigée le 9 décembre au soir par la mesure 82.** Cette entrée s'intitulait « le noyau tourne à la
+> moitié de ce que sa propre structure permet » et annonçait un gisement de 37 %. **C'était faux**, et la
+> faute était dans l'instrument : la sonde mesurait un régime que l'architecture d'un transformer interdit
+> au moteur. Le noyau tourne en réalité à **96 %** de ce que sa géométrie permet. Les six réfutations
+> ci-dessous restent valables — elles disent ce qui ne coûte rien — mais le chiffre du gisement, lui, est
+> à lire dans la mesure 82.
 
 Cette entrée ne livre aucun changement de code. Elle consigne une **mesure** et, surtout, **six voies à ne
 pas prendre** : chacune aurait donné un changement inutile, et l'une d'elles était déjà écrite dans le plan
@@ -2337,12 +2344,12 @@ une hypothèse se réfute en une minute au lieu d'une demi-journée.
 
 Le seul coût réel trouvé : le découpage en **36 lancements**, un par couche (+4,8 et +9,6 %).
 
+Le seul coût qui semblait réel, le découpage en **36 lancements** (+4,8 et +9,6 %), s'est révélé lui aussi
+un artefact : les 36 lancements de la sonde relisaient la même zone. Voir la mesure 82.
+
 **Ce qui est vérifié** : les débits ci-dessus, sur le Mac mini M5 Pro (20 cœurs GPU), le 9 décembre 2026,
 charge 1,5 à 1,6, chaque noyau portant un garde-fou qui empêche le compilateur d'effacer la lecture.
-**Ce qui ne l'est pas** : la cause. Il reste une seule différence entre la sonde et le moteur, et c'est
-donc elle qu'il faut mesurer ensuite : le cache du moteur est **paginé en blocs** de 256 positions, dont
-l'adresse passe par une table, et que le pool attribue au fil du prompt — donc entrelacés entre les 36
-couches au lieu d'être contigus, là où la sonde lit un tampon d'un seul tenant.
+**Ce qui ne l'est pas, et ce qui s'est révélé faux** : le gisement annoncé, corrigé par la mesure 82.
 
 **Deux leçons de méthode, payées en séance.**
 
@@ -2437,10 +2444,77 @@ structure se mesure par la compilation, pas par un `if`** : sinon on mesure le `
 **Mac ou Windows** : propre au Mac. Le moteur Metal et ses noyaux sont propres au fork ; l'original n'a pas
 d'équivalent.
 
+### Mesure 82 : il n'y avait pas de gisement dans l'attention de l'écriture, et le vrai levier est ailleurs (sonde du 2026-12-09, le soir)
+
+Cette entrée ne livre aucun changement de code. Elle **corrige une mesure précédente du fork** (la 80), et
+elle désigne, chiffres en main, le seul levier qui reste sur l'étape d'écriture.
+
+**Le défaut de l'instrument.** La sonde de la mesure 80, pour imiter les 36 lancements d'un pas (un par
+couche), dispatchait 36 fois la même grille avec les mêmes arguments. Or la ligne de départ d'un groupe y
+était `p0 = tg.x * per`, et `tg.x` repart de 0 à chaque lancement : **les 36 lancements relisaient la même
+zone**, un trente-sixième du tampon, assez petit pour être servi en partie par le cache de dernier niveau.
+Le moteur, lui, lit à chaque couche un **autre** cache. Et le défaut allait plus loin : **tous** les paliers
+de la mesure 80 avaient été pris dans le même régime — un seul lancement balayant 1,2 Gio avec 36 700
+groupes — alors que le moteur fait **36 lancements de 512 groupes** sur 32 Mio chacun. Un champ `row0`
+donne désormais à chaque lancement sa propre tranche.
+
+**Les quatre cas, à volume égal, chez Qwen3-4B (têtes de 128 valeurs, 4 têtes de requête par tête de
+clés), charge 2,0 à 2,7 :**
+
+| Cas | Temps | Débit |
+|---|---|---|
+| 34 lancements de 512 groupes, zones **distinctes** (la géométrie du moteur) | 7,09 ms | **171,0 Go/s** |
+| 34 lancements de 512 groupes, la même zone (le palier fautif de la mesure 80) | 6,95 ms | 174,5 Go/s |
+| **1** lancement de 512 groupes (une couche seule) | 0,21 ms | 171,7 Go/s |
+| 1 lancement, tout le tampon (le régime de toute la mesure 80) | 12,27 ms | 209,3 Go/s |
+
+Ni la froideur d'une zone neuve (1,8 %, dans le bruit) ni le nombre de lancements n'expliquent quoi que ce
+soit : **un seul** lancement de 512 groupes va déjà à la vitesse des 34. Ce qui coûte les 19 %, c'est la
+**petitesse de la grille** — 512 groupes de 128 fils, 0,21 ms de travail pour 20 cœurs, trop court pour
+étaler la latence. La granularité n'y change rien (1 024 groupes de 128 positions : +2,2 %), et dans le
+moteur ce réglage est déjà mesuré **négatif**, la réunion des parties doublant.
+
+**Le chiffre qui clôt la question.** Mesuré dans la même séance, le noyau du moteur prend **7,790 ms pour
+36 lancements**, soit 0,2164 ms par couche, contre **0,2085 ms** pour la sonde en géométrie réelle : le
+moteur est **3,8 %** au-dessus. **Le noyau tourne donc à 96 % de ce que sa géométrie permet**, et le
+gisement de 37 % annoncé par la mesure 80 n'existe pas. Cela explique d'un coup les neuf hypothèses
+réfutées depuis : il n'y avait presque rien à prendre.
+
+**Ce que la même séance a trouvé à la place.** Profil GPU d'un pas de Qwen3-4B après 16 384 tokens, même
+modèle en deux formats, cache en 8 bits dans les deux cas :
+
+| Poste | Q8_0 (fichier 4,28 Go) | Q4_K_M (fichier 2,50 Go) | |
+|---|---|---|---|
+| Produits par les poids | 15,810 ms (61,6 %) | 9,726 ms (50,1 %) | **−38,5 %** pour −41,6 % d'octets |
+| Attention de l'étape | 7,790 ms (30,3 %) | 7,759 ms (40,0 %) | **identique** : le témoin |
+| Pas complet | 26,90 ms | 21,49 ms | |
+
+Les produits par les poids suivent les octets presque exactement (270,7 puis 256,7 Go/s, pour un plafond de
+puce mesuré le même soir à 284 Go/s, soit 90 à 95 %), et l'attention ne bouge pas d'un chiffre quand les
+poids changent — ce qui valide la lecture. **L'étape d'écriture est donc limitée par la mémoire sur ses
+deux postes**, chacun à 90 % ou plus de ce qui lui est accessible, et le seul levier restant est de **lire
+moins d'octets**. Par pas en Q4_K_M : 2,50 Go de poids et **1,28 Go de cache**. Un cache en 4 bits
+diviserait ses octets par deux, soit environ **−3,6 ms sur 21,5 (−17 %)** : plus que les trois versions
+livrées dans la journée réunies. Prix à mesurer : la justesse.
+
+**Ce qui est vérifié** : tous les temps ci-dessus, Mac mini M5 Pro, 9 décembre 2026, charge notée, temps GPU
+pris par horodatage sur le GPU (le temps du noyau est reproduit **au chiffre près** de la séance de
+l'après-midi — 7,7922 ms — alors que le pas complet dérivait de 32 % : voir la leçon 3 de la mesure 80).
+**Ce qui ne l'est pas** : le gain d'un cache en 4 bits, qui est une estimation à partir des octets, et sa
+perte de justesse, nulle part mesurée.
+
+**La leçon de méthode, et c'est la plus coûteuse de la journée.** Un banc d'essai qui ne reproduit pas la
+**géométrie** du travail réel — pas seulement son volume et son motif — mesure un autre problème. La
+mesure 80 a cru tenir un gisement de 37 % et a mené neuf tentatives ; la vraie question était de savoir si
+le régime mesuré était atteignable, et une heure de relecture de l'instrument y a répondu.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). La leçon de méthode vaut partout.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
 |---|---|---|
+| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; seul levier restant, lire moins d'octets (cache en 4 bits, environ −17 % sur le pas, non mesuré) |
 | Génération, question courte | environ 7 à 11 tokens/s | 49,4 à 49,6 tokens/s sur le GPU (changement 9) ; 39,7 à 40,8 sur le processeur (37 à 39 avec les changements 1 à 7, 33 à 37 avec 1 à 5) |
 | Prompt de 64 tokens | environ 8 à 13 tokens/s | 262 à 264 tokens/s sur le GPU (changement 10) ; 114 à 136 sur le processeur (38 à 50 avec les changements 1 à 3) |
 | Prompt de 512 tokens | pas mesuré | 418 à 422 tokens/s sur le GPU ; 217 à 224 sur le processeur (64 à 72 avec les changements 1 à 3) |

@@ -1,3 +1,36 @@
+## 2026-12-09 — Corriger la sonde du cache : l'attention de l'écriture n'avait pas de gisement, le levier est le cache
+
+- **Quoi** : la sonde du cache d'attention mesurait un régime que le moteur ne peut pas atteindre. Deux
+  défauts corrigés : ses lancements successifs relisaient la même zone (`tg.x` repart de 0 à chaque
+  lancement, donc les 36 lancements lisaient le même trente-sixième du tampon, servi en partie par le cache
+  de dernier niveau) et le palier « clés + softmax + valeurs » était muet depuis le pas 6 (nom de noyau
+  périmé, « absent » affiché sans que personne le relève). Un champ `row0` donne à chaque lancement sa
+  tranche, et un palier neuf reproduit la **géométrie** du moteur : 34 lancements de 512 groupes de
+  256 positions sur des zones distinctes. **Résultat** : la géométrie réelle donne 171,0 Go/s chez Qwen3-4B
+  et non 209 à 263 ; le moteur prend 0,2164 ms par couche contre 0,2085 à la sonde, soit **3,8 %** d'écart.
+  Le noyau tourne donc à **96 %** de ce que sa géométrie permet : le gisement de 37 % annoncé par la
+  mesure 80 **n'existe pas**, et les neuf hypothèses réfutées depuis s'expliquent d'un coup. Ni la froideur
+  des zones (1,8 %), ni le nombre de lancements (un seul lancement de 512 groupes va déjà à la vitesse des
+  34), ni la granularité (+2,2 %, et négatif dans le moteur où la réunion des parties double) n'y sont pour
+  quelque chose : ce qui coûte 19 %, c'est la petitesse de la grille, 0,21 ms de travail par couche pour
+  20 cœurs. **Le vrai levier, démontré dans la même séance** : sur le même modèle en deux formats, cache en
+  8 bits dans les deux cas, les produits par les poids passent de 15,810 à 9,726 ms (−38,5 %) pour −41,6 %
+  d'octets, tandis que l'attention ne bouge pas (7,790 contre 7,759 ms, témoin). Les deux postes sont donc
+  au plafond de la mémoire (270,7 et 256,7 Go/s pour 284 de plafond) et le seul levier restant est de lire
+  moins d'octets : un **cache en 4 bits** vaudrait environ **−3,6 ms sur 21,5, soit −17 % du pas**, plus que
+  les trois versions de la journée réunies.
+- **Fichiers** : `macos/metal-sonde/att_kernels.metal` (champ `row0`, `p0` décalé), `att_probe.swift`
+  (`row0` dans `Args`, `setBytes` de 20 octets, paramètre `distinct`, palier de géométrie et de
+  granularité, nom de noyau corrigé), `macos/metal-sonde/README.md`, `logs/plan-attention-ecriture.md`
+  (plan du pas 8 relu trois fois, puis son résultat), `docs/notes-pour-l-auteur.md` (mesure 80 corrigée,
+  mesure 82 ajoutée, ligne du bilan), `docs/mesures/tests-de-vitesse.md`, `logs/reprise.md`.
+- **Pourquoi** : avant de mesurer la dernière piste ouverte (la cohabitation des noyaux), relire
+  l'instrument. Il valait mieux : la piste n'avait plus d'objet, et la mesure qu'elle devait appuyer était
+  fausse. Un banc d'essai qui ne reproduit pas la géométrie du travail réel mesure un autre problème.
+- **Étapes** : sortie de la sonde gardée comme témoin avant modification ; correction ; sonde relancée
+  (lignes existantes inchangées à la mesure près) ; palier de géométrie ; granularité à volume constant ;
+  profil GPU du moteur sur Qwen3-4B Q8_0 puis Q4_K_M (16 384 tokens, 40 pas, charge 1,9 à 2,7) ;
+  documents ; commit et push. **Aucun incrément de version** : rien dans `gulliver/` n'a changé.
 ## 2026-12-09 — Gulliver 9.1.4 : charger deux positions de valeurs d'avance au lieu de quatre quand les têtes sont groupées par quatre
 
 - **Quoi** : dans `attention_dec`, le nombre de positions de valeurs préchargées devient une constante de

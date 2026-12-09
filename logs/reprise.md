@@ -4,6 +4,43 @@
 
 ## État actuel
 
+- **2026-12-09 au soir : il n'y avait pas de gisement dans l'attention de l'écriture — la sonde mesurait un
+  régime que le moteur ne peut pas atteindre. Le chantier de l'attention est clos, et le vrai levier est
+  nommé et chiffré : le cache en 4 bits.** Avant de mesurer la dernière piste ouverte (la cohabitation des
+  noyaux), on a relu l'instrument. Deux défauts : ses lancements successifs **relisaient la même zone**
+  (`p0 = tg.x * per`, et `tg.x` repart de 0 à chaque lancement, donc les 36 lancements lisaient le même
+  trente-sixième du tampon, servi en partie par le cache de dernier niveau), et le palier « clés + softmax
+  + valeurs » était **muet** depuis le pas 6 (nom de noyau périmé, « absent » affiché trois fois par modèle
+  sans que personne le relève). Surtout, **tous** les paliers avaient été pris dans le même régime : un
+  lancement balayant 1,2 Gio avec 36 700 groupes, là où le moteur fait **36 lancements de 512 groupes** sur
+  32 Mio chacun. Un champ `row0` donne à chaque lancement sa tranche, et un palier neuf reproduit la
+  **géométrie** du moteur. **Les quatre cas, à volume égal** (Qwen3-4B, charge 2,0 à 2,7) : zones
+  distinctes **171,0 Go/s**, même zone 174,5, **un seul** lancement de 512 groupes 171,7, et l'ancien
+  régime 209,3. Donc ni la froideur des zones (1,8 %, dans le bruit), ni le nombre de lancements — un seul
+  lancement va déjà à la vitesse des 34 —, ni la granularité (+2,2 %, et **négatif** dans le moteur, où la
+  réunion des parties double) : ce qui coûte 19 %, c'est la **petitesse de la grille**, 0,21 ms de travail
+  par couche pour 20 cœurs. **Le chiffre qui clôt la question** : le moteur prend **0,2164 ms par couche**
+  (7,790 ms pour 36 lancements, reproduit **au chiffre près** de l'après-midi) contre **0,2085 ms** à la
+  sonde en géométrie réelle, soit **3,8 %** d'écart. **Le noyau tourne à 96 % de ce que sa géométrie
+  permet** : le gisement de 37 % de la mesure 80 n'existe pas, et les **neuf** hypothèses réfutées depuis
+  s'expliquent d'un coup — il n'y avait presque rien à prendre. Les 9.1.2, 9.1.3 et 9.1.4 ont pris ce qui
+  existait vraiment. **Le vrai poste, démontré dans la même séance** : même modèle en deux formats, cache en
+  8 bits dans les deux cas, les produits par les poids passent de **15,810 à 9,726 ms (−38,5 %)** pour
+  −41,6 % d'octets, l'attention ne bougeant pas (7,790 contre 7,759 ms, **témoin**). Les deux postes sont
+  donc au **plafond de la mémoire** (270,7 et 256,7 Go/s pour un plafond de puce de 284), et le seul levier
+  restant est de **lire moins d'octets**. Par pas en Q4_K_M : 2,50 Go de poids et **1,28 Go de cache**, ce
+  dernier à 165 Go/s. **Où reprendre : le cache en 4 bits**, qui diviserait ses octets par deux, soit
+  environ **−3,6 ms sur 21,5, −17 % du pas** — plus que les trois versions de la journée réunies. C'est ce
+  que font llama.cpp (`-ctk q4_0`) et MLX, et le moteur a déjà deux formats de cache (8 bits et
+  demi-précision), donc la place pour un troisième. **Prix à mesurer avant tout** : la justesse (perplexité
+  et premier choix), car un cache en 4 bits est bien plus grossier que des poids en 4 bits — il est relu à
+  chaque pas et ses erreurs s'accumulent sur toute la longueur du contexte. **Aucun incrément de version** :
+  rien dans `gulliver/` n'a changé. Détail : pas 8 de `logs/plan-attention-ecriture.md`, mesure 82 des notes
+  pour l'auteur (la 80 est corrigée), section du 9 décembre au soir de `docs/mesures/tests-de-vitesse.md`,
+  `macos/metal-sonde/README.md`. **Leçon de méthode, la plus coûteuse de la journée** : un banc d'essai qui
+  ne reproduit pas la **géométrie** du travail réel — le nombre de groupes, la taille d'un lancement, la
+  zone que chacun lit — et pas seulement son volume et son motif, mesure un autre problème.
+
 - **2026-12-09 : Gulliver 9.1.4 — l'attention de l'écriture gardait quatre positions de valeurs d'avance,
   et ces registres manquaient.** Premier changement du chantier écrit **du premier coup** à partir d'une
   mesure faite hors du moteur. La sonde du cache (pas 4 et 5, ci-dessous) avait établi que le noyau n'est

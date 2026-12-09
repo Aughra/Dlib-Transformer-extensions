@@ -22,7 +22,10 @@ let src = try String(contentsOfFile: args[1], encoding: .utf8)
 let lib = try dev.makeLibrary(source: src, options: nil)
 print("GPU \(dev.name), mémoire de groupe \(dev.maxThreadgroupMemoryLength / 1024) Kio")
 
-struct Args { var rows: UInt32; var scales: UInt32; var per_group: UInt32; var positions: UInt32 }
+// row0 : la première ligne du groupe 0 d'un lancement (pas 8), pour que des lancements successifs
+// lisent des tranches distinctes, comme les couches du moteur lisent des caches distincts.
+struct Args { var rows: UInt32; var scales: UInt32; var per_group: UInt32; var positions: UInt32
+    var row0: UInt32 = 0 }
 
 // Un tampon de `mib` Mio : des lignes de HD octets, puis leurs échelles (une par 32 éléments).
 func makeCache(hd: Int) -> (MTLBuffer, Int, Int) {
@@ -60,11 +63,11 @@ for hd in [128, 256] {
 
 // Un lancement : `groups` groupes de SGS simdgroups, chacun prenant sa tranche de lignes.
 func run(_ name: String, hd: Int, sgs: Int, groups: Int, buf: MTLBuffer, rows: Int, scales: Int,
-         perGroup: Int = 0, slices: Int = 1) -> Double {
+         perGroup: Int = 0, slices: Int = 1, distinct: Bool = false) -> Double {
     guard let fn = lib.makeFunction(name: name) else { print("  \(name) : absent"); return 0 }
     let pipe = try! dev.makeComputePipelineState(function: fn)
     var best = Double.greatestFiniteMagnitude
-    var a = Args(rows: UInt32(rows), scales: UInt32(scales),
+    let a = Args(rows: UInt32(rows), scales: UInt32(scales),
         per_group: UInt32(perGroup > 0 ? perGroup : (rows + groups - 1) / groups), positions: 256)
     // Un tour de chauffe : sur un tampon neuf, le premier lancement paie la migration des pages et
     // donnerait un débit deux fois trop bas (constaté le 9 décembre sur le premier noyau de chaque HD).
@@ -72,14 +75,18 @@ func run(_ name: String, hd: Int, sgs: Int, groups: Int, buf: MTLBuffer, rows: I
         let cb = q.makeCommandBuffer()!
         let enc = cb.makeComputeCommandEncoder()!
         // slices : le moteur lance ce noyau une fois par couche ; on imite ce découpage.
-        for _ in 0..<slices {
+        let gps = max(1, groups / slices)
+        for sl in 0..<slices {
+            // distinct : la tranche sl commence à sa propre ligne, comme la couche sl lit son propre cache.
+            var aa = a
+            aa.row0 = distinct ? UInt32(sl * gps) : 0
             enc.setComputePipelineState(pipe)
             enc.setBuffer(buf, offset: 0, index: 0)
             enc.setBuffer(qb[hd]!, offset: 0, index: 1)
             enc.setBuffer(outb, offset: 0, index: 2)
-                enc.setBytes(&a, length: 16, index: 3)
+            enc.setBytes(&aa, length: 20, index: 3)
             enc.setBuffer(tableBuf, offset: 0, index: 4)
-            enc.dispatchThreadgroups(MTLSize(width: max(1, groups / slices), height: 1, depth: 1),
+            enc.dispatchThreadgroups(MTLSize(width: gps, height: 1, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: sgs * 32, height: 1, depth: 1))
         }
         enc.endEncoding()
@@ -114,8 +121,8 @@ for hd in [256, 128] {
     // Les paliers : clés seules (ci-dessus), puis + le softmax en ligne, puis + les valeurs.
     for (nom, note, mult) in [("read_keys_sm", "clés + softmax", 1), ("read_keys_full", "clés + softmax + valeurs", 2)] {
         for groups in [128, 512, 2048] {
-            let t = run("\(nom)_\(rep)_\(hd)_4", hd: hd, sgs: 4, groups: groups, buf: buf,
-                rows: rows, scales: scales)
+            let t = run("\(nom)_\(rep)_\(hd)_4\(nom == "read_keys_full" ? "_4" : "")", hd: hd, sgs: 4,
+                groups: groups, buf: buf, rows: rows, scales: scales)
             if t > 0 {
                 print(String(format: "  %-26s %4d groupes %7.2f ms -> %6.1f Go/s", (note as NSString).utf8String!,
                     groups, t, Double(bytes * mult) / t / 1e6))
@@ -136,6 +143,55 @@ for hd in [256, 128] {
                 Double(bytes * 2) / Double(sl == 1 ? 1 : 1) / t / 1e6))
         }
     }
+    /*
+        Pas 8 : la géométrie du dispatch.  Le moteur lance ce noyau une fois par couche, avec
+        parts x têtes de clés groupes — chez Qwen3-4B à 16 384 positions, 64 x 8 = 512 groupes de 256
+        positions, soit les 131 072 lignes du cache d'une couche — et les 34 couches lisent des caches
+        *distincts*.  La sonde, jusqu'ici, balayait 1,2 Gio d'un trait avec 36 700 groupes.  Quatre cas
+        séparent ce que la géométrie coûte : le nombre de lancements, et la froideur d'une zone neuve.
+    */
+    do {
+        let per = 256, gpl = 512, launches = 34
+        let octets = hd + hd / 32 * 2
+        tableBuf = makeTable(blocks: (rows + 255) / 256, interleave: 1)
+        let drap = per | (1 << 31) | (1 << 30) | (1 << 29)
+        let nom = "read_keys_full_\(rep)_\(hd)_4_4"
+        let cas: [(String, Int, Int, Bool, Int)] = [
+            ("34 lancements de 512 groupes, zones distinctes (le moteur)", gpl * launches, launches, true,
+                gpl * launches * per),
+            ("34 lancements de 512 groupes, la même zone (l'ancien palier)", gpl * launches, launches, false,
+                gpl * launches * per),
+            ("1 lancement, tout le tampon (le régime de la sonde)", (rows + per - 1) / per, 1, false, rows),
+            ("1 lancement de 512 groupes (une couche seule)", gpl, 1, false, gpl * per),
+        ]
+        for (note, g, sl, dist, lignes) in cas {
+            guard g * per <= rows else { continue }
+            let t = run(nom, hd: hd, sgs: 4, groups: g, buf: buf, rows: rows, scales: scales,
+                perGroup: drap, slices: sl, distinct: dist)
+            if t > 0 {
+                print(String(format: "  %-60s %7.2f ms -> %6.1f Go/s", (note as NSString).utf8String!, t,
+                    Double(lignes) * Double(octets) * 2.0 / t / 1e6))
+            }
+        }
+        /*
+            Si c'est la petitesse de la grille qui freine, il faut plus de groupes : à volume constant, on
+            donne moins de positions à chacun.  128 est le plancher utile — un groupe de 128 fils y fait un
+            seul tour de ses quatre simdgroups ; en dessous, des simdgroups resteraient inoccupés.  Le
+            moteur a déjà le réglage (part_len, GULLIVER_ATT_PART), donc la mesure sera refaisable sur lui
+            sans écrire une ligne.
+        */
+        let lignesParCouche = 512 * 256
+        for p2 in [256, 128] {
+            let g2 = lignesParCouche / p2
+            let t = run(nom, hd: hd, sgs: 4, groups: g2 * launches, buf: buf, rows: rows, scales: scales,
+                perGroup: p2 | (1 << 31) | (1 << 30) | (1 << 29), slices: launches, distinct: true)
+            if t > 0 {
+                print(String(format: "  34 x %4d groupes de %3d positions%@ %7.2f ms -> %6.1f Go/s", g2, p2,
+                    p2 == 256 ? " (le moteur)   " : "               ", t,
+                    Double(lignesParCouche * launches) * Double(octets) * 2.0 / t / 1e6))
+            }
+        }
+    }
     // Le dernier palier : l'indirection par la table des blocs, puis leur dispersion.
     for (inter, note) in [(1, "blocs contigus"), (36, "blocs entrelacés entre 36 couches")] {
         let per = 256
@@ -152,6 +208,7 @@ for hd in [256, 128] {
     do {
         let per = 256, g = (rows + per - 1) / per
         var a = Args(rows: UInt32(rows), scales: UInt32(scales), per_group: UInt32(per), positions: 256)
+        _ = a.row0
         let ws = dev.makeBuffer(length: rows * rep * 4, options: .storageModePrivate)!
         guard let f1 = lib.makeFunction(name: "scores_pass_\(rep)_\(hd)_4"),
               let f2 = lib.makeFunction(name: "values_pass_\(rep)_\(hd)_4") else { break }
@@ -166,7 +223,7 @@ for hd in [256, 128] {
                 enc.setBuffer(buf, offset: 0, index: 0)
                 enc.setBuffer(wIn, offset: 0, index: 1)
                 enc.setBuffer(wOut, offset: 0, index: 2)
-                enc.setBytes(&a, length: 16, index: 3)
+                enc.setBytes(&a, length: 20, index: 3)
                 enc.setBuffer(tableBuf, offset: 0, index: 4)
                 enc.dispatchThreadgroups(MTLSize(width: g, height: 1, depth: 1),
                     threadsPerThreadgroup: MTLSize(width: 128, height: 1, depth: 1))

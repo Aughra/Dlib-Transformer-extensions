@@ -107,6 +107,46 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre au soir : l'attention de l'écriture n'avait pas de gisement, et le vrai levier est le cache
+
+La sonde du cache (section suivante) annonçait que le noyau d'attention de l'écriture tournait à la moitié
+de ce que sa structure permet. **C'était un défaut de l'instrument** : ses 36 lancements relisaient la même
+zone, et tous ses paliers avaient été pris dans un régime — un lancement balayant 1,2 Gio avec 36 700
+groupes — que l'architecture d'un transformer interdit au moteur, dont les 36 couches sont séquentielles et
+n'offrent que 0,21 ms de travail chacune. Un champ `row0` donne maintenant à chaque lancement sa tranche.
+
+**Les quatre cas, à volume égal, Qwen3-4B (HD 128, REP 4), charge 2,0 à 2,7 :**
+
+| Cas | Temps | Débit |
+|---|---|---|
+| 34 lancements de 512 groupes, zones **distinctes** (la géométrie du moteur) | 7,09 ms | **171,0 Go/s** |
+| 34 lancements, la même zone (l'ancien palier) | 6,95 ms | 174,5 Go/s |
+| **1** lancement de 512 groupes (une couche seule) | 0,21 ms | 171,7 Go/s |
+| 1 lancement, tout le tampon (l'ancien régime) | 12,27 ms | 209,3 Go/s |
+
+Ni la froideur des zones ni le nombre de lancements n'y sont pour rien : **un seul** lancement va déjà à la
+vitesse des 34. Ce qui coûte 19 %, c'est la petitesse de la grille. Le moteur, mesuré dans la même séance,
+prend **0,2164 ms par couche** contre 0,2085 pour la sonde en géométrie réelle : **3,8 % d'écart**, donc le
+noyau tourne à **96 %** de ce que sa géométrie permet. Les neuf hypothèses réfutées depuis le pas 4
+s'expliquent d'un coup : il n'y avait presque rien à prendre.
+
+**Le vrai poste, démontré sur le même modèle en deux formats, cache en 8 bits dans les deux cas :**
+
+| Poste | Q8_0 (4,28 Go) | Q4_K_M (2,50 Go) | |
+|---|---|---|---|
+| Produits par les poids | 15,810 ms (61,6 %) | 9,726 ms (50,1 %) | **−38,5 %** pour −41,6 % d'octets |
+| Attention de l'étape | 7,790 ms (30,3 %) | 7,759 ms (40,0 %) | **identique** : le témoin |
+| Pas complet | 26,90 ms | 21,49 ms | |
+
+Les poids suivent les octets presque exactement (270,7 puis 256,7 Go/s, plafond de puce 284 le même soir :
+90 à 95 %). **L'étape d'écriture est limitée par la mémoire sur ses deux postes**, et le seul levier qui
+reste est de lire moins d'octets. Par pas en Q4_K_M : 2,50 Go de poids et **1,28 Go de cache**, ce dernier
+à 165 Go/s. Un **cache en 4 bits** diviserait ses octets par deux, soit environ **−3,6 ms sur 21,5
+(−17 %)** — plus que les trois versions de la journée réunies. Prochaine étape du chantier Vitesse ; prix à
+mesurer, la justesse. Détail : mesure 82 des notes pour l'auteur, `logs/plan-attention-ecriture.md`.
+
+---
+
 ## Le 9 décembre (Gulliver 9.1.4) : l'attention de l'écriture gardait quatre positions de valeurs d'avance, et ces registres manquaient
 
 Première conséquence de la sonde du cache (section précédente), qui avait nommé la cause : le noyau de

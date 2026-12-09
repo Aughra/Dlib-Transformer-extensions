@@ -1308,3 +1308,140 @@ Une tentative de la mesurer ce soir (intercaler de grosses lectures entre les 36
 s'est terminée par un **plantage** de l'instrument, dont la cause n'a pas été cherchée : c'est un outil de
 mesure accessoire, et le bloc a été retiré pour garder la sonde en état de marche. **Cette piste est donc
 ouverte et non mesurée**, et c'est le point de départ de la prochaine séance, sur machine non partagée.
+
+---
+
+## Pas 8 — la géométrie du dispatch : la sonde ne mesurait pas ce que le moteur fait
+
+**Ce qui déclenche ce pas.** Neuf pistes réfutées, un gisement annoncé de 1,6 ms chez Qwen3-4B, et une
+seule différence notée entre la sonde et le moteur (la cohabitation des noyaux). En relisant la sonde
+avant de mesurer cette cohabitation, on trouve autre chose, et de plus gros : **un défaut de
+l'instrument**.
+
+Dans `read_keys_full`, la ligne de départ d'un groupe est `p0 = tg.x * per`. Le pilote Swift, pour imiter
+les 34 lancements d'un pas (un par couche), dispatche 36 fois une grille de `groups / 36` groupes — avec
+les **mêmes** arguments. Donc `tg.x` repart de 0 à chaque lancement : **les 36 lancements relisent la même
+zone**, un trente-sixième du tampon, soit environ 34 Mio, assez petit pour être servi en partie par le
+cache de dernier niveau. Le moteur, lui, lit à chaque couche **un autre** cache de 32 Mio. Le palier
+« 36 lancements : +4,8 et +9,6 % » mesurait donc 36 relectures d'une zone chaude, et sous-estimait le coût.
+
+**Et ce défaut touche tous les paliers**, car tous ont été mesurés dans le même régime : un seul lancement
+balayant 1,2 Gio d'un trait, avec 36 700 groupes. Le moteur fait l'inverse : **34 lancements de 512
+groupes**, chacun sur 32 Mio. Chez Qwen3-4B à 16 384 positions, parts = 64 et têtes de clés = 8, donc
+512 groupes de 256 positions, soit exactement les 131 072 lignes du cache d'une couche. Si ce régime suffit
+à expliquer l'écart, alors **le gisement n'existe pas** : la sonde mesurait une vitesse que la forme du
+travail interdit au moteur — et les neuf réfutations s'expliquent d'un coup, parce qu'aucune ne portait
+sur la bonne variable.
+
+**Ce que le pas touche, fichier par fichier.**
+
+1. `macos/metal-sonde/att_kernels.metal` : un champ `uint row0;` à la fin de `att_probe_args`, et dans
+   `read_keys_full` seulement, `p0 = (a.row0 + tg.x) * per`. À `row0 = 0` le noyau est identique ; les
+   autres noyaux ne lisent pas le champ, donc ne changent pas.
+2. `macos/metal-sonde/att_probe.swift` : `row0` dans `struct Args` (cinq entiers, 20 octets, sans
+   remplissage), `setBytes(length: 20)`, un `Args` par tranche quand `slices > 1`, et un paramètre
+   `distinct` qui dit si les tranches lisent des zones distinctes ou la même.
+3. Un palier neuf, « la géométrie du moteur », en quatre combinaisons mesurées à la suite.
+
+**Les quatre mesures, et ce que chacune isole.** Le volume d'un lancement est noté V (32 Mio, une couche).
+
+| # | Lancements | Groupes par lancement | Zone | Ce que le cas isole |
+|---|---|---|---|---|
+| 1 | 1 | tous (36 700) | tout le tampon | le régime de la sonde jusqu'ici (référence haute) |
+| 2 | 34 | 512 | **la même** | l'ancien palier, avec son défaut : à comparer au 3 |
+| 3 | 34 | 512 | **distinctes** | **la géométrie du moteur** : le cas décisif |
+| 4 | 1 | 512 | une seule | un petit volume sans la multiplicité des lancements |
+
+Le 3 moins le 2 donne le coût de la **froideur** d'une zone neuve à chaque couche ; le 3 moins le 4 donne
+le coût des **lancements** ; le 1 moins le 3 donne tout ce que la géométrie enlève.
+
+**Le critère, posé avant la mesure.** Le moteur tient `attention_dec` à **140 à 148 Go/s** chez Qwen3-4B
+(7,79 ms pour 1,09 Gio sur 34 couches). Si le cas 3 tombe à **±10 % de ce chiffre**, le gisement annoncé
+est un artefact de l'instrument : le chantier de l'attention de l'écriture est clos, et il faut le dire
+franchement, y compris dans la mesure 80 des notes pour l'auteur, qui annonce 37 %. Si le cas 3 reste
+**au-dessus de 200 Go/s**, le gisement est réel et la cohabitation des noyaux redevient la piste.
+
+**Ce qui pourrait casser ailleurs.** Rien dans le moteur : aucun fichier de `gulliver/` n'est touché, donc
+**aucun incrément de version**. Dans l'instrument : l'alignement des adresses n'est pas en jeu puisqu'on
+décale la ligne de départ et non le tampon ; `a.rows` reste le total, donc le décalage des valeurs
+(`vshift`) garde sa portée. Contrôle de non-régression de l'instrument : les lignes déjà existantes de la
+sortie doivent donner les mêmes valeurs qu'avant, à la mesure près.
+
+**Relecture 1 (ce qu'elle retire).** La mesure de la cohabitation des noyaux (intercaler de grosses
+lectures), qui avait fait planter la sonde : elle devient inutile si la géométrie explique l'écart, et elle
+est plus chère. Reportée après le pas 8.
+
+**Relecture 2 (ce qu'elle ajoute).** Le relevé de la charge avant et après, puisque le Mac reste partagé ;
+le contrôle de non-régression de l'instrument ci-dessus ; et surtout les cas **2 et 4**, qui manquaient : le
+cas 3 seul montrerait un écart sans dire s'il vient du nombre de lancements ou de la froideur des zones.
+
+**Relecture 3 (ce qu'elle change).** L'ordre et le critère. On mesure le cas 3 en premier, parce qu'il
+suffit à trancher, et les autres ensuite pour attribuer. Et le critère ne porte plus sur un seuil choisi
+d'avance mais sur la **comparaison au débit mesuré du moteur**, seul repère qui ait un sens : la question
+n'est pas « la sonde est-elle rapide » mais « le moteur est-il loin de ce que sa propre forme de travail
+permet ».
+
+### Le résultat du pas 8 : il n'y avait pas de gisement, et le chantier de l'attention est clos
+
+**Le défaut de l'instrument est confirmé, et corrigé.** Les 36 lancements du palier relisaient bien la même
+zone : `row0` leur donne désormais chacun sa tranche. Deuxième défaut trouvé au passage : depuis le pas 6,
+le palier « clés + softmax + valeurs » appelait `read_keys_full_<rep>_<hd>_4`, un nom qui n'existe plus
+(le suffixe des positions d'avance manquait), et la sonde affichait « absent » trois fois par modèle sans
+que personne le relève. Corrigé aussi.
+
+**Les quatre cas, chez Qwen3-4B (HD 128, REP 4), charge 2,0 à 2,7.**
+
+| Cas | Temps | Débit |
+|---|---|---|
+| 34 lancements de 512 groupes, zones **distinctes** (la géométrie du moteur) | 7,09 ms | **171,0 Go/s** |
+| 34 lancements de 512 groupes, la même zone (l'ancien palier) | 6,95 ms | 174,5 Go/s |
+| **1** lancement de 512 groupes (une couche seule) | 0,21 ms | 171,7 Go/s |
+| 1 lancement, tout le tampon (le régime de la sonde jusqu'ici) | 12,27 ms | 209,3 Go/s |
+
+**Ni la froideur des zones, ni le nombre de lancements n'y sont pour quelque chose** : la même zone relue
+34 fois va à 174,5 contre 171,0 (1,8 %, dans le bruit), et un seul lancement de 512 groupes va déjà à la
+vitesse des 34. Ce qui coûte les 19 %, c'est la **petitesse de la grille** : 512 groupes de 128 fils, soit
+0,21 ms de travail pour 20 cœurs, ne laissent pas le temps d'étaler la latence. La granularité n'y change
+rien non plus : à volume constant, 1 024 groupes de 128 positions donnent 174,6 Go/s contre 170,9 (+2,2 %),
+et dans le **moteur** ce réglage est déjà mesuré **négatif** (commentaire de `cpu_runtime_metal.cpp` :
+à 16 384 positions, 42-45 tokens/s en parties de 256 contre 40-41 en 128), parce que la réunion des parties
+double — la sonde ne la mesure pas.
+
+**Et voici ce qui clôt le chantier.** Mesuré dans la même séance, `attention_dec_4_128` du moteur prend
+**7,790 ms pour 36 lancements**, soit 0,2164 ms par couche, contre **0,2085 ms** pour la sonde en géométrie
+réelle : le moteur est **3,8 %** au-dessus. (Le temps du noyau est reproduit **au chiffre près** de la
+séance précédente — 7,7922 ms — alors que le pas complet dérivait de 32 % : la règle de méthode du pas 4
+tient.) Autrement dit **le noyau d'attention de l'écriture tourne à 96 % de ce que sa propre géométrie
+permet**, et les 1,6 ms de « gisement » annoncées au pas 7 étaient un artefact de l'instrument : la sonde
+mesurait un régime — un lancement balayant 1,2 Gio avec 36 700 groupes — que l'architecture d'un
+transformer interdit, puisque les 36 couches sont séquentielles et qu'une couche n'offre que 0,21 ms de
+travail.
+
+**Cela explique les neuf réfutations d'un seul coup**, et pour la bonne raison : il n'y avait presque rien
+à prendre. Les 9.1.2, 9.1.3 et 9.1.4 ont pris ce qui existait vraiment (les parties inutiles d'une fenêtre
+glissante, la forme du travail, les registres de trop) ; le reste n'existait pas. **La mesure 80 des notes
+pour l'auteur, qui annonce 37 %, est donc fausse et doit être corrigée** — c'était écrit dans le critère du
+plan, avant de mesurer.
+
+### Ce que la même séance a trouvé à la place : le vrai poste, et il est démontré
+
+Le profil GPU complet d'un pas de Qwen3-4B après 16 384 tokens, sur le même modèle en deux formats, le
+cache restant en 8 bits dans les deux cas :
+
+| Poste | Q8_0 (fichier 4,28 Go) | Q4_K_M (fichier 2,50 Go) | |
+|---|---|---|---|
+| Produits par les poids (`mv_*`) | 15,810 ms (61,6 %) | 9,726 ms (50,1 %) | **−38,5 %** pour −41,6 % d'octets |
+| `attention_dec_4_128` | 7,790 ms (30,3 %) | 7,759 ms (40,0 %) | **identique** : le témoin |
+| Pas d'écriture complet | 26,90 ms | 21,49 ms | |
+
+Les produits par les poids suivent donc les octets **presque exactement** : 270,7 Go/s en Q8_0 et
+256,7 Go/s en Q4_K, pour un plafond de puce mesuré le même soir à **284 Go/s** (`read_ref`) — soit 90 à
+95 %. Et l'attention ne bouge pas d'un chiffre quand les poids changent, ce qui valide la lecture.
+
+**Conclusion, et c'est l'orientation du chantier Vitesse :** à 16 384 positions, l'étape d'écriture est
+limitée par la mémoire sur ses deux postes, chacun à 90 % ou plus de ce qui lui est accessible. Le seul
+levier qui reste est de **lire moins d'octets**. Par pas, en Q4_K_M : 2,50 Go de poids et **1,28 Go de
+cache**, ce dernier à 165 Go/s seulement. Un **cache en 4 bits** diviserait ses octets par deux : environ
+**−3,6 ms sur 21,5**, soit **−17 % sur le pas**, le plus gros gain chiffré du chantier — plus que les trois
+versions de la journée réunies. C'est ce que font llama.cpp (`-ctk q4_0`) et MLX, et le moteur a déjà deux
+formats de cache (8 bits et demi-précision), donc la place pour un troisième. Prix à mesurer : la justesse.
