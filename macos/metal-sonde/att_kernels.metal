@@ -20,7 +20,8 @@ struct att_probe_args
 {
     uint rows;        // nombre de lignes (positions) du cache
     uint scales;      // décalage des échelles, en octets, depuis le début du tampon
-    uint per_group;   // lignes confiées à un groupe
+    uint per_group;   // lignes confiées à un groupe, plus les drapeaux des bits 29 à 31
+    uint positions;   // positions par bloc du cache (256 dans le moteur)
 };
 
 // Lecture coalescée pure, sur le même tampon : la référence.
@@ -186,9 +187,10 @@ kernel void read_keys_sm(device const uchar* ks [[buffer(0)]], device const floa
 
 // Palier 3 : le noyau entier, valeurs comprises, sans l'écriture des parties ni la réunion.  Les valeurs
 // sont lues du même tampon, avec le motif de load_row() : les 32 voies se partagent une ligne.
-template <uint REP, uint HD, uint SGS>
+template <uint REP, uint HD, uint SGS, uint VPF>
 kernel void read_keys_full(device const uchar* ks [[buffer(0)]], device const float* qin [[buffer(1)]],
     device float* out [[buffer(2)]], constant att_probe_args& a [[buffer(3)]],
+    device const int* table [[buffer(4)]],
     uint3 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
     uint lane [[thread_index_in_simdgroup]])
 {
@@ -198,8 +200,13 @@ kernel void read_keys_full(device const uchar* ks [[buffer(0)]], device const fl
     threadgroup_barrier(mem_flags::mem_threadgroup);
     // Bit 31 de per_group : les valeurs se lisent dans l'autre moitié du tampon, comme le slab séparé
     // du moteur, au lieu des mêmes lignes que les clés (où le cache les sert gratuitement).
-    const uint per = a.per_group & 0x3fffffffu;
+    const uint per = a.per_group & 0x1fffffffu;
     const bool epilogue = (a.per_group & 0x40000000u) != 0;
+    // Bit 29 : l'adresse de chaque ligne passe par la table des blocs, comme dans le moteur.
+    const bool paged = (a.per_group & 0x20000000u) != 0;
+    // Bit 28 : les valeurs chargées une position à la fois (vf[PER]) au lieu de quatre d'avance
+    // (vf[4][PER]) : douze floats de registres en moins par voie chez Qwen, une latence moins masquée.
+
     const uint vshift = (a.per_group & 0x80000000u) != 0 ? a.rows / 2 : 0u;
     const uint p0 = tg.x * per;
     const uint p1 = min(a.rows, p0 + per);
@@ -217,10 +224,12 @@ kernel void read_keys_full(device const uchar* ks [[buffer(0)]], device const fl
         const bool ok = p < p1;
         float sc[REP];
         for (uint i = 0; i < REP; ++i) sc[i] = 0.0f;
+        // La traduction du moteur : le bloc par la table, la ligne par le reste.
+        const uint pk_row = paged ? uint(table[p / a.positions]) * a.positions + p % a.positions : p;
         if (ok)
         {
-            device const uchar* kr = ks + ulong(p) * HD;
-            device const ushort* kd = (device const ushort*)(ks + a.scales + ulong(p) * (HD / 32) * 2);
+            device const uchar* kr = ks + ulong(pk_row) * HD;
+            device const ushort* kd = (device const ushort*)(ks + a.scales + ulong(pk_row) * (HD / 32) * 2);
             for (uint e = 0; e < HD; e += 16)
             {
                 const float d = float(as_type<half>(kd[e / 32]));
@@ -245,13 +254,16 @@ kernel void read_keys_full(device const uchar* ks [[buffer(0)]], device const fl
             for (uint e = 0; e < PER; ++e) o[i][e] *= f;
         }
         // Les valeurs, comme le moteur : une ligne partagée par les 32 voies, le poids par simd_shuffle.
-        for (uint j0 = 0; j0 < n; j0 += 4)
+        // Les valeurs, comme le moteur : une ligne partagée par les 32 voies, le poids par simd_shuffle.
+        // VPF positions chargées d'avance : 4 dans le moteur, moins pour alléger les registres.
+        for (uint j0 = 0; j0 < n; j0 += VPF)
         {
-            float vf[4][PER];
-            for (uint u = 0; u < 4; ++u)
+            float vf[VPF][PER];
+            for (uint u = 0; u < VPF; ++u)
             {
                 const uint j = min(j0 + u, n - 1);
-                const uint row = (pb + j + vshift) % a.rows;
+                uint row = (pb + j + vshift) % a.rows;
+                if (paged) row = uint(table[row / a.positions]) * a.positions + row % a.positions;
                 device const uchar* q8 = ks + ulong(row) * HD + e0;
                 const float d = float(as_type<half>(*(device const ushort*)(ks + a.scales
                     + ulong(row) * (HD / 32) * 2 + (e0 / 32) * 2)));
@@ -261,7 +273,7 @@ kernel void read_keys_full(device const uchar* ks [[buffer(0)]], device const fl
                     vf[u][e] = d * v.x; vf[u][e + 1] = d * v.y; vf[u][e + 2] = d * v.z; vf[u][e + 3] = d * v.w;
                 }
             }
-            for (uint u = 0; u < 4 && j0 + u < n; ++u)
+            for (uint u = 0; u < VPF && j0 + u < n; ++u)
                 for (uint i = 0; i < REP; ++i)
                 {
                     const float w = simd_shuffle(pk[i], ushort(j0 + u));
@@ -308,14 +320,62 @@ kernel void read_keys_full(device const uchar* ks [[buffer(0)]], device const fl
     if (s == 1.2345678e30f) out[0] = s;   // garde-fou
 }
 
+// Les valeurs seules, à granularité choisie.  BY = octets lus par voie et par tour : 4 reproduit
+// load_row() du moteur (PER = HD/32 octets, soit 4 chez Qwen), 16 reproduit la largeur de la boucle des
+// clés.  À 16 octets, HD/BY voies couvrent une ligne et 32/(HD/BY) lignes avancent de front ; la réunion
+// finale des sous-groupes n'est pas faite ici (elle est hors boucle et ne change pas le temps mesuré) :
+// ce noyau sert à comparer deux motifs de lecture, pas à produire un résultat juste.
+template <uint REP, uint HD, uint SGS, uint BY>
+kernel void read_vals(device const uchar* ks [[buffer(0)]], device const float* qin [[buffer(1)]],
+    device float* out [[buffer(2)]], constant att_probe_args& a [[buffer(3)]],
+    device const int* table [[buffer(4)]],
+    uint3 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    constexpr uint LPR = HD / BY;        // voies par ligne
+    constexpr uint RPI = 32 / LPR;       // lignes de front
+    const uint per = a.per_group & 0x1fffffffu;
+    const uint p0 = tg.x * per;
+    const uint p1 = min(a.rows, p0 + per);
+    const uint mine = lane / LPR;              // la ligne de cette voie, dans le tour
+    const uint e0 = (lane % LPR) * BY;         // sa tranche d'éléments
+    float o[REP][BY];
+    for (uint i = 0; i < REP; ++i) for (uint e = 0; e < BY; ++e) o[i][e] = 0.0f;
+    for (uint pb = p0 + sg * RPI; pb < p1; pb += SGS * RPI)
+    {
+        const uint row = min(pb + mine, p1 - 1);
+        device const uchar* q8 = ks + ulong(row) * HD + e0;
+        const float d = float(as_type<half>(*(device const ushort*)(ks + a.scales
+            + ulong(row) * (HD / 32) * 2 + (e0 / 32) * 2)));
+        float vf[BY];
+        for (uint e = 0; e < BY; e += 4)
+        {
+            const float4 v = float4(*(device const char4*)(q8 + e));
+            vf[e] = d * v.x; vf[e + 1] = d * v.y; vf[e + 2] = d * v.z; vf[e + 3] = d * v.w;
+        }
+        for (uint i = 0; i < REP; ++i)
+        {
+            const float w = simd_shuffle(d, ushort((lane + i + 1) & 31));
+            for (uint e = 0; e < BY; ++e) o[i][e] += w * vf[e];
+        }
+    }
+    float s = 0;
+    for (uint i = 0; i < REP; ++i) for (uint e = 0; e < BY; ++e) s += o[i][e];
+    if (s == 1.2345678e30f) out[0] = s;   // garde-fou
+}
+
 #define ATT_PROBE(R, H, S) \
     template [[host_name("read_keys_" #R "_" #H "_" #S)]] kernel void read_keys<R, H, S>(device const uchar*, \
         device const float*, device float*, constant att_probe_args&, uint3, uint, uint);
 #define ATT_PROBE_SM(R, H, S) \
     template [[host_name("read_keys_sm_" #R "_" #H "_" #S)]] kernel void read_keys_sm<R, H, S>(device const uchar*, \
         device const float*, device float*, constant att_probe_args&, uint3, uint, uint); \
-    template [[host_name("read_keys_full_" #R "_" #H "_" #S)]] kernel void read_keys_full<R, H, S>(device const uchar*, \
-        device const float*, device float*, constant att_probe_args&, uint3, uint, uint);
+    template [[host_name("read_keys_full_" #R "_" #H "_" #S "_4")]] kernel void read_keys_full<R, H, S, 4>(device const uchar*, \
+        device const float*, device float*, constant att_probe_args&, device const int*, uint3, uint, uint); \
+    template [[host_name("read_keys_full_" #R "_" #H "_" #S "_2")]] kernel void read_keys_full<R, H, S, 2>(device const uchar*, \
+        device const float*, device float*, constant att_probe_args&, device const int*, uint3, uint, uint); \
+    template [[host_name("read_keys_full_" #R "_" #H "_" #S "_8")]] kernel void read_keys_full<R, H, S, 8>(device const uchar*, \
+        device const float*, device float*, constant att_probe_args&, device const int*, uint3, uint, uint);
 #define ATT_PROBE_TG(R, H, S) \
     template [[host_name("read_keys_tg_" #R "_" #H "_" #S)]] kernel void read_keys_tg<R, H, S>(device const uchar*, \
         device const float*, device float*, constant att_probe_args&, uint3, uint, uint);
@@ -326,3 +386,11 @@ ATT_PROBE_TG(2, 256, 2)   // 2 x 32 x 256 = 16 Kio de clés en mémoire de group
 ATT_PROBE_TG(4, 128, 4)   // 4 x 32 x 128 = 16 Kio
 ATT_PROBE_SM(2, 256, 4)
 ATT_PROBE_SM(4, 128, 4)
+#define ATT_VALS(R, H, S, B) \
+    template [[host_name("read_vals_" #R "_" #H "_" #S "_" #B)]] kernel void read_vals<R, H, S, B>( \
+        device const uchar*, device const float*, device float*, constant att_probe_args&, \
+        device const int*, uint3, uint, uint);
+ATT_VALS(2, 256, 4, 8)
+ATT_VALS(2, 256, 4, 16)
+ATT_VALS(4, 128, 4, 4)
+ATT_VALS(4, 128, 4, 16)

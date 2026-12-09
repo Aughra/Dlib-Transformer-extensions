@@ -1113,3 +1113,108 @@ la mesure est claire : donner à la sonde une table de blocs dispersés, et voir
 sans toucher une ligne de Gulliver, et un gisement chiffré de 37 à 53 % du noyau d'attention. Les deux pas
 précédents ont rapporté 0,82 et 0,64 ms sur Gemma ; celui-là dit où sont les 0,97 ms suivantes, et
 interdit six façons de les chercher.
+
+### Pas 5 : l'indirection par la table des blocs (9 décembre)
+
+Dernière différence entre la sonde et le moteur, ajoutée au palier le plus complet : l'adresse de chaque
+ligne passe par `table[p / positions]`, et la table peut rendre les blocs contigus ou les **entrelacer**
+entre 36 couches, comme le pool du moteur le fait en les attribuant au fil du prompt.
+
+| Palier | HD 256 (Gemma) | HD 128 (Qwen) |
+|---|---|---|
+| tout + épilogue, un lancement | 9,30 ms | 10,76 ms |
+| tout + épilogue, 36 lancements | 9,89 | 11,67 |
+| tout + table, blocs contigus | 9,27 | **12,22 (+13,6 %)** |
+| tout + table, blocs entrelacés entre 36 couches | 9,41 | **12,52 (+2,5 % de plus)** |
+
+**L'indirection coûte, mais seulement chez Qwen** (13,6 %), et la dispersion des blocs n'ajoute que 2,5 %.
+Chez Gemma, où les têtes sont deux fois plus larges, elle est gratuite : l'adresse est calculée une fois
+pour 256 octets de ligne au lieu de 128.
+
+### Le cumul, et le poste que personne n'avait regardé
+
+La sonde est maintenant fidèle au moteur sur tous les points connus. Son cumul, chez Qwen3-4B :
+
+| Palier | temps | coût ajouté |
+|---|---|---|
+| les clés seules (1224 Mio) | 4,41 ms | — |
+| + le softmax en ligne | 4,48 | +0,07 |
+| **+ les valeurs, dans un slab à part (1224 Mio)** | **9,90** | **+5,42** |
+| + l'épilogue | 10,13 | +0,23 |
+| + les 36 lancements | 11,10 | +0,97 |
+| + la table des blocs entrelacés | 12,52 | +1,42 |
+| **le moteur** | **16,71 ms équivalent** (8,354 pour la moitié du volume) | +4,19 |
+
+Et le poste principal saute aux yeux : **les valeurs coûtent 5,42 ms là où les clés, pour exactement le
+même nombre d'octets, en coûtent 4,41** — 23 % de plus. Les deux moitiés du cache pèsent le même poids et
+l'une se lit un quart moins vite que l'autre.
+
+La différence est dans le code, et elle était sous les yeux depuis le début : `load_row<PER>()` fait lire
+à chaque voie **PER octets**, soit **4 octets chez Qwen** (HD = 128, PER = HD/32 = 4) et 8 chez Gemma,
+quand la boucle des clés en lit **16** par voie depuis le pas 1. Le pas 1 avait élargi les lectures des
+clés **et** celles des valeurs, mais il n'avait élargi les valeurs que de 1 à 4 octets d'un coup
+(`char4`), là où les clés passaient à 16 : l'élargissement s'était arrêté à mi-chemin sans que personne
+le remarque, parce que les deux chemins ont été écrits dans la même sous-étape et mesurés ensemble.
+
+Le gisement restant, recalculé sur la sonde la plus fidèle : **8,354 contre 6,26 ms**, soit **2,09 ms,
+25 % du noyau et 10 % du pas d'écriture** de Qwen3-4B. Il était de 47 % quand la sonde était naïve ; il
+descend à mesure qu'elle devient honnête, et c'est ainsi qu'il faut le lire.
+
+### Pas 5 (suite) : la cause enfin nommée — la pression sur les registres
+
+Trois mesures de plus, et le poste des valeurs se retourne complètement.
+
+**D'abord, mon diagnostic des valeurs était faux.** Mesurées **seules**, les valeurs vont presque aussi
+vite que les clés : 4,80 ms contre 4,48 chez Qwen (267 contre 286 Go/s), 4,31 contre 5,57 chez Gemma — où
+elles vont même **plus vite**. Les 5,42 ms que le palier leur imputait ne viennent donc pas des valeurs
+mais de la **combinaison** des deux dans le même noyau. L'explication « les valeurs sont lues trop
+finement » était une erreur de lecture d'un cumul.
+
+**Ensuite, élargir leurs lectures serait nuisible**, et c'est la septième hypothèse réfutée : à 16 octets
+par voie au lieu de 4, les valeurs seules passent de 4,80 à **7,50 ms chez Qwen, 56 % plus lent**. Or le
+seul changement est que l'accumulateur `o[REP][BY]` passe de 16 à 64 floats par voie.
+
+**Et c'est là qu'est la cause.** Ce noyau n'est pas limité par la mémoire, ni par son motif, ni par son
+calcul : il est limité par le **nombre de registres par voie**, donc par le nombre de voies que la puce
+peut tenir en vol. Chaque partie prise seule atteint le plafond ; leur somme non, parce qu'ensemble elles
+tiennent une cinquantaine de floats par voie (`sc[REP]`, `m[REP]`, `l[REP]`, `pk[REP]`, `o[REP][PER]`,
+`vf[4][PER]`). C'est cohérent avec **tout** ce que la séance a mesuré, y compris les six réfutations : on
+ne gagne rien en touchant à ce que le noyau *fait*, et on perd dès qu'on lui demande de *retenir* plus.
+
+**Un piège de mesure, et il a coûté deux essais.** Les deux premières tentatives pour alléger `vf` ont
+donné **1000 fois** le temps attendu (12 188 ms au lieu de 12). La cause n'était pas le motif mais le
+**drapeau dynamique** : avec deux branches qui écrivent toutes deux `o[i][e]` et une condition évaluée à
+l'exécution, le compilateur renonce à garder `o` en registres et le place en mémoire. Il a fallu faire du
+nombre de positions préchargées un **paramètre de template**, pour que chaque version soit compilée seule.
+La leçon vaut pour toute sonde de ce genre : **un réglage de structure se mesure par la compilation, pas
+par un `if`** — sinon on mesure le `if`.
+
+Avec les versions compilées séparément, les chiffres sont propres :
+
+| positions chargées d'avance | HD 256, REP 2 (Gemma) | HD 128, REP 4 (Qwen) |
+|---|---|---|
+| 2 | 9,62 ms | **11,80 ms (−5,4 %)** |
+| 4 (ce que fait le moteur) | **9,41 ms** | 12,48 ms |
+| 8 | 11,20 ms | 13,39 ms |
+
+### Où en est le chantier, et le pas 6
+
+**Acquis, et solide** : le frein du noyau d'attention de l'écriture est l'**occupation**, limitée par les
+registres. Le gisement est de **2,09 ms chez Qwen3-4B** (25 % du noyau, 10 % du pas) et il ne se prendra
+pas par un réglage des lectures — sept façons de le chercher sont désormais écartées, chacune par une
+mesure.
+
+**Le pas 6, candidat immédiat et sans risque** : le nombre de positions préchargées pour les valeurs
+dépendrait de REP — **2 quand REP ≥ 4**, 4 sinon. L'ordre des sommes ne change pas (`j0` parcourt les
+positions dans le même sens), donc le résultat doit rester **identique au bit**, ce qui est le critère de
+justesse le plus fort et le plus simple à vérifier. Gain attendu, d'après la sonde : environ 5 % du noyau
+chez Qwen, soit 0,45 ms et ~2 % du pas d'écriture ; rien chez Gemma, qui garde 4. C'est modeste, mais
+propre, et la sonde dit que c'est le seul réglage de cette famille qui gagne.
+
+**Le pas 7, le vrai sujet** : réduire les registres pour de bon, ce qui veut dire changer la structure du
+noyau et non un de ses nombres. La piste que la sonde rend naturelle est de **sortir `vf` des registres**
+en fusionnant la lecture d'une valeur et son accumulation (pas de tableau intermédiaire), ou de scinder
+les têtes d'un groupe en deux passes partageant les clés par la mémoire de groupe. Les deux changent
+l'ordre des sommes, donc le critère de justesse redevient l'écart relatif, et les deux demandent leur plan
+et une séance de mesure sur machine **non partagée** : ce soir, d'autres sessions de travail occupent le
+Mac et le pas d'écriture complet dérive de 32 %.

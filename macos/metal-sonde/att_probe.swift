@@ -22,7 +22,7 @@ let src = try String(contentsOfFile: args[1], encoding: .utf8)
 let lib = try dev.makeLibrary(source: src, options: nil)
 print("GPU \(dev.name), mémoire de groupe \(dev.maxThreadgroupMemoryLength / 1024) Kio")
 
-struct Args { var rows: UInt32; var scales: UInt32; var per_group: UInt32 }
+struct Args { var rows: UInt32; var scales: UInt32; var per_group: UInt32; var positions: UInt32 }
 
 // Un tampon de `mib` Mio : des lignes de HD octets, puis leurs échelles (une par 32 éléments).
 func makeCache(hd: Int) -> (MTLBuffer, Int, Int) {
@@ -38,6 +38,18 @@ func makeCache(hd: Int) -> (MTLBuffer, Int, Int) {
 }
 
 let outb = dev.makeBuffer(length: 256 * 1024 * 1024, options: .storageModeShared)!
+// Deux tables de blocs : l'une rend l'ordre contigu, l'autre l'entrelace entre 36 couches comme le pool
+// du moteur le fait en attribuant les blocs au fil du prompt.
+var tableBuf = dev.makeBuffer(length: 4, options: .storageModeShared)!
+func makeTable(blocks: Int, interleave: Int) -> MTLBuffer {
+    let b = dev.makeBuffer(length: max(4, blocks * 4), options: .storageModeShared)!
+    let p = b.contents().bindMemory(to: Int32.self, capacity: max(1, blocks))
+    let perLayer = (blocks + interleave - 1) / interleave
+    for i in 0..<blocks {
+        p[i] = interleave <= 1 ? Int32(i) : Int32(min(blocks - 1, (i % perLayer) * interleave + i / perLayer))
+    }
+    return b
+}
 var qb: [Int: MTLBuffer] = [:]
 for hd in [128, 256] {
     let b = dev.makeBuffer(length: 8 * hd * 4, options: .storageModeShared)!
@@ -53,7 +65,7 @@ func run(_ name: String, hd: Int, sgs: Int, groups: Int, buf: MTLBuffer, rows: I
     let pipe = try! dev.makeComputePipelineState(function: fn)
     var best = Double.greatestFiniteMagnitude
     var a = Args(rows: UInt32(rows), scales: UInt32(scales),
-        per_group: UInt32(perGroup > 0 ? perGroup : (rows + groups - 1) / groups))
+        per_group: UInt32(perGroup > 0 ? perGroup : (rows + groups - 1) / groups), positions: 256)
     // Un tour de chauffe : sur un tampon neuf, le premier lancement paie la migration des pages et
     // donnerait un débit deux fois trop bas (constaté le 9 décembre sur le premier noyau de chaque HD).
     for essai in 0..<(tries + 1) {
@@ -65,7 +77,8 @@ func run(_ name: String, hd: Int, sgs: Int, groups: Int, buf: MTLBuffer, rows: I
             enc.setBuffer(buf, offset: 0, index: 0)
             enc.setBuffer(qb[hd]!, offset: 0, index: 1)
             enc.setBuffer(outb, offset: 0, index: 2)
-            enc.setBytes(&a, length: 12, index: 3)
+                enc.setBytes(&a, length: 16, index: 3)
+            enc.setBuffer(tableBuf, offset: 0, index: 4)
             enc.dispatchThreadgroups(MTLSize(width: max(1, groups / slices), height: 1, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: sgs * 32, height: 1, depth: 1))
         }
@@ -116,17 +129,49 @@ for hd in [256, 128] {
     for sl in [1, 36] {
         let per = 256
         let g = (rows + per - 1) / per
-        let t = run("read_keys_full_\(rep)_\(hd)_4", hd: hd, sgs: 4, groups: g, buf: buf,
+        let t = run("read_keys_full_\(rep)_\(hd)_4_4", hd: hd, sgs: 4, groups: g, buf: buf,
             rows: rows, scales: scales, perGroup: per | (1 << 31) | (1 << 30), slices: sl)
         if t > 0 {
             print(String(format: "  tout + épilogue, %2d lancement(s) %7.2f ms -> %6.1f Go/s", sl, t,
                 Double(bytes * 2) / Double(sl == 1 ? 1 : 1) / t / 1e6))
         }
     }
+    // Le dernier palier : l'indirection par la table des blocs, puis leur dispersion.
+    for (inter, note) in [(1, "blocs contigus"), (36, "blocs entrelacés entre 36 couches")] {
+        let per = 256
+        let g = (rows + per - 1) / per
+        tableBuf = makeTable(blocks: (rows + 255) / 256, interleave: inter)
+        let t = run("read_keys_full_\(rep)_\(hd)_4_4", hd: hd, sgs: 4, groups: g, buf: buf,
+            rows: rows, scales: scales, perGroup: per | (1 << 31) | (1 << 30) | (1 << 29))
+        if t > 0 {
+            print(String(format: "  tout + table, %-34s %7.2f ms -> %6.1f Go/s",
+                (note as NSString).utf8String!, t, Double(bytes * 2) / t / 1e6))
+        }
+    }
+    // Le point décisif : la pression sur les registres.  Charger les valeurs une position à la fois
+    // retire douze floats par voie chez Qwen, au prix d'une latence moins masquée.
+    for vpf in [2, 4, 8] {
+        let t = run("read_keys_full_\(rep)_\(hd)_4_\(vpf)", hd: hd, sgs: 4, groups: (rows + 255) / 256,
+            buf: buf, rows: rows, scales: scales, perGroup: 256 | (1 << 31) | (1 << 30) | (1 << 29))
+        if t > 0 {
+            print(String(format: "  tout + table, %d positions d'avance%@ %7.2f ms", vpf,
+                vpf == 4 ? " (le moteur)" : "            ", t))
+        }
+    }
+    // La granularité de la lecture des valeurs : celle du moteur contre celle des clés.
+    for by in (hd == 256 ? [8, 16] : [4, 16]) {
+        let t = run("read_vals_\(rep)_\(hd)_4_\(by)", hd: hd, sgs: 4, groups: (rows + 255) / 256,
+            buf: buf, rows: rows, scales: scales, perGroup: 256)
+        if t > 0 {
+            print(String(format: "  valeurs seules, %2d octets par voie %7.2f ms -> %6.1f Go/s", by, t,
+                Double(bytes) / t / 1e6))
+        }
+    }
+    tableBuf = makeTable(blocks: (rows + 255) / 256, interleave: 1)
     for per in [256] {
         for (sep, note) in [(1 << 31, "valeurs à part"), ((1 << 31) | (1 << 30), "valeurs à part + épilogue")] {
             let g = (rows + per - 1) / per
-            let t = run("read_keys_full_\(rep)_\(hd)_4", hd: hd, sgs: 4, groups: g, buf: buf,
+            let t = run("read_keys_full_\(rep)_\(hd)_4_4", hd: hd, sgs: 4, groups: g, buf: buf,
                 rows: rows, scales: scales, perGroup: per | sep)
             if t > 0 {
                 print(String(format: "  tout, %5d par groupe, %-32s %7.2f ms", per,
