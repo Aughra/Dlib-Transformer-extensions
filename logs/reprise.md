@@ -23,10 +23,17 @@
   **spéculation en pipeline** sur le processeur (l'apprenti brouillonne le tour suivant pendant que le GPU
   vérifie le tour courant), bornée à 29 %, avec son obstacle nommé d'avance — le brouillon d'avance parie que
   toutes les propositions seront acceptées, ce qui n'arrive que dans une minorité de tours (3,09 tokens
-  gardés sur 4, 52,5 %), et sinon il est à refaire après le verdict, sur le chemin critique. **Où reprendre**
-  : la mesure qui décide d'I8, c'est-à-dire **la part des tours entièrement acceptés** (relevable dans
-  `apprenti_runtime` sans toucher au moteur) ; si elle est basse, I8 s'écarte comme I1 et I4, et la suite
-  revient à l'humain.
+  gardés sur 4, 52,5 %), et sinon il est à refaire après le verdict, sur le chemin critique. **Mesure faite le même soir** : `apprenti_runtime` a gagné un compteur de la
+  distribution des acceptations, et **35,0 % des tours sont entièrement acceptés** (369 tours ; la
+  distribution est **bimodale** — 23 % n'acceptent rien, 35 % acceptent tout : l'apprenti est soit juste
+  jusqu'au bout, soit faux dès le premier token, et la moyenne de 53,4 % cachait deux comportements).
+  **Donc I8 vaut ≈ 10 %** (0,35 × 29 %) du temps d'écriture des modèles qui ont un apprenti — quatre fois
+  le gain de la 9.1.9, mais pour un chantier de parallélisme **sur le chemin critique du moteur** (deux
+  caches d'apprenti, un fil concurrent, l'annulation d'un brouillon devenu faux), sous la contrainte que le
+  texte reste identique mot pour mot. **Le gisement est établi ; engager ce chantier est un arbitrage
+  coût-risque sur le cœur du moteur, et il revient à l'humain** — c'est la question posée dans le compte
+  rendu. **Où reprendre** : sa réponse ; sinon, un sujet neuf, la partie 4 (Temper) ou la phase B de la
+  partie 3 (R2, QLoRA, jamais menée jusqu'au bout).
   **Défaut ouvert croisé en passant** : les produits en demi-précision de l'apprenti 350M divergent sur le
   GPU et le contrôle repasse aux produits en float (ouvert depuis le 2026-12-04 ; le moteur reste juste).
 

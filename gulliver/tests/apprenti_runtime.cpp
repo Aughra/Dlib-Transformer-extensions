@@ -158,6 +158,9 @@ int main(int argc, char** argv)
 
     double t_seul = 0, t_duo = 0;
     long n_seul = 0, n_duo = 0, proposed = 0, kept = 0, passes = 0, differ = 0;
+    // Combien de tours ont vu 0, 1, ... k propositions acceptées : ce que vaudrait un brouillon
+    // préparé d'avance, qui parie sur l'acceptation de toutes (piste I8, mesure 95).
+    std::vector<long> hist(static_cast<size_t>(k) + 1, 0);
     for (long q = 0; q < max_questions; ++q)
     {
         std::vector<chat_message> messages(1);
@@ -225,6 +228,7 @@ int main(int argc, char** argv)
                 while (ok < k && best[static_cast<size_t>(ok)] == draft[static_cast<size_t>(ok)]) ++ok;
                 proposed += k;
                 kept += ok;
+                ++hist[static_cast<size_t>(ok)];
                 grand.rt->truncate_sequence(gs, base + 1 + ok);
                 for (long i = 0; i < ok && !done; ++i)
                 {
@@ -282,6 +286,11 @@ int main(int argc, char** argv)
                 (n_duo / t_duo) / (n_seul / t_seul));
     std::printf("proposals kept: %ld of %ld (%.1f %%), %.2f tokens per pass of the large model\n", kept, proposed,
                 100.0 * kept / std::max<long>(1, proposed), static_cast<double>(n_duo) / std::max<long>(1, passes));
+    std::printf("accepted per pass:");
+    for (size_t i = 0; i < hist.size(); ++i)
+        std::printf(" %zu:%ld (%.1f %%)", i, hist[i], 100.0 * hist[i] / std::max<long>(1, passes));
+    std::printf("\n  all %ld accepted: %.1f %% of the passes\n", k,
+                100.0 * hist.back() / std::max<long>(1, passes));
     std::printf("answers that differ: %ld\n", differ);
     return static_cast<int>(differ);
 }

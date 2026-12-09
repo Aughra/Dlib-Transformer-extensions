@@ -3388,9 +3388,31 @@ sur 4 proposés) : le pari échoue souvent, et dans ce cas les brouillons sont �
 sur le chemin critique. Le gain réel sera donc nettement sous 29 %, et c'est la part des tours entièrement
 acceptés qu'il faudrait relever avant d'écrire une ligne — la prochaine mesure, si cette piste est prise.
 
-**Ce qui est vérifié** : les cinq temps de pas, le tour complet, la cohabitation des deux calculateurs, et
-la présence de l'ANE. **Ce qui ne l'est pas** : la vitesse de l'apprenti sur l'ANE (non mesurée, et devenue
-sans objet) ; la part des tours entièrement acceptés ; et le coût de gestion d'un brouillon d'avance.
+**La mesure qui borne I8, faite dans la même séance.** `tests/apprenti_runtime` a gagné un compteur : la
+distribution du nombre de propositions acceptées par tour (huit questions, k = 4, 150 tokens, 1 140 tokens
+écrits, 369 tours, charge 1,5) :
+
+| Propositions acceptées dans le tour | 0 | 1 | 2 | 3 | **4 (toutes)** |
+|---|---|---|---|---|---|
+| Part des tours | 23,0 % | 19,5 % | 13,3 % | 9,2 % | **35,0 %** |
+
+**La distribution est bimodale** : l'apprenti est soit juste jusqu'au bout, soit faux dès le premier token.
+Un modèle où chaque proposition serait acceptée indépendamment avec la même probabilité prédisait 24 % de
+tours entièrement acceptés ; la réalité en donne 35 %, ce qui est plus favorable — et ce qui dit aussi que
+la moyenne de 53,4 % de propositions gardées cache deux comportements et non un.
+
+**Donc I8 vaut environ 10 %** : le brouillon préparé d'avance n'est utilisable que dans les tours
+entièrement acceptés (35 %), et il ferait disparaître du chemin critique la part de l'apprenti (29 %), soit
+0,35 × 29 ≈ **10 % du temps d'écriture des modèles qui ont un apprenti**. Quatre fois le gain du
+changement 93, mais pour un chantier de parallélisme sur le chemin critique du moteur — deux caches
+d'apprenti, un fil concurrent, l'annulation d'un brouillon devenu faux —, et sous la contrainte que le
+texte écrit reste identique mot pour mot. **Le gain est établi ; l'engagement du chantier est un arbitrage
+coût-risque sur le cœur du moteur, et il revient à l'humain.**
+
+**Ce qui est vérifié** : les cinq temps de pas, le tour complet, la cohabitation des deux calculateurs, la
+présence de l'ANE, et la distribution des acceptations. **Ce qui ne l'est pas** : la vitesse de l'apprenti
+sur l'ANE (non mesurée, et devenue sans objet) ; le coût de gestion d'un brouillon d'avance, qui se
+retranchera des 10 % ; et la distribution sur d'autres duos que Granite 4.2 8B avec son 350M instruit.
 
 **Un défaut rencontré en passant, déjà connu** : sur ce Mac, les produits en demi-précision de l'apprenti
 350M divergent sur le GPU (« the check disagrees with half precision prompt products… most likely token

@@ -1,3 +1,24 @@
+## 2026-12-09 — Borner I8 : 35 % des tours sont entièrement acceptés, donc la piste vaut 10 %
+
+- **Quoi** : `tests/apprenti_runtime` a gagné un compteur de la distribution du nombre de propositions
+  acceptées par tour — la mesure que la feuille de route réclamait avant d'écrire une ligne d'I8. Sur
+  Granite 4.2 8B et son apprenti 350M instruit (huit questions, k = 4, 1 140 tokens, 369 tours, charge 1,5) :
+  **0 accepté 23,0 %, 1 : 19,5 %, 2 : 13,3 %, 3 : 9,2 %, 4 (toutes) : 35,0 %**. **La distribution est
+  bimodale** : l'apprenti est soit juste jusqu'au bout, soit faux dès le premier token, et la moyenne de
+  53,4 % de propositions gardées cachait deux comportements. Un modèle d'acceptations indépendantes
+  prédisait 24 % de tours complets ; la réalité en donne 35 %. **Donc I8 vaut ≈ 10 %** (0,35 × 29 %) du temps
+  d'écriture des modèles qui ont un apprenti, puisqu'un brouillon préparé d'avance n'est utilisable que dans
+  un tour entièrement accepté.
+- **Fichiers** : `gulliver/tests/apprenti_runtime.cpp` (le compteur et son affichage) ;
+  `docs/notes-pour-l-auteur.md` (mesure 95 complétée) ; `docs/feuille-de-route.md` (borne d'I8 affinée) ;
+  `logs/reprise.md`.
+- **Pourquoi** : la feuille de route posait cette mesure comme condition d'I8, et elle était bon marché.
+- **Pas de version nouvelle** : `tests/apprenti_runtime` est un outil de mesure, non une partie du service
+  livré ; les notes de version décrivent ce que l'utilisateur voit. Reconstruction complète passée.
+- **Ce qui reste à décider, et qui revient à l'humain** : engager ou non I8, un chantier de parallélisme sur
+  le chemin critique du moteur (deux caches d'apprenti, un fil concurrent, annulation d'un brouillon devenu
+  faux, texte identique mot pour mot exigé) pour ≈ 10 % sur les modèles à apprenti.
+
 ## 2026-12-09 — Écarter I4 : le calculateur libre qu'elle cherchait est déjà là, c'est le processeur
 
 - **Quoi** : la feuille de route désignait I4 (faire brouillonner l'apprenti du décodage spéculatif sur le
