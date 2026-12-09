@@ -24,15 +24,22 @@
   l'exécution — deux branches écrivant `o[i][e]` font renoncer le compilateur Metal aux registres. **Un
   réglage de structure se mesure par la compilation, pas par un `if`.** **Bilan de la journée** : trois
   versions, Gemma 3 4B **+5,0 %** (74,0 → 79,2 tokens/s, écart avec MLX de 24 % à 16 %) et Qwen3-4B
-  **+6,7 %** (9.1.2 et 9.1.4), sans un chiffre de justesse perdu. **Prochain pas, le 7** : il reste environ
-  **1,6 ms chez Qwen3-4B** (20 % du noyau), et cela ne se prendra plus par un réglage — **sept** façons de
-  le chercher sont écartées par une mesure, et la huitième a rendu 0,48 ms. La suite demande de réduire les
-  registres pour de bon, donc de changer la **structure** du noyau : sortir `vf` des registres en fusionnant
-  la lecture d'une valeur et son accumulation, ou scinder les têtes d'un groupe en deux passes partageant
-  les clés par la mémoire de groupe. Les deux changent l'ordre des sommes (critère : écart relatif, non
-  identité au bit) et demandent leur plan et une séance sur machine **non partagée** : ce soir, d'autres
-  sessions occupaient le Mac et le pas d'écriture complet dérivait de 32 % quand le noyau ne bougeait que
-  de 3,4 %.
+  **+6,7 %** (9.1.2 et 9.1.4), sans un chiffre de justesse perdu. **Pas 7, fait le même soir : les deux pistes de structure
+  sont mesurées et écartées.** Une seule position de valeurs d'avance, compilée seule : 11,77 ms contre
+  11,82 à deux, dans le bruit — le réglage de la 9.1.4 est **épuisé**. Le noyau **scindé en deux passes**
+  (scores puis valeurs, pour que chacune porte moins de registres) : **−2,8 % chez Qwen mais +9,7 % chez
+  Gemma**, l'allègement étant mangé par l'aller-retour en mémoire sur les poids ; il ne paie pas un tampon
+  de poids, deux lancements par couche et la réécriture de la réunion des parties. **Neuf pistes sont
+  maintenant écartées par une mesure**, et le gisement restant est d'environ **1,6 ms chez Qwen3-4B**
+  (20 % du noyau). **Où reprendre, et c'est la seule piste encore ouverte** : dans le moteur, l'attention
+  est **intercalée** entre les produits par les poids, qui lisent 2,4 Gio par pas et chassent le cache
+  entre deux couches, alors que la sonde tourne **seule** sur son tampon. Si c'est cela, **une part du
+  gisement n'appartient pas à l'attention** mais à la cohabitation des noyaux dans un pas, et aucun
+  réglage de l'attention ne la prendra — ce qui expliquerait les neuf réfutations d'un coup. La tentative
+  de le mesurer (intercaler de grosses lectures entre les 36 lancements de la sonde) a fait **planter
+  l'instrument** ; le bloc a été retiré pour garder la sonde en état et la cause n'a pas été cherchée.
+  **Cette mesure est donc à refaire en premier**, sur machine **non partagée** : ce soir, d'autres sessions
+  occupaient le Mac et le pas d'écriture complet dérivait de 32 % quand le noyau ne bougeait que de 3,4 %.
 
 - **2026-12-09, pas 4 : la sonde du cache d'attention réfute six explications, et aucun code n'est livré —
   c'est le bon résultat.** Les 9.1.2 et 9.1.3 avaient traité la **forme** du travail de l'attention sans
