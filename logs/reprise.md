@@ -4,6 +4,30 @@
 
 ## État actuel
 
+- **2026-12-09, fin du chantier : la granularité est déjà à son optimum, c'est l'occupation qui borne, et la
+  question suivante est de remesurer l'écart avec llama.cpp.** Dernière question ouverte : si la passe
+  groupée n'est bornée ni par la lecture (167 Go/s pour un plafond de 276 à 291) ni par le calcul
+  (1,34 TFLOP/s pour environ 9 — quatre produits par octet lu, le facteur de répétition des têtes), qu'est-ce
+  qui la borne ? Balayage de `GULLIVER_ATT_PART` de 32 à 2 048 (Qwen3-4B Q4_K_M, 16 384, justesse 8/8 dans
+  les sept cas) : **le réglage en place, 256, est l'optimum**, creux net, environ 8 % de perte de chaque côté
+  — donc rien à gagner par un réglage qui dépendrait de la longueur de la passe, ce qui était l'hypothèse.
+  **La forme de la courbe nomme le coupable** : vers les grandes parties le noyau ralentit (54,7 → 63,3 ms) à
+  octets et produits **constants**, seul le nombre de groupes changeant (4 096 → 512, soit 25 par cœur sur
+  20 cœurs) — c'est l'**occupation** ; vers les petites, la réunion explose (1,24 → 11,7 ms) *et* le noyau
+  double (→ 103,4), chaque groupe faisant trop peu pour amortir son démarrage. Mesure 87 des notes pour
+  l'auteur. **Les quatre pistes du chantier sont donc instruites** : lire moins ne paie pas (83, 86), le
+  chemin des prompts est plus lent (85), la granularité est optimale (87). Pour l'attention de l'écriture, il
+  faudrait désormais **changer d'algorithme**, pas de réglage ni de disposition des lectures.
+  **Où reprendre — la contradiction à lever.** La feuille de route (chantier Vitesse, point 2 « V2 sur une
+  longue mémoire ») dit l'écriture après 16 384 tokens **25 à 45 % sous llama.cpp**. Or cet écart a été
+  relevé en **7.12.0**, avant les six versions 9.1.x qui ont justement travaillé ce noyau (9.1.2 relevé par
+  noyau, 9.1.3 fenêtre glissante, 9.1.4 registres de l'attention). Deux cas, et la mesure tranche :
+  **si Gulliver est passé devant**, le point 2 est clos et le chantier passe au point 3 (justesse de Gemma 4
+  et des fichiers) ; **si llama.cpp est encore devant** alors que notre noyau est à son optimum de
+  géométrie, c'est que son **algorithme** diffère — et c'est là, dans son code, qu'est la réponse, non dans
+  d'autres réglages. Commandes : `tools/bench_moteurs.sh` et `tools/justesse_moteurs.sh` (llama.cpp et MLX
+  sont dans la liste protégée du surveillant).
+
 - **2026-12-09, au bout : la tuile ne gagne rien dans le moteur, le chantier « lire moins » est clos, et le
   code est retiré.** Le noyau tuilé a été écrit (patron `attention_dec<REP, HD, TOK>`, longueur, borne et
   masque par token, chargement croisé des requêtes, sorties dispersées, huit instances `_t2`, grille divisée

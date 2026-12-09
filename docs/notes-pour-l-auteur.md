@@ -2717,11 +2717,65 @@ chemin inutile avant d'y arriver.
 d'écrire une optimisation qui réduit les lectures, vérifier que le noyau visé est bien borné par ses
 lectures — le débit obtenu, comparé au plafond de la machine, le dit en une division.
 
+### Mesure 87 : la granularité de l'attention groupée est déjà à son optimum, et c'est l'occupation qui borne (2026-12-09)
+
+Suite immédiate de la mesure 86 : si la passe groupée n'est bornée ni par la lecture (167 Go/s pour un
+plafond de 276 à 291) ni par le calcul (1,34 TFLOP/s pour environ 9 — quatre produits par octet lu, le
+facteur de répétition des têtes), qu'est-ce qui la borne ? La réponse se mesure sans écrire une ligne, avec
+le témoin `GULLIVER_ATT_PART`, qui impose la taille des **parties** : le noyau découpe le contexte en
+tranches, une par groupe de threads, et un second noyau réunit les tranches.
+
+Le réglage du moteur — 128 positions jusqu'à 2 048 de contexte, 256 au-delà — avait été choisi sur la passe
+d'**un** token. Une passe de 8 tokens a huit fois plus de groupes ; son optimum n'avait jamais été vérifié.
+Qwen3-4B Q4_K_M, contexte 16 384, passes de 8 tokens, temps lus dans le profil GPU, charge de 1,6 à 2,2 :
+
+| Taille des parties | Groupes dans la grille | Noyau | Réunion | Total par passe |
+|---|---|---|---|---|
+| 32 | 32 768 | 103,4 ms | 11,7 ms | 115,1 ms |
+| 64 | 16 384 | 66,1 | 5,9 | 72,0 |
+| 128 | 8 192 | 58,6 | 2,68 | 61,3 |
+| **256 (le réglage du moteur)** | **4 096** | **54,7 et 56,7** | **1,24** | **56,0 à 58,0** |
+| 512 | 2 048 | 60,2 | 0,74 | 60,9 |
+| 1 024 | 1 024 | 61,7 | 0,46 | 62,1 |
+| 2 048 | 512 | 63,3 | 0,33 | 63,7 |
+
+**Le réglage en place est l'optimum, et le creux est net** — environ 8 % de perte de chaque côté, et
+beaucoup plus loin. Rien à gagner par un réglage conditionnel sur la longueur de la passe, ce qui était
+l'hypothèse de départ. La justesse est bonne dans les sept cas (8 positions sur 8).
+
+**La forme de la courbe nomme le facteur limitant.** Les deux côtés perdent pour deux raisons différentes,
+et aucune n'est la bande passante :
+
+- **Vers les grandes parties**, le noyau lui-même ralentit (54,7 → 63,3 ms) alors qu'il lit exactement les
+  mêmes octets et fait exactement les mêmes produits. Seul le nombre de groupes change : 4 096 tombe à 512,
+  soit 25 par cœur sur les 20 que compte la puce. Trop peu de travail en vol pour masquer la latence des
+  lectures : c'est l'**occupation**.
+- **Vers les petites parties**, la réunion explose (1,24 → 11,7 ms, de 2 % à 9 % de la passe) *et* le noyau
+  double (54,7 → 103,4) : chaque groupe fait trop peu de travail pour amortir son démarrage et le remplissage
+  de sa mémoire locale.
+
+Entre les deux, le point où les deux effets s'équilibrent. Le noyau de la passe groupée est donc, comme
+celui de la passe d'un token (mesure 82, 96 % de ce que sa géométrie permet), à son optimum de granularité.
+
+**Ce que cela ferme.** Les quatre pistes du chantier sont instruites : lire moins ne paie pas (mesures 83 et
+86), le chemin des prompts est plus lent (85), la granularité est déjà optimale (ici). Pour gagner sur
+l'attention de l'écriture, il faudrait désormais **changer d'algorithme**, pas de réglage ni de disposition
+des lectures — et le peu qui reste entre 167 Go/s et le plafond de la puce est précisément ce que
+l'occupation ne rend pas, sur un noyau dont les couches s'enchaînent en série.
+
+**Ce qui est vérifié** : les sept configurations ci-dessus et leur justesse. **Ce qui ne l'est pas** : le même
+balayage sur un modèle à fenêtre glissante (`GULLIVER_ATT_PART_WIN` existe pour cela) et sur un autre nombre
+de tokens par passe.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). La méthode vaut partout : quand un noyau n'est
+saturé ni en lecture ni en calcul, balayer sa granularité coûte dix minutes et dit lequel des deux bouts —
+occupation ou coût de démarrage — le retient, puisque les deux dégradent dans des directions opposées.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
 |---|---|---|
-| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; et **lire moins d'octets ne paie pas** : le cache en 4 bits rend −10,6 % pour −47 % d'octets (mesure 83) et une tuile de 2 tokens 0 % pour −50 % (mesure 86), la passe groupée étant bornée par le calcul |
+| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; et **lire moins d'octets ne paie pas** : le cache en 4 bits rend −10,6 % pour −47 % d'octets (mesure 83) et une tuile de 2 tokens 0 % pour −50 % (mesure 86) ; la granularité est déjà à son optimum (mesure 87) et c'est l'**occupation** qui borne, pas la bande passante |
 | Génération, question courte | environ 7 à 11 tokens/s | 49,4 à 49,6 tokens/s sur le GPU (changement 9) ; 39,7 à 40,8 sur le processeur (37 à 39 avec les changements 1 à 7, 33 à 37 avec 1 à 5) |
 | Prompt de 64 tokens | environ 8 à 13 tokens/s | 262 à 264 tokens/s sur le GPU (changement 10) ; 114 à 136 sur le processeur (38 à 50 avec les changements 1 à 3) |
 | Prompt de 512 tokens | pas mesuré | 418 à 422 tokens/s sur le GPU ; 217 à 224 sur le processeur (64 à 72 avec les changements 1 à 3) |

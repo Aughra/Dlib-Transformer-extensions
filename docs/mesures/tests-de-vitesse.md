@@ -107,6 +107,38 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, dernière mesure : la granularité est déjà à son optimum, et c'est l'occupation qui borne
+
+Si la passe groupée n'est bornée ni par la lecture (167 Go/s pour un plafond de 276 à 291) ni par le calcul
+(1,34 TFLOP/s pour environ 9), qu'est-ce qui la borne ? Le témoin `GULLIVER_ATT_PART` impose la taille des
+**parties** — les tranches de contexte, une par groupe de threads — et répond sans qu'on écrive une ligne.
+Le réglage du moteur (256 positions au-delà de 2 048 de contexte) avait été choisi sur la passe d'**un**
+token ; une passe de 8 en a huit fois plus de groupes. Qwen3-4B Q4_K_M, contexte 16 384, charge 1,6 à 2,2 :
+
+| Parties | Groupes | Noyau | Réunion | Total par passe |
+|---|---|---|---|---|
+| 32 | 32 768 | 103,4 ms | 11,7 ms | 115,1 ms |
+| 128 | 8 192 | 58,6 | 2,68 | 61,3 |
+| **256 (le réglage en place)** | **4 096** | **54,7 et 56,7** | **1,24** | **56,0 à 58,0** |
+| 512 | 2 048 | 60,2 | 0,74 | 60,9 |
+| 2 048 | 512 | 63,3 | 0,33 | 63,7 |
+
+**Le réglage en place est l'optimum, et le creux est net** (environ 8 % de perte de chaque côté) : rien à
+gagner par un réglage qui dépendrait de la longueur de la passe, ce qui était l'hypothèse. Justesse bonne
+dans les sept cas mesurés.
+
+**La forme de la courbe nomme le coupable.** Vers les grandes parties, le noyau ralentit alors qu'il lit les
+mêmes octets et fait les mêmes produits : seul le nombre de groupes change, 4 096 tombe à 512, soit 25 par
+cœur sur 20 cœurs — trop peu de travail en vol pour masquer la latence, c'est l'**occupation**. Vers les
+petites, la réunion explose *et* le noyau double : chaque groupe fait trop peu pour amortir son démarrage.
+
+**Les quatre pistes du chantier sont donc instruites** : lire moins ne paie pas (cache 4 bits, tuile), le
+chemin des prompts est plus lent, la granularité est déjà optimale. Pour gagner sur l'attention de
+l'écriture il faudrait **changer d'algorithme**, pas de réglage ni de disposition des lectures. Détail :
+mesure 87 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre, au bout : la tuile ne gagne rien dans le moteur, et le chantier « lire moins » se ferme
 
 Le noyau de la section suivante a été écrit dans le moteur, et il est **juste** : le contrôle de justesse du

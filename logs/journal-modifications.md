@@ -1,3 +1,23 @@
+## 2026-12-09 — Balayer la granularité de l'attention groupée : le réglage en place est l'optimum
+
+- **Quoi** : dernière question du chantier — si la passe groupée n'est bornée ni par la lecture (167 Go/s
+  pour un plafond de 276 à 291) ni par le calcul (1,34 TFLOP/s pour environ 9), qu'est-ce qui la borne ?
+  Balayage de `GULLIVER_ATT_PART` de 32 à 2 048 sur Qwen3-4B Q4_K_M à 16 384 de contexte : le réglage en
+  place (256) est l'optimum, creux net, environ 8 % de perte de chaque côté. La forme de la courbe nomme le
+  facteur limitant : vers les grandes parties le noyau ralentit à octets et produits constants (4 096 groupes
+  tombent à 512, soit 25 par cœur) — c'est l'**occupation** ; vers les petites, la réunion explose (1,24 à
+  11,7 ms) et le noyau double. Aucun gain à prendre : pour l'attention de l'écriture, il faudrait désormais
+  changer d'algorithme, pas de réglage.
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (mesure 87, ligne de bilan complétée),
+  `docs/mesures/tests-de-vitesse.md` (section du 9 décembre, dernière mesure),
+  `logs/journal-modifications.md`, `logs/reprise.md`. Aucun fichier de code.
+- **Pourquoi** : fermer le chantier « Vitesse » de l'attention de l'écriture sur un diagnostic nommé plutôt
+  que sur une série de refus, et vérifier une hypothèse qui restait non instruite — le réglage des parties
+  avait été choisi sur la passe d'un token, jamais sur une passe groupée.
+- **Étapes** : sept configurations mesurées (32, 64, 128, 256 deux fois, 512, 1 024, 2 048), temps du noyau
+  et de la réunion lus dans le profil GPU, justesse contrôlée à chaque fois (8 positions sur 8) ;
+  documentation ; commit et push.
+
 ## 2026-12-09 — Mesurer la tuile dans le moteur, la retirer, et fermer le chantier « lire moins »
 
 - **Quoi** : le noyau tuilé (2 tokens par groupe de threads, 8 requêtes pour une lecture) a été écrit dans
