@@ -4,6 +4,32 @@
 
 ## État actuel
 
+- **2026-12-09 : la justesse des fichiers instruite — l'écart de Granite vient des poids, et deux pistes du
+  chantier Vitesse se ferment par raisonnement.** Point 3 de l'ordre décidé avec l'humain, second volet
+  (le premier, Gemma 4, l'avait été le 7 décembre). Les deux fichiers de Granite 4.2 8B étaient déjà là :
+  GGUF Q4_K_M (5,35 Go) **19,5491**, top-1 **45,83 %** ; MLX 4 bits (4,60 Go) **17,6244**, top-1 45,25 %.
+  **Écart de 10,9 %, le fichier le plus gros étant le moins juste.** Trois causes écartées : tokenisation
+  (23 647 contre 23 644 tokens, mêmes 2 040 positions notées), mémoire de conversation (19,5491 en 8 bits
+  contre 19,5349 en demi-précision, 0,07 %), et **le moteur** — le **top-1 va en sens inverse de la
+  perplexité**, ce qu'un moteur fautif ne produirait pas (il dégraderait les deux) : c'est le profil d'une
+  distribution moins fidèle, donc les **poids**. Indice : aucune clé `quantize.imatrix.*` dans le fichier
+  (venu d'IBM), et sur les 80 GGUF de la machine cette absence suit l'éditeur (bartowski, unsloth et
+  mradermacher en mettent une ; les dépôts officiels souvent pas). **Mais pas de conclusion** : des fichiers
+  sans matrice d'importance battent pourtant MLX, et aucune paire stricte n'existe ici — la consigne de choix
+  des fichiers de l'agent du lundi n'est **pas** modifiée. **Ce qui trancherait**, inscrit dans la feuille de
+  route : un GGUF de Granite 4.2 8B **avec** matrice d'importance, mesuré sur le même texte (sous 17,62, c'est
+  la fabrication ; à 19,5, c'est le schéma Q4_K_M qui convient mal à ce modèle et il faut lui préférer un
+  format plus fin). Mesure 92. **Deux pistes fermées par raisonnement, sans mesure nouvelle** : (a)
+  `restore_outputs` (29,9 ms) a **exactement** la structure de `prepare_queries` — rotation de
+  Walsh-Hadamard et barrières —, et la 9.1.8 vient d'établir que ce noyau-là est borné par son **calcul** et
+  non par ses octets (54,30 contre 55,86 ms pour moitié moins d'écritures) ; l'attaquer pour ses octets ne
+  rendrait rien, et retirer la rotation coûterait en précision du cache 8 bits ; (b) `kv_gather` (21,6 ms,
+  environ 42 Go/s) ne pèse que 1,5 % du temps de lecture, donc **1,1 % au mieux** même amené au débit de la
+  puce. **Où reprendre** : le chantier Vitesse n'a plus de piste à plus de 2 % qui ne soit pas déjà
+  documentée comme non prometteuse ; la suite utile est soit le téléchargement du fichier de Granite avec
+  matrice d'importance (une mesure, une décision), soit le point 1 de l'ordre décidé avec l'humain, soit la
+  partie 3 de la feuille de route (l'atelier).
+
 - **2026-12-09, bilan du chantier Vitesse : tout est instruit, et la grosse piste reste fermée faute
   d'indice favorable.** Dernière question de l'étape : les 68 % du temps de lecture qui sont dans
   `MPSMatrixMultiplication` (mesure 89) valent-ils qu'on écrive un produit dense quantifié sur les

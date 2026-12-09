@@ -107,6 +107,37 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, justesse : le GGUF de Granite 4.2 8B est 10,9 % moins juste que son fichier MLX
+
+Second volet du point 3 du chantier, jamais instruit. Les deux fichiers étaient déjà sur la machine ; même
+texte, même découpage (512 tokens, 8 morceaux, seule la seconde moitié notée) :
+
+| | Fichier | Perplexité | Top-1 | Tokens |
+|---|---|---|---|---|
+| Gulliver, GGUF Q4_K_M | **5,35 Go** | **19,5491** ± 1,5067 | **45,83 %** | 23 647 |
+| MLX, fichier 4 bits | 4,60 Go | **17,6244** ± 1,2835 | 45,25 % | 23 644 |
+
+Le fichier le plus gros est le moins juste, et trois causes sont écartées : la **tokenisation** (3 tokens
+d'écart sur 23 644, mêmes 2 040 positions notées), la **mémoire de conversation** (19,5491 en 8 bits contre
+19,5349 en demi-précision, 0,07 %) et le **moteur** — c'est le point le plus instructif, car le **top-1 va en
+sens inverse de la perplexité** : le GGUF choisit le bon mot un peu plus souvent tout en ayant une perplexité
+bien pire. Un moteur fautif dégraderait les deux. Ce profil est celui d'une distribution moins fidèle : le
+fichier désigne aussi bien le vainqueur, mais répartit moins bien le reste.
+
+L'écart vient donc des **poids**, c'est-à-dire de la fabrication du fichier. Indice : ses métadonnées ne
+portent aucune clé `quantize.imatrix.*` — quantifié sans **matrice d'importance**. Un relevé sur les
+80 fichiers GGUF de la machine montre que cette absence suit l'éditeur : les grands préparateurs (bartowski,
+unsloth, mradermacher) en mettent une, les dépôts officiels des éditeurs de modèles souvent pas — et ce
+fichier vient d'IBM. **Mais l'échantillon ne permet pas d'en faire la cause** : des fichiers sans matrice
+d'importance battent pourtant MLX, et aucune paire stricte (même modèle, avec et sans) n'existe sur la
+machine. La consigne de choix des fichiers de l'agent hebdomadaire n'est donc pas modifiée.
+
+**Ce qui trancherait** : un GGUF de Granite 4.2 8B **avec** matrice d'importance, sur le même texte. Sous
+17,62, c'est la fabrication ; à 19,5, c'est le schéma Q4_K_M qui convient mal à ce modèle, et il faut lui
+préférer un format plus fin. Détail : mesure 92 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre, pour finir : rien n'indique que les accélérateurs battraient MPS sur un produit dense
 
 La lecture passe 68 % de son temps dans `MPSMatrixMultiplication`, et MLX — 11 % plus rapide en lecture — a

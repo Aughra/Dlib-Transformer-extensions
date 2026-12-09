@@ -3000,6 +3000,68 @@ d'ouvrir un chantier dont le coût d'entrée est l'essentiel du travail, cherche
 brique voisine déjà écrite et déjà juste — son débit, même imparfaitement comparable, oriente la décision
 pour le prix d'un relevé.
 
+### Mesure 92 : le fichier GGUF de Granite 4.2 8B est 10,9 % moins juste que son équivalent MLX, et ce n'est pas le moteur (2026-12-09)
+
+Second volet du point 3 du chantier Vitesse, jamais instruit : « le fichier MLX de Granite 4.2 8B est 8 à
+10 % plus juste que le GGUF : comprendre, et choisir de meilleurs fichiers si c'est leur fabrication ». Le
+premier volet, la perplexité de Gemma 4, avait été éclairci le 7 décembre (c'est un trait de l'architecture —
+le partage des clés et valeurs sur les couches globales — et Gulliver est juste à 0,2 % de llama.cpp).
+
+Les deux fichiers étaient déjà sur la machine. Même texte, même découpage (512 tokens, 8 morceaux, seule la
+seconde moitié de chaque morceau notée) :
+
+| | Fichier | Perplexité | Top-1 | Tokens |
+|---|---|---|---|---|
+| Gulliver, GGUF Q4_K_M | **5,35 Go** | **19,5491** ± 1,5067 | **45,83 %** | 23 647 |
+| MLX, fichier 4 bits | 4,60 Go | **17,6244** ± 1,2835 | 45,25 % | 23 644 |
+
+**L'écart de 10,9 % est confirmé, et le fichier le plus gros est le moins juste.** Trois causes possibles ont
+été écartées :
+
+- **la tokenisation** : 23 647 tokens contre 23 644, soit 3 sur 23 644, et le même nombre de positions notées
+  (2 040) de part et d'autre ;
+- **la mémoire de conversation** : mesurée en 8 bits puis en demi-précision, 19,5491 contre **19,5349**, un
+  écart de 0,07 % — ce n'est donc pas elle ;
+- **le moteur** : c'est le point le plus instructif. Le **top-1 va en sens inverse de la perplexité** — le
+  GGUF choisit le bon mot suivant un peu plus souvent (45,83 contre 45,25 %) tout en ayant une perplexité
+  bien pire. Un moteur fautif dégraderait les deux. Ce profil-là est celui d'une **distribution moins
+  fidèle** : le fichier désigne aussi bien le vainqueur, mais répartit moins bien le reste de la probabilité,
+  et se trompe plus lourdement quand il se trompe.
+
+L'écart vient donc des **poids**, c'est-à-dire de la fabrication du fichier.
+
+**Un indice sur cette fabrication.** Les métadonnées du GGUF ne portent **aucune clé `quantize.imatrix.*`** :
+il a été quantifié sans **matrice d'importance**, c'est-à-dire sans mesurer d'abord, sur un texte de
+calibration, quels poids comptent le plus. Un relevé sur les 80 fichiers GGUF de la machine montre que cette
+absence suit l'éditeur : les grands préparateurs de fichiers (bartowski, unsloth, mradermacher) en mettent
+une ; les dépôts officiels des éditeurs de modèles, souvent pas — et le fichier de Granite vient d'IBM.
+
+**Mais l'échantillon ne permet pas de conclure que c'est la cause.** Parmi les six modèles du banc de
+justesse, deux portent une matrice d'importance et quatre non, et MLX ne bat le GGUF que sur un seul d'entre
+eux : des fichiers sans matrice d'importance battent donc MLX. La corrélation n'y est pas, et il n'existe sur
+la machine **aucune paire stricte** — le même modèle, avec et sans — qui permettrait de trancher.
+
+**La mesure qui trancherait, et elle seule** : un GGUF de Granite 4.2 8B portant une matrice d'importance,
+mesuré sur le même texte. S'il passe sous 17,62, la fabrication est la cause et la règle de choix des
+fichiers doit en tenir compte ; s'il reste à 19,5, c'est le schéma Q4_K_M lui-même qui convient mal à ce
+modèle, et c'est un format plus fin (Q5_K_M, Q6_K) qu'il faut préférer pour lui. Tant que ce chiffre n'existe
+pas, la consigne de choix des fichiers de l'agent hebdomadaire n'est **pas** modifiée : une seule observation
+ne fait pas une règle.
+
+**Une remarque qui dépasse ce fichier.** Le top-1 inversé rappelle que la perplexité seule ne suffit pas à
+choisir un fichier : elle mesure la finesse de la distribution, pas la justesse des réponses. Le conseil
+hebdomadaire de Gulliver emploie déjà les deux critères — la perplexité et l'épreuve de 40 questions en
+français — et c'est bien ainsi ; sur cette épreuve, Granite 4.2 8B n'a jamais démérité.
+
+**Ce qui est vérifié** : les quatre mesures ci-dessus et l'absence de matrice d'importance dans les
+métadonnées du fichier. **Ce qui ne l'est pas** : que la matrice d'importance soit la cause de l'écart, faute
+de paire comparable ; et le comportement d'un autre fichier du même modèle, qui n'a pas été téléchargé.
+
+**Mac ou Windows** : ni l'un ni l'autre, c'est une question de fichiers. La remarque de méthode vaut partout :
+devant deux implémentations qui divergent sur un même modèle, mesurer d'abord la **tokenisation** et les
+**réglages** avant d'accuser le calcul — et regarder si la perplexité et le top-1 bougent dans le même sens,
+car leur divergence désigne les poids, tandis que leur dégradation commune désignerait le moteur.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

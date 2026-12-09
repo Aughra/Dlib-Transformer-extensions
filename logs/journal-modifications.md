@@ -1,3 +1,31 @@
+## 2026-12-09 — Instruire la justesse des fichiers : l'écart de Granite vient des poids, pas du moteur
+
+- **Quoi** : second volet du point 3 du chantier Vitesse, jamais instruit (le premier, la perplexité de
+  Gemma 4, l'avait été le 7 décembre). Les deux fichiers de Granite 4.2 8B étaient déjà sur la machine. Même
+  texte, même découpage : GGUF Q4_K_M (5,35 Go) **19,5491** et top-1 **45,83 %** ; fichier MLX 4 bits
+  (4,60 Go) **17,6244** et top-1 45,25 %. Écart de **10,9 %**, le fichier le plus gros étant le moins juste.
+- **Trois causes écartées** : la tokenisation (23 647 tokens contre 23 644, mêmes 2 040 positions notées) ;
+  la mémoire de conversation (19,5491 en 8 bits contre 19,5349 en demi-précision, 0,07 %) ; et le moteur —
+  le point le plus instructif, car le **top-1 va en sens inverse de la perplexité**, ce qu'un moteur fautif
+  ne produirait pas : il dégraderait les deux. Ce profil est celui d'une distribution moins fidèle. L'écart
+  vient donc des **poids**, c'est-à-dire de la fabrication du fichier.
+- **Indice, et sa limite** : les métadonnées du GGUF ne portent aucune clé `quantize.imatrix.*` (quantifié
+  sans matrice d'importance), et un relevé sur les 80 fichiers GGUF de la machine montre que cette absence
+  suit l'éditeur — les grands préparateurs en mettent une, les dépôts officiels souvent pas, et ce fichier
+  vient d'IBM. **Mais l'échantillon ne permet pas d'en faire la cause** : des fichiers sans matrice
+  d'importance battent pourtant MLX, et aucune paire stricte n'existe sur la machine. **La consigne de choix
+  des fichiers de l'agent hebdomadaire n'est donc pas modifiée** : une observation ne fait pas une règle.
+  Ce qui trancherait est inscrit dans la feuille de route : un GGUF du même modèle **avec** matrice
+  d'importance, sur le même texte.
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (mesure 92), `docs/mesures/tests-de-vitesse.md`,
+  `docs/feuille-de-route.md` (point 3, les deux volets marqués instruits avec la condition de conclusion),
+  `logs/journal-modifications.md`, `logs/reprise.md`. Aucun fichier de code.
+- **Pourquoi** : « sans rien perdre en justesse » est la contrainte du chantier Vitesse, et ce volet n'avait
+  jamais été ouvert ; il se mesurait entièrement avec des fichiers déjà présents.
+- **Étapes** : perplexité des deux fichiers ; contrôle de la tokenisation ; contrôle de la mémoire de
+  conversation en demi-précision ; lecture des métadonnées du GGUF ; relevé de la matrice d'importance sur
+  les 80 fichiers GGUF de la machine ; documentation ; commit et push.
+
 ## 2026-12-09 — Mesurer le débit des accélérateurs depuis le format quantifié : la grosse piste reste fermée
 
 - **Quoi** : la mesure 89 a montré que 68 % du temps de lecture est dans `MPSMatrixMultiplication`, et MLX —
