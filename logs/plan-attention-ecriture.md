@@ -1218,3 +1218,42 @@ les têtes d'un groupe en deux passes partageant les clés par la mémoire de gr
 l'ordre des sommes, donc le critère de justesse redevient l'écart relatif, et les deux demandent leur plan
 et une séance de mesure sur machine **non partagée** : ce soir, d'autres sessions de travail occupent le
 Mac et le pas d'écriture complet dérive de 32 %.
+
+---
+
+## Pas 6, livré : Gulliver 9.1.4 (9 décembre)
+
+Le premier changement du chantier écrit **du premier coup** à partir d'une mesure faite hors du moteur.
+
+**Le changement**, en une constante : `constexpr uint VPF = REP >= 4 ? 2 : 4;` dans `attention_dec`, et la
+boucle des valeurs qui avance par `VPF` au lieu de 4. Rien d'autre.
+
+**Mesuré d'abord par la sonde** (2, 4 et 8 positions d'avance, chacune compilée seule), **puis dans le
+moteur** en A B B A, pauses de 120 s, sur le temps GPU du noyau :
+
+| | avant | après | écart |
+|---|---|---|---|
+| Qwen3-4B (REP 4) | 8,2465 et 8,2280 ms | 7,7922 et 7,7303 ms | **−5,78 %**, plages sans recouvrement |
+| Gemma 3 4B (REP 2, témoin) | 1,8301 et 1,8354 ms | 1,8257 et 1,8479 ms | +0,2 %, dans le bruit |
+
+La sonde annonçait −5,4 %, le moteur rend −5,78 %. Et Gemma, que le changement ne touche pas par
+construction, ne bouge pas : c'est le témoin que la mesure est bonne, et il valait mieux l'avoir que de
+mesurer un seul modèle.
+
+**Justesse** : identique au chiffre près, comme l'ordre des sommes le promettait — 8,7400 ± 0,2831 et
+55,50 % de premier choix avant comme après, le relevé « avant » répété. Et, leçon du pas 2 appliquée :
+cette vérification **atteint** le code changé, puisque c'est la même commande qui avait détecté l'écart de
+3e-4 dans ce même noyau au pas 2, quand son découpage changeait. Test complet passé.
+
+**Ce que le chantier a gagné aujourd'hui**, en trois versions : Gemma 3 4B **+5,0 %** sur le pas
+d'écriture (9.1.2 et 9.1.3, 74,0 → 79,2 tokens/s, l'écart avec MLX de 24 % à 16 %), et Qwen3-4B
+**+4,2 % puis +2,4 %** (9.1.2 et 9.1.4). Chaque gain est petit ; ensemble ils font près de 7 % sur Qwen et
+5 % sur Gemma, et aucun n'a coûté un seul chiffre de justesse.
+
+**Ce qui reste, et c'est le pas 7** : le gisement est encore de **2,09 ms chez Qwen3-4B** (25 % du noyau,
+10 % du pas) avant ce changement, environ 1,6 ms après. Il ne se prendra pas par un réglage : sept façons
+de le chercher sont écartées, et la huitième, celle-ci, a rendu 0,48 ms. La suite demande de **réduire les
+registres pour de bon**, donc de changer la structure du noyau — sortir `vf` des registres en fusionnant
+la lecture d'une valeur et son accumulation, ou scinder les têtes d'un groupe en deux passes partageant
+les clés par la mémoire de groupe. Les deux changent l'ordre des sommes, donc le critère de justesse
+redevient l'écart relatif, et les deux demandent leur plan et une séance sur machine **non partagée**.

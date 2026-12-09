@@ -1821,10 +1821,23 @@ kernel void attention_dec(device const float* q [[buffer(0)]], device const ucha
         const int vblk = ok ? table[p / a.positions] : 0;
         const uint vrw = ok ? uint(p % a.positions) : 0u;
         device const uchar* vhead = region + ulong(kvh / a.kv_div) * a.head_stride + a.v_slab;
-        for (uint j0 = 0; j0 < n; j0 += 4)
+        /*
+            Les valeurs par VPF positions d'avance, et non quatre toujours (fork pour macOS, 2026-12-09,
+            chantier Vitesse) : vf tient VPF x PER floats dans les registres de chaque voie, et ces
+            registres manquent.  La sonde du cache (macos/metal-sonde/att_probe.swift) a montré que ce
+            noyau n'est pas limité par la mémoire mais par le nombre de voies que la puce tient en vol,
+            lui-même limité par les registres : en portant l'accumulateur de 16 à 64 floats par voie, les
+            valeurs seules passent de 4,80 à 7,50 ms, 56 % plus lent.  À REP >= 4 (Qwen3 et ses quatre
+            têtes de requête par tête de clés), deux positions d'avance valent mieux que quatre (11,80
+            contre 12,48 ms dans la sonde) ; à REP = 2 (Gemma 3), quatre restent meilleures (9,41 contre
+            9,62), parce que PER y est deux fois plus grand et vf déjà deux fois plus lourd.  L'ordre des
+            sommes ne change pas : j0 parcourt les positions dans le même sens, par pas plus courts.
+        */
+        constexpr uint VPF = REP >= 4 ? 2 : 4;
+        for (uint j0 = 0; j0 < n; j0 += VPF)
         {
-            float vf[4][PER];
-            for (uint u = 0; u < 4; ++u)
+            float vf[VPF][PER];
+            for (uint u = 0; u < VPF; ++u)
             {
                 const ushort j = ushort(min(j0 + u, n - 1));
                 const int blk = simd_shuffle(vblk, j);
@@ -1832,7 +1845,7 @@ kernel void attention_dec(device const float* q [[buffer(0)]], device const ucha
                 device const uchar* base = vhead + ulong(blk) * a.block_stride;
                 load_row<PER>(base, row, e0, a, vf[u]);
             }
-            for (uint u = 0; u < 4 && j0 + u < n; ++u)
+            for (uint u = 0; u < VPF && j0 + u < n; ++u)
                 for (uint i = 0; i < REP; ++i)
                 {
                     const float w = simd_shuffle(pk[i], ushort(j0 + u));

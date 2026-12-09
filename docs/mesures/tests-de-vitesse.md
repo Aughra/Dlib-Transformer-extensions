@@ -107,6 +107,46 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre (Gulliver 9.1.4) : l'attention de l'écriture gardait quatre positions de valeurs d'avance, et ces registres manquaient
+
+Première conséquence de la sonde du cache (section précédente), qui avait nommé la cause : le noyau de
+l'attention des étapes d'écriture n'est pas limité par la mémoire mais par les **registres** de chaque
+voie de calcul, donc par le nombre de voies que la puce garde en travail.
+
+**Le changement** : la boucle des valeurs chargeait quatre positions d'avance quel que soit le modèle, et
+son tableau intermédiaire tient `4 × PER` nombres par voie. Ce nombre devient une constante de
+compilation qui dépend de la forme du modèle : **deux** quand chaque tête de clés sert quatre têtes de
+requête ou plus, quatre sinon. La sonde a mesuré les trois valeurs, et elles ne vont pas dans le même sens
+selon le modèle :
+
+| positions d'avance | Gemma 3 4B (2 têtes par tête de clés) | Qwen3-4B (4 têtes) |
+|---|---|---|
+| 2 | 9,62 ms | **11,80 ms** |
+| 4 (avant) | **9,41 ms** | 12,48 ms |
+| 8 | 11,20 ms | 13,39 ms |
+
+**Gain dans le moteur**, ordre A B B A, pauses de deux minutes, sur le temps GPU du noyau :
+
+| Modèle | avant | après | écart |
+|---|---|---|---|
+| Qwen3-4B après 16 384 tokens | 8,2465 et 8,2280 ms | 7,7922 et 7,7303 ms | **−5,78 %**, plages sans recouvrement |
+| Gemma 3 4B (non concerné, témoin) | 1,8301 et 1,8354 ms | 1,8257 et 1,8479 ms | +0,2 %, dans le bruit |
+
+Soit environ **2,4 % du pas d'écriture** de Qwen3-4B. La sonde annonçait −5,4 %, le moteur rend −5,78 % :
+elle prédit juste, et c'est la première fois du chantier qu'une mesure hors du moteur permet d'écrire le
+changement du premier coup.
+
+**Justesse** : l'ordre des sommes ne change pas, donc le résultat est **identique au chiffre près** —
+perplexité de Qwen3-4B à 16 384 positions, avant et après : 8,7400 ± 0,2831, premier choix 55,50 %, le
+relevé « avant » répété pour vérifier qu'il se reproduit. Test complet passé.
+
+**Pourquoi le pas d'écriture complet n'est pas donné ici** : d'autres sessions de travail occupaient le
+Mac ce soir-là, et le pas dérivait de 32 % quand le temps du noyau ne bougeait que de 3,4 %. Le temps GPU
+du noyau est pris par horodatage sur le GPU et ne mesure que la durée du noyau : sur une machine partagée,
+c'est la seule mesure fiable.
+
+---
+
 ## Le 9 décembre, la sonde du cache d'attention : le noyau tourne à la moitié de ce que sa structure permet
 
 Les deux gains de la journée (9.1.2 et 9.1.3) ont porté sur la **forme** du travail de l'attention, et

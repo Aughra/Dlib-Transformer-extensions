@@ -4,6 +4,36 @@
 
 ## État actuel
 
+- **2026-12-09 : Gulliver 9.1.4 — l'attention de l'écriture gardait quatre positions de valeurs d'avance,
+  et ces registres manquaient.** Premier changement du chantier écrit **du premier coup** à partir d'une
+  mesure faite hors du moteur. La sonde du cache (pas 4 et 5, ci-dessous) avait établi que le noyau n'est
+  pas limité par la mémoire mais par les **registres** de chaque voie : porter l'accumulateur de 16 à 64
+  nombres suffit à perdre 56 %. Le changement tient en une constante :
+  `constexpr uint VPF = REP >= 4 ? 2 : 4` dans `attention_dec`, et la boucle des valeurs qui avance par
+  `VPF` au lieu de 4 — `vf` tient alors huit nombres de moins par voie chez un modèle à quatre têtes de
+  requête par tête de clés. La sonde avait mesuré les trois valeurs d'abord (2, 4 et 8), et elles ne vont
+  pas dans le même sens : à REP = 2 et PER = 8 (Gemma 3), quatre restent meilleures, d'où la condition.
+  **Gain**, A B B A, pauses de deux minutes, sur le temps GPU du noyau : Qwen3-4B après 16 384 tokens
+  **8,2465 et 8,2280 → 7,7922 et 7,7303 ms**, soit **−5,78 %**, plages sans recouvrement, environ 2,4 % du
+  pas ; Gemma 3 4B, non concerné, **+0,2 %** — il sert de **témoin**, et c'est ce qui prouve que la mesure
+  est bonne. La sonde annonçait −5,4 %. **Justesse identique au chiffre près** (l'ordre des sommes ne
+  change pas) : 8,7400 ± 0,2831 et 55,50 % de premier choix avant comme après, le relevé « avant » répété ;
+  et cette vérification **atteint** le code changé, puisque c'est la commande qui avait détecté l'écart de
+  3e-4 dans ce même noyau au pas 2. Test complet passé. **Leçon de méthode** : les deux premières mesures
+  ont donné **mille fois** le temps attendu, parce que le réglage était derrière un drapeau lu à
+  l'exécution — deux branches écrivant `o[i][e]` font renoncer le compilateur Metal aux registres. **Un
+  réglage de structure se mesure par la compilation, pas par un `if`.** **Bilan de la journée** : trois
+  versions, Gemma 3 4B **+5,0 %** (74,0 → 79,2 tokens/s, écart avec MLX de 24 % à 16 %) et Qwen3-4B
+  **+6,7 %** (9.1.2 et 9.1.4), sans un chiffre de justesse perdu. **Prochain pas, le 7** : il reste environ
+  **1,6 ms chez Qwen3-4B** (20 % du noyau), et cela ne se prendra plus par un réglage — **sept** façons de
+  le chercher sont écartées par une mesure, et la huitième a rendu 0,48 ms. La suite demande de réduire les
+  registres pour de bon, donc de changer la **structure** du noyau : sortir `vf` des registres en fusionnant
+  la lecture d'une valeur et son accumulation, ou scinder les têtes d'un groupe en deux passes partageant
+  les clés par la mémoire de groupe. Les deux changent l'ordre des sommes (critère : écart relatif, non
+  identité au bit) et demandent leur plan et une séance sur machine **non partagée** : ce soir, d'autres
+  sessions occupaient le Mac et le pas d'écriture complet dérivait de 32 % quand le noyau ne bougeait que
+  de 3,4 %.
+
 - **2026-12-09, pas 4 : la sonde du cache d'attention réfute six explications, et aucun code n'est livré —
   c'est le bon résultat.** Les 9.1.2 et 9.1.3 avaient traité la **forme** du travail de l'attention sans
   toucher à son débit : `attention_dec` restait à **129 Go/s** chez Gemma 3 et **148** chez Qwen3-4B pour

@@ -1,3 +1,35 @@
+## 2026-12-09 — Gulliver 9.1.4 : charger deux positions de valeurs d'avance au lieu de quatre quand les têtes sont groupées par quatre
+
+- **Quoi** : dans `attention_dec`, le nombre de positions de valeurs préchargées devient une constante de
+  compilation dépendant de REP (`constexpr uint VPF = REP >= 4 ? 2 : 4`), au lieu de quatre toujours. Le
+  tableau intermédiaire `vf` tient alors huit nombres de moins par voie chez un modèle à quatre têtes de
+  requête par tête de clés, et la puce garde davantage de voies en travail. Premier changement du chantier
+  écrit **du premier coup** à partir d'une mesure faite hors du moteur.
+- **Fichiers** : `gulliver/engine/metal_kernels.metal`, `gulliver/common/version.h`,
+  `gulliver/CMakeLists.txt`, `gulliver/web/openapi.json`, `gulliver/pseudalis/web/openapi.json`,
+  `gulliver/web/changelog.md`, `docs/notes-pour-l-auteur.md` (changement 81),
+  `docs/differences-mac-windows.md`, `docs/mesures/tests-de-vitesse.md`,
+  `logs/plan-attention-ecriture.md`, `logs/reprise.md`.
+- **Pourquoi** : la sonde du cache (mesure 80) a établi que ce noyau n'est pas limité par la mémoire mais
+  par les registres de chaque voie — porter l'accumulateur de 16 à 64 nombres suffit à perdre 56 %. Alléger
+  `vf` est le seul réglage de cette famille qui gagne, et la sonde a mesuré les trois valeurs avant d'en
+  écrire une ligne dans le moteur.
+- **Gain**, ordre A B B A, pauses de deux minutes, sur le temps GPU du noyau : Qwen3-4B après 16 384
+  tokens **8,2465 et 8,2280 → 7,7922 et 7,7303 ms**, soit **−5,78 %**, plages sans recouvrement, environ
+  2,4 % du pas d'écriture ; Gemma 3 4B (REP = 2, non concerné) **+0,2 %**, dans le bruit — il sert de
+  témoin. La sonde annonçait −5,4 %.
+- **Justesse** : identique au chiffre près, l'ordre des sommes ne changeant pas — perplexité de Qwen3-4B à
+  16 384 positions avant et après : 8,7400 ± 0,2831, premier choix 55,50 %, le relevé « avant » répété.
+  La vérification atteint bien le code changé : c'est la commande qui avait détecté l'écart de 3e-4 dans
+  ce même noyau au changement 79. Test complet passé.
+- **Étapes** : plan court et dit comme tel (un paramètre, déjà mesuré par la sonde, ordre des sommes
+  inchangé) ; deux binaires compilés séparément pour la mesure alternée, le réglage étant un `constexpr` ;
+  perplexité comparée ; version montée en 9.1.4 ; documents mis à jour ; test complet ; commit et push.
+- **Leçon de méthode** : les deux premières tentatives de mesure ont donné **mille fois** le temps attendu
+  (12 188 ms au lieu de 12), parce que le réglage était derrière un drapeau lu à l'exécution — deux
+  branches écrivant `o[i][e]` font renoncer le compilateur Metal aux registres. **Un réglage de structure
+  se mesure par la compilation, pas par un `if`** : sinon on mesure le `if`.
+
 ## 2026-12-09 — Mesurer pourquoi l'attention de l'écriture lit à la moitié du plafond, et réfuter six explications
 
 - **Quoi** : une sonde autonome du motif de lecture du cache d'attention, hors du moteur, qui reproduit la

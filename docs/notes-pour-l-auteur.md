@@ -2360,6 +2360,83 @@ couches au lieu d'être contigus, là où la sonde lit un tampon d'un seul tenan
 **Mac ou Windows** : propre au Mac. Le moteur Metal et ses noyaux sont propres au fork ; l'original n'a pas
 d'équivalent. Les deux leçons de méthode, elles, valent partout.
 
+### Changement 81 : l'attention de l'écriture gardait quatre positions de valeurs d'avance, et ces registres manquaient (Gulliver 9.1.4)
+
+Suite de la mesure 80, qui avait nommé la cause : le noyau Metal de l'attention des étapes d'écriture
+(`attention_dec`, propre au fork) n'est pas limité par la mémoire mais par le nombre de **registres** que
+chaque voie de calcul occupe, donc par le nombre de voies que la puce tient en vol.
+
+**Le code en cause** (`gulliver/engine/metal_kernels.metal`, boucle des valeurs d'`attention_dec`) chargeait
+**quatre** positions de valeurs d'avance, quel que soit le modèle :
+
+```metal
+for (uint j0 = 0; j0 < n; j0 += 4)
+{
+    float vf[4][PER];
+    for (uint u = 0; u < 4; ++u)
+    { ... load_row<PER>(base, row, e0, a, vf[u]); }
+    for (uint u = 0; u < 4 && j0 + u < n; ++u)
+        for (uint i = 0; i < REP; ++i) { ... }
+}
+```
+
+`vf` tient donc `4 × PER` nombres flottants par voie, en plus de `o[REP][PER]`, `sc[REP]`, `m[REP]`,
+`l[REP]` et `pk[REP]`. Chez un modèle à quatre têtes de requête par tête de clés (Qwen3-4B : REP = 4,
+PER = 4), cela fait seize nombres pour `vf` et seize pour `o`, sur une cinquantaine au total.
+
+**La correction** : le nombre de positions préchargées devient une constante de compilation qui dépend de
+REP — deux quand REP ≥ 4, quatre sinon.
+
+```metal
+constexpr uint VPF = REP >= 4 ? 2 : 4;
+for (uint j0 = 0; j0 < n; j0 += VPF)
+{
+    float vf[VPF][PER];
+    for (uint u = 0; u < VPF; ++u) { ... }
+    for (uint u = 0; u < VPF && j0 + u < n; ++u) { ... }
+}
+```
+
+**Pourquoi ce choix, et non deux pour tout le monde** : la sonde du cache a mesuré les trois valeurs, et
+elles ne vont pas dans le même sens selon la forme du modèle. À REP = 2 et PER = 8 (Gemma 3 4B), `vf`
+est déjà deux fois plus lourd par position, et quatre positions d'avance restent les meilleures.
+
+| positions d'avance | Gemma 3 4B (REP 2, PER 8) | Qwen3-4B (REP 4, PER 4) |
+|---|---|---|
+| 2 | 9,62 ms | **11,80 ms** |
+| 4 (avant) | **9,41 ms** | 12,48 ms |
+| 8 | 11,20 ms | 13,39 ms |
+
+**Gain mesuré dans le moteur**, ordre A B B A, pauses de deux minutes, charge relevée, sur le temps GPU du
+noyau (le pas d'écriture complet n'était pas exploitable : d'autres sessions de travail occupaient le Mac,
+et il dérivait de 32 % quand le noyau ne bougeait que de 3,4 %) :
+
+| Modèle | avant | après | écart |
+|---|---|---|---|
+| Qwen3-4B après 16 384 tokens | 8,2465 et 8,2280 ms | 7,7922 et 7,7303 ms | **−5,78 %**, plages sans recouvrement |
+| Gemma 3 4B (REP = 2, non concerné) | 1,8301 et 1,8354 ms | 1,8257 et 1,8479 ms | +0,2 %, dans le bruit |
+
+Gemma sert ici de **témoin** : le changement ne doit rien lui faire, et il ne lui fait rien. La sonde
+annonçait −5,4 %, le moteur rend −5,78 % : elle prédit juste.
+
+**Ce qui est vérifié** : l'ordre des sommes ne change pas (`j0` parcourt les positions dans le même sens,
+par pas plus courts), donc le résultat doit être **identique au chiffre près**, et il l'est — perplexité
+de Qwen3-4B à 16 384 positions, avant et après : **8,7400 ± 0,2831, premier choix 55,50 %**, le relevé
+« avant » étant répété pour s'assurer qu'il se reproduit. Cette vérification **atteint bien le code
+changé** : c'est la même commande qui avait détecté l'écart de 3e-4 dans ce même noyau au changement 79,
+quand son découpage des parties changeait. Test complet de Gulliver passé.
+
+**Une leçon de méthode, et elle coûte deux essais.** Les deux premières tentatives de mesure ont donné
+**mille fois** le temps attendu (12 188 ms au lieu de 12). La cause n'était ni le motif ni la taille de
+`vf` : c'était d'avoir mis le réglage derrière un **drapeau lu à l'exécution**. Avec deux branches qui
+écrivent toutes deux `o[i][e]` et une condition évaluée au vol, le compilateur Metal renonce à garder `o`
+en registres et le place en mémoire — précisément ce que le changement cherchait à éviter. **Un réglage de
+structure se mesure par la compilation, pas par un `if`** : sinon on mesure le `if`. C'est aussi pourquoi
+`VPF` est un `constexpr` dépendant d'un paramètre de patron, et non une variable des arguments du noyau.
+
+**Mac ou Windows** : propre au Mac. Le moteur Metal et ses noyaux sont propres au fork ; l'original n'a pas
+d'équivalent.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
