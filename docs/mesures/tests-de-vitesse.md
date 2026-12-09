@@ -107,6 +107,36 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre (Gulliver 9.1.8) : un aller-retour en mémoire de moins avant l'attention des questions
+
+Premier chantier désigné par la mesure précédente. Sur le chemin des prompts, `prepare_queries` lisait les
+requêtes, leur appliquait l'échelle et la rotation qui les aligne sur les clés 8 bits, et les **réécrivait en
+place, en float** — après quoi `to_half` les **relisait** pour écrire la demi-précision que `attention_flat`
+consomme : 67 Mo écrits et 67 Mo relus par couche, pour rien. Un noyau `queries_half` fait les deux en un
+passage, sans toucher les requêtes en float, ce qui laisse le repli possible si `attention_flat` renonce.
+
+**Justesse d'abord** : `test_metal` passe, et la perplexité est identique au dernier chiffre sur deux modèles
+aux chemins différents (Qwen3-4B 17,7113 ± 1,2261 ; Gemma 3 4B, fenêtre glissante, 21,8963 ± 1,6971).
+
+| Poste (question de 4 096 tokens) | Ancien | Fusionné |
+|---|---|---|
+| `prepare_queries` / `queries_half` | 55,86 ms | 54,30 ms |
+| `to_half` | 48,39 ms (144 lancements) | 33,54 ms (108) |
+| **Total** | **104,25 ms** | **87,84 ms (−15,7 %)** |
+
+Soit **1,15 % de la lecture**, que le temps bout à bout confirme dans le même sens aux deux essais alternés
+(1 595,2 contre 1 616,0 ms, puis 1 679,3 contre 1 696,4 : **1,0 à 1,3 %**, charge 6,4 à 6,7). La génération
+est inchangée, le chemin des prompts ne s'appliquant pas à une passe d'un token.
+
+**Le gain est trois fois moindre qu'espéré, et c'est instructif** : `queries_half` coûte presque autant que
+`prepare_queries` (54,30 contre 55,86 ms) alors qu'il écrit moitié moins d'octets ; tout le gain vient du
+quart de `to_half` qui disparaît. `prepare_queries` ne coûtait donc pas sa mémoire mais son **calcul**, la
+rotation de Walsh-Hadamard et ses barrières. Quatrième démonstration indépendante de la même chose dans la
+journée, après le cache 4 bits, la tuile et la granularité : dans ces noyaux, économiser des octets ne fait
+pas gagner de temps. Détail : changement 90 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre (Gulliver 9.1.7) : la lecture passe 68 % de son temps dans MPS, et 10 % à recopier
 
 La mesure précédente laissait Gulliver 11 % derrière MLX en lecture sans savoir où le temps passait : sur une

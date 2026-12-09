@@ -1296,7 +1296,6 @@ namespace gulliver
             }
             if (owns) c->kv_store(g.k, g.v, lkvd, g.region, g.blocks, g.rows, uT, kl);
             const metal_view qtemp(g.qtemp);
-            c->prepare_queries(g.q, uT, H, lhd, lqd, lscale, q8, cfg_.attn_temp_scale != 0.0 ? &qtemp : nullptr);
             /*
                 Un prompt dont les têtes ont 64, 128, 256 ou 512 valeurs, avec ou sans fenêtre glissante : l'attention de MLX sur les clés
                 et valeurs de chaque séquence rangées en demi-précision (attention_flat, chantier Vitesse, 2026-11-22).
@@ -1319,6 +1318,18 @@ namespace gulliver
             /* Pas dans les couches qui lisent les clés et valeurs d'une autre (Gemma 4 E2B et E4B) : leur prompt s'écartait
                de 22 à 37 % du processeur au contrôle (0,6 % sans elles), cause pas encore trouvée (Gulliver 7.13.0). */
             if (!owns) flat = false;
+            /*
+                Les requêtes préparées (échelle, température du token, rotation comme les clés 8 bits).  Sur le chemin
+                des prompts, queries_half le fait **en convertissant** en demi-précision (Gulliver 9.1.8, chantier
+                Vitesse) : prepare_queries réécrivait les requêtes en float pour que to_half les relise aussitôt, soit
+                un aller-retour complet par couche (67 Mo écrits et 67 Mo relus sur une question de 4 096 tokens).
+                Mesuré en 9.1.7 : prepare_queries 49,9 ms sur les 1 425,8 ms de travail du GPU, soit 3,5 % de la
+                lecture.  GULLIVER_NO_FUSED_Q garde l'ancien chemin, pour les mesures.
+            */
+            static const bool no_fused_q = std::getenv("GULLIVER_NO_FUSED_Q") != nullptr;
+            const bool fused_q = flat && !no_fused_q;
+            if (!fused_q)
+                c->prepare_queries(g.q, uT, H, lhd, lqd, lscale, q8, cfg_.attn_temp_scale != 0.0 ? &qtemp : nullptr);
             if (flat)
             {
                 long most = 0;
@@ -1333,8 +1344,13 @@ namespace gulliver
                     g.flat_v = need(dev, g.flat_bytes);
                     note_gpu();
                 }
-                // Les requêtes en demi-précision, comme les lit attention_flat (g.xh est libre entre deux produits).
-                c->to_half(g.q, uT, static_cast<unsigned>(lqd), static_cast<unsigned>(lqd), g.xh, static_cast<unsigned>(lqd));
+                // Les requêtes en demi-précision, comme les lit attention_flat (g.xh est libre entre deux produits) ;
+                // préparées du même coup quand la fusion est active, sinon simplement converties.
+                if (fused_q)
+                    c->queries_half(g.q, g.xh, uT, H, lhd, lqd, lscale, q8,
+                        cfg_.attn_temp_scale != 0.0 ? &qtemp : nullptr);
+                else
+                    c->to_half(g.q, uT, static_cast<unsigned>(lqd), static_cast<unsigned>(lqd), g.xh, static_cast<unsigned>(lqd));
                 for (const auto& s : batch.segments)
                 {
                     if (s.count == 0) continue;
@@ -1345,6 +1361,10 @@ namespace gulliver
                         at(g.ctx, sizeof(float) * static_cast<size_t>(s.start * lqd)));
                 }
             }
+            // attention_flat peut renoncer en cours de route : queries_half a écrit dans g.xh sans toucher g.q, donc
+            // les requêtes en float ne sont pas préparées et les chemins de repli en ont besoin.
+            if (fused_q && !flat)
+                c->prepare_queries(g.q, uT, H, lhd, lqd, lscale, q8, cfg_.attn_temp_scale != 0.0 ? &qtemp : nullptr);
             if (flat) {}
             else if (tiled)
             {

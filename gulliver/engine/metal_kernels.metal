@@ -1503,6 +1503,33 @@ kernel void restore_outputs(device float* o [[buffer(0)]], constant query_args& 
     r[i] = row[i];
 }
 
+// Les requêtes mises à l'échelle, tournées comme les clés 8 bits, et converties en demi-précision pour
+// attention_flat : prepare_queries et to_half en un seul passage (chantier Vitesse, Gulliver 9.1.8).  Sur le
+// chemin des prompts, prepare_queries réécrivait les requêtes en float (un aller-retour complet par couche)
+// pour que to_half les relise aussitôt ; ce noyau supprime cet aller-retour.  Les requêtes en float restent
+// intactes : si attention_flat renonce, le chemin des étapes peut encore les préparer lui-même.
+// Un threadgroup de hd threads par (tête, token) ; les arguments de prepare_queries, plus la sortie.
+// Les opérations gardent l'ordre de prepare_queries (le facteur du token, puis l'échelle, puis la rotation),
+// pour que le résultat soit celui d'avant à l'arrondi de la demi-précision près, le même que faisait to_half.
+kernel void queries_half(device const float* q [[buffer(0)]], device half* y [[buffer(1)]],
+    constant query_args& a [[buffer(2)]], device const float* factors [[buffer(3)]],
+    uint2 tg [[threadgroup_position_in_grid]], uint i [[thread_index_in_threadgroup]])
+{
+    threadgroup float row[512];
+    device const float* r = q + tg.y * a.q_stride + tg.x * a.hd;
+    device half* o = y + tg.y * a.q_stride + tg.x * a.hd;
+    const float x = a.per_token ? r[i] * factors[tg.y] : r[i];
+    if (!a.q8)
+    {
+        o[i] = half(x * a.scale);
+        return;
+    }
+    row[i] = x * a.scale;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    rotate_row(row, i, a.hd);
+    o[i] = half(row[i]);
+}
+
 // ---------------------------------------------------------------------------------------------
 // L'attention des tokens d'une passe sur les positions qu'ils voient, par parties de part_len
 // positions (le découpage de FlashDecoding) : la grille contient un threadgroup de ATT_SG

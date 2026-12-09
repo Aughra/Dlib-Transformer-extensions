@@ -227,6 +227,12 @@ namespace gulliver
             void prepare_queries(metal_view q, unsigned tokens, unsigned heads, unsigned hd, unsigned q_stride,
                 float scale, bool q8, const metal_view* factors = nullptr);
 
+            // Les requêtes préparées (prepare_queries) et converties en demi-précision en un seul passage, pour
+            // attention_flat : q reste intact, y reçoit le résultat.  Supprime l'aller-retour en float que
+            // prepare_queries faisait avant to_half sur le chemin des prompts (Gulliver 9.1.8).
+            void queries_half(metal_view q, metal_view y, unsigned tokens, unsigned heads, unsigned hd,
+                unsigned q_stride, float scale, bool q8, const metal_view* factors = nullptr);
+
             // Les sorties de l'attention sur des valeurs q8, stockées tournées : chaque tête remise en place
             // (qk_unrotate_row ; fork pour macOS).
             void restore_outputs(metal_view o, unsigned tokens, unsigned heads, unsigned hd, unsigned stride);

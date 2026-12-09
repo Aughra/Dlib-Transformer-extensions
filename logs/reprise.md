@@ -4,6 +4,30 @@
 
 ## État actuel
 
+- **2026-12-09 : Gulliver 9.1.8 — un aller-retour en mémoire de moins avant l'attention des questions
+  (+1,15 % de lecture), et la quatrième preuve que les octets ne sont pas le facteur limitant.** Premier
+  chantier désigné par la mesure 89. Sur le chemin des prompts, `prepare_queries` réécrivait les requêtes en
+  float (échelle, température du token, rotation sur les clés 8 bits) pour que `to_half` les relise aussitôt :
+  67 Mo écrits et 67 Mo relus par couche sur une question de 4 096 tokens. Nouveau noyau **`queries_half`** :
+  mêmes opérations, même ordre, sortie directement en demi-précision. Les requêtes en float restent intactes,
+  ce qui garde le **repli** possible (`attention_flat` peut renoncer en cours de route ; `prepare_queries` est
+  alors appelé juste avant le chemin des étapes). Témoin `GULLIVER_NO_FUSED_Q`. **Gain** : les deux noyaux de
+  **104,25 à 87,84 ms** (−15,7 %), soit **1,15 %** de la lecture, confirmé bout à bout dans le même sens aux
+  deux essais alternés (1,0 à 1,3 %, charge 6,4 à 6,7). Génération inchangée (le chemin des prompts ne
+  s'applique pas à un token). **Justesse** : `test_metal` passe, perplexité identique au dernier chiffre sur
+  Qwen3-4B (17,7113) **et** Gemma 3 4B (21,8963, fenêtre glissante). Test complet 137 PASS, 0 échec.
+  **Ce que le gain apprend** : trois fois moindre qu'espéré, parce que `queries_half` coûte presque autant que
+  `prepare_queries` (54,30 contre 55,86 ms) en écrivant moitié moins d'octets — tout le gain vient du quart de
+  `to_half` supprimé. `prepare_queries` coûtait son **calcul** (rotation de Walsh-Hadamard et barrières), pas
+  sa mémoire. **Quatrième démonstration indépendante du même fait dans la journée** (mesures 83, 86, 87) :
+  dans ces noyaux, économiser des octets ne fait pas gagner de temps. **Où reprendre** : les recopies qui
+  restent sont `restore_outputs` (29,9 ms, défait la rotation sur les sorties) et `kv_gather` (21,6 ms,
+  rassemble le cache) ; mais la leçon ci-dessus dit de **ne plus les attaquer pour leurs octets** — il faut
+  d'abord savoir ce qui les borne, comme la mesure 87 l'a fait pour l'attention, sans quoi on refera un
+  chantier à 1 % en espérant 3,5 %. La piste longue reste V5 (produit quantifié sur les accélérateurs
+  neuronaux, contre les 68 % que prend MPS), bornée par les 11 % d'avance de MLX. Changement 90 des notes pour
+  l'auteur ; plan et sa révision dans `logs/plan-fusion-requetes.md`.
+
 - **2026-12-09 : Gulliver 9.1.7 — la lecture passe 68 % de son temps dans MPS, 10 % à recopier, et c'est
   la recopie qu'il faut attaquer.** `GULLIVER_GPU_TIMING` ne couvrait que les pas d'écriture ; il couvre
   maintenant les passes de lecture (temps total, préparation des commandes, temps où le GPU a calculé,

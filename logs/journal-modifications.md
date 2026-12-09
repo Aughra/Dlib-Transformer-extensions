@@ -1,3 +1,47 @@
+## 2026-12-09 — Gulliver 9.1.8 : préparer les requêtes des prompts en les convertissant
+
+- **Quoi** : premier chantier désigné par la mesure 89. Sur le chemin des prompts, `prepare_queries` lisait
+  les requêtes, leur appliquait l'échelle, la température du token et la rotation qui les aligne sur les clés
+  8 bits, et les **réécrivait en place, en float** — après quoi `to_half` les **relisait** pour écrire la
+  demi-précision que `attention_flat` consomme : 67 Mo écrits et 67 Mo relus par couche sur une question de
+  4 096 tokens, pour rien. Nouveau noyau `queries_half` : mêmes opérations, même ordre, sortie directement
+  en demi-précision dans un tampon séparé. Les requêtes en float restent intactes, ce qui permet le repli
+  (`attention_flat` peut renoncer en cours de route, et le chemin des étapes qui le remplace attend des
+  requêtes préparées : `prepare_queries` est alors appelé à ce moment-là).
+- **Gain** : les deux noyaux passent de **104,25 à 87,84 ms** (−15,7 %) sur une question de 4 096 tokens,
+  soit 16,4 ms sur les 1 425,8 ms de travail du GPU, **1,15 % de la lecture** ; le temps bout à bout le
+  confirme dans le même sens aux deux essais alternés (1 595,2 contre 1 616,0 ms, puis 1 679,3 contre
+  1 696,4 : **1,0 à 1,3 %**, charge 6,4 à 6,7, élevée — c'est le relevé par noyau qui porte la conclusion).
+  Génération inchangée : le chemin des prompts ne s'applique pas à une passe d'un token, et le profil montre
+  qu'elle reste sur `prepare_queries` (0,14 ms pour 27 lancements).
+- **Ce que le gain apprend** : il est trois fois moindre qu'espéré (3,5 % attendus). `queries_half` coûte
+  presque autant que `prepare_queries` (54,30 contre 55,86 ms) alors qu'il écrit moitié moins d'octets ; tout
+  le gain vient du quart de `to_half` qui disparaît. `prepare_queries` ne coûtait donc pas sa mémoire mais son
+  **calcul**, la rotation de Walsh-Hadamard et ses barrières. Quatrième démonstration indépendante de la même
+  chose dans la journée (mesures 83, 86, 87) : dans ces noyaux, économiser des octets ne fait pas gagner de
+  temps.
+- **Justesse** : `test_metal` passe ; perplexité **identique au dernier chiffre** sur deux modèles aux chemins
+  différents — Qwen3-4B 17,7113 ± 1,2261 et top-1 44,12 %, Gemma 3 4B (fenêtre glissante, pas de
+  normalisation de requêtes) 21,8963 ± 1,6971 et top-1 43,63 %.
+- **Écart au plan, assumé** : la troisième relecture prévoyait de retirer le témoin `GULLIVER_NO_FUSED_Q` au
+  moment du commit, par la leçon de la tuile. Il est gardé, pour une raison qui ne valait pas pour la tuile :
+  il ne maintient en vie aucun code mort — `prepare_queries` et `to_half` restent nécessaires au chemin des
+  étapes et au repli — et n'est donc qu'un `if` entre deux appels qui existent de toute façon.
+- **Fichiers** : `gulliver/engine/metal_kernels.metal` (`queries_half`), `gulliver/engine/metal_device.cpp`
+  (nom, index, méthode), `gulliver/engine/metal_device.h`, `gulliver/engine/cpu_runtime_metal.cpp`
+  (branchement, témoin, repli), `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, les deux
+  `openapi.json` (9.1.8), `gulliver/web/changelog.md`, `logs/plan-fusion-requetes.md` (plan relu trois fois
+  et sa révision après l'étape 0), `docs/notes-pour-l-auteur.md` (changement 90),
+  `docs/mesures/tests-de-vitesse.md`, `docs/differences-mac-windows.md`,
+  `docs/memo-portage-macos-arm64.md`, `logs/journal-modifications.md`, `logs/reprise.md`.
+- **Pourquoi** : le relevé de la 9.1.7 a montré que 10,4 % du temps de lecture est de la recopie ; c'était le
+  plus gros poste, et le seul qui se supprime sans toucher à un noyau porteur d'invariant.
+- **Étapes** : plan écrit et relu trois fois ; **l'étape 0 imposée par la deuxième relecture a changé la
+  cible** (la fusion visait d'abord `qk_norm_rope`, elle s'est révélée meilleure dans la conversion) ; code ;
+  construction ; `test_metal` ; perplexités identiques sur deux modèles ; mesures alternées et relevé par
+  noyau ; version 9.1.8 et notes de version ; documentation ; test complet **137 PASS, 0 échec** ; commit et
+  push.
+
 ## 2026-12-09 — Gulliver 9.1.7 : rendre visible le temps d'une lecture, et trouver 68 % dans MPS
 
 - **Quoi** : `GULLIVER_GPU_TIMING` ne couvrait que les pas d'écriture (`T == 1`) ; il couvre désormais les

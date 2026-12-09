@@ -2306,6 +2306,63 @@ idées fausses que ce document et les notes de mesure portaient.
   changé** : quand un chemin dépend d'une condition, le test doit la remplir, et il faut le dire au lieu de
   le supposer.
 
+### Changement 90 : la préparation des requêtes écrivait en float ce que la conversion relisait aussitôt (Gulliver 9.1.8)
+
+Désigné par la mesure 89 : la lecture d'une question passe 10,4 % de son temps à recopier des données, et le
+plus gros de ces recopies est `prepare_queries` — 49,9 ms sur les 1 425,8 ms de travail du GPU pour une
+question de 4 096 tokens. Le relevé des appels montre pourquoi : sur le chemin des prompts,
+`prepare_queries` lit les requêtes, leur applique l'échelle, la température du token et la rotation qui les
+aligne sur les clés 8 bits, et les **réécrit en place, en float** — après quoi `to_half` les **relit** pour
+écrire la demi-précision que `attention_flat` consomme. Soit, par couche et pour 4 096 tokens, 67 Mo écrits
+et 67 Mo relus pour rien.
+
+**Le changement** : un noyau `queries_half` fait les deux en un passage — mêmes opérations, dans le même
+ordre, mais la sortie va directement en demi-précision dans un tampon séparé. Les requêtes en float restent
+intactes, ce qui compte pour une raison précise : `attention_flat` peut renoncer en cours de route, et le
+chemin des étapes qui le remplace attend des requêtes préparées ; comme `g.q` n'a pas été touché,
+`prepare_queries` est simplement appelé à ce moment-là. `prepare_queries` et `to_half` restent donc en place,
+pour le chemin des étapes et pour ce repli ; `GULLIVER_NO_FUSED_Q` remet l'ancien enchaînement.
+
+**Justesse d'abord.** `test_metal` passe. La perplexité est **identique au dernier chiffre publié** sur deux
+modèles aux chemins différents — Qwen3-4B Q4_K_M 17,7113 ± 1,2261 et top-1 44,12 % ; Gemma 3 4B Q4_K_M
+(fenêtre glissante, pas de normalisation de requêtes) 21,8963 ± 1,6971 et top-1 43,63 % — ce qui était exigé :
+la fusion préservant l'ordre des opérations flottantes, un écart même au dernier chiffre aurait signifié
+qu'une opération avait changé de place.
+
+**Le gain, mesuré sur les noyaux** (Qwen3-4B, question de 4 096 tokens, profil GPU, les deux chemins dans la
+même séance) :
+
+| Poste | Ancien | Fusionné |
+|---|---|---|
+| `prepare_queries` / `queries_half` | 55,86 ms | 54,30 ms |
+| `to_half` | 48,39 ms (144 lancements) | 33,54 ms (108) |
+| **Total** | **104,25 ms** | **87,84 ms (−15,7 %)** |
+
+Soit 16,4 ms sur les 1 425,8 ms de travail du GPU : **1,15 % de la lecture**. Le temps mesuré bout à bout le
+confirme, dans le même sens aux deux essais alternés : 1 595,2 contre 1 616,0 ms, puis 1 679,3 contre
+1 696,4 — **1,0 à 1,3 %** (charge de la machine 6,4 à 6,7, élevée : les temps absolus sont gonflés, seul leur
+rapport vaut, et c'est le relevé par noyau qui porte la conclusion). La génération ne change pas : pour une
+passe d'un token le chemin des prompts ne s'applique pas, et le profil montre bien qu'elle reste sur
+`prepare_queries` (0,14 ms pour 27 lancements).
+
+**Pourquoi le gain est trois fois moindre qu'annoncé, et ce que cela apprend.** On attendait 3,5 %, la
+totalité de `prepare_queries`. Or `queries_half` coûte presque autant que lui (54,30 contre 55,86 ms) alors
+qu'il écrit **moitié moins d'octets** : tout le gain vient du quart de `to_half` qui disparaît. Donc
+`prepare_queries` ne coûtait pas son aller-retour en mémoire, il coûtait son **calcul** — la rotation de
+Walsh-Hadamard et ses barrières. C'est, pour la quatrième fois de la journée, le même enseignement : sur
+cette puce et dans ces noyaux, économiser des octets ne fait pas gagner de temps, parce que la lecture est
+déjà masquée. Les mesures 83, 86, 87 et ce changement le disent de quatre manières indépendantes.
+
+**Ce qui est vérifié** : les perplexités, `test_metal`, le relevé par noyau et les temps alternés ci-dessus,
+et le test complet (137 contrôles, 0 échec). **Ce qui ne l'est pas** : le comportement au repli de
+`attention_flat`, qui n'a pas été provoqué artificiellement — le code en dépend, et il est écrit pour rester
+juste, mais aucun modèle des tests ne l'a emprunté.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). La remarque générale vaut partout : deux noyaux
+qui se suivent et travaillent sur les mêmes octets, l'un écrivant ce que l'autre relit aussitôt, se fusionnent
+presque toujours — mais le gain est celui de l'**aller-retour**, pas celui du noyau supprimé, et il ne faut
+l'espérer que si le noyau en question était bien borné par sa mémoire.
+
 ### Mesure 80 : six explications fausses du débit du noyau d'attention de l'écriture (sonde du 2026-12-09)
 
 > **Corrigée le 9 décembre au soir par la mesure 82.** Cette entrée s'intitulait « le noyau tourne à la

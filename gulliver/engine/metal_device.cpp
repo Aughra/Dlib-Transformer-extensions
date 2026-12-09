@@ -143,7 +143,7 @@ namespace gulliver
             "attention_dec_4_64", "attention_dec_4_128", "attention_dec_8_64", "attention_dec_8_128",
             "attention_dec_1_256", "attention_dec_2_256", "attention_dec_4_256", "qk_norm_rope", "mv_q4_K_1l", "mv_q6_K_1l", "mv_q4_K_idl", "mv_q6_K_idl",
             "silu_mul_half", "mv_q4_K_idn2", "mv_q6_K_idn2", "mv_f32_v4", "copy_rows", "mv_q5_1_id",
-            "mv_q4_K_e2", "mv_q6_K_e2" };
+            "mv_q4_K_e2", "mv_q6_K_e2", "queries_half" };
         enum kernel_index
         {
             k_mv_q4_K, k_mv_q6_K, k_mv_q4_K_n, k_mv_q6_K_n, k_rms_norm, k_add_bias, k_silu_mul, k_rope, k_kv_store, k_prepare_queries,
@@ -160,7 +160,7 @@ namespace gulliver
             k_dequant_h_q5_0, k_to_half, k_attention_dec,
             k_qk_norm_rope = k_attention_dec + 11, k_mv_q4_K_1l, k_mv_q6_K_1l, k_mv_q4_K_idl, k_mv_q6_K_idl,
             k_silu_mul_half, k_mv_q4_K_idn2, k_mv_q6_K_idn2, k_mv_f32_v4, k_copy_rows, k_mv_q5_1_id,
-            k_mv_q4_K_e2, k_mv_q6_K_e2, k_count
+            k_mv_q4_K_e2, k_mv_q6_K_e2, k_queries_half, k_count
         };
 
         // La variante de l'attention pour rep têtes de requête par tête de clés et valeurs et des têtes de hd
@@ -1147,6 +1147,19 @@ namespace gulliver
         const query_args a = { hd, q8 ? 1u : 0u, q_stride, scale, factors ? 1u : 0u };
         impl_->args(a, 1);
         impl_->bind(factors ? *factors : q, 2);
+        impl_->groups(heads, tokens, 1, hd);
+    }
+
+    void metal_device::commands::queries_half(metal_view q, metal_view y, unsigned tokens, unsigned heads,
+        unsigned hd, unsigned q_stride, float scale, bool q8, const metal_view* factors)
+    {
+        if (tokens == 0) return;
+        impl_->use(k_queries_half);
+        impl_->bind(q, 0);
+        impl_->bind(y, 1);
+        const query_args a = { hd, q8 ? 1u : 0u, q_stride, scale, factors ? 1u : 0u };
+        impl_->args(a, 2);
+        impl_->bind(factors ? *factors : q, 3);
         impl_->groups(heads, tokens, 1, hd);
     }
 
