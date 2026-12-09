@@ -1,3 +1,31 @@
+## 2026-12-09 — Mesurer l'écart aux autres moteurs, et refaire l'ordre des chantiers de vitesse
+
+- **Quoi** : l'étape 0 du chantier de vitesse suivant, qui était censé attaquer « le vrai défaut du moteur de
+  Gulliver : l'écriture après une longue conversation » (document des tests de vitesse, 27 novembre : llama.cpp 25
+  à 45 % plus vite après 16 384 tokens). **Ce défaut n'existe plus**, et la mesure du jour le montre sur les trois
+  modèles : écriture après 16 384 tokens, Gulliver contre llama.cpp, **4 à 8 %** au réglage par défaut (Qwen3-VL 4B
+  46,5 contre 50,3 ; Qwen3-4B 47,8 contre 49,7 ; Gemma 3 4B 74,0 contre 78,4), et Gulliver **passe devant** sur
+  Gemma 3 à réglage égal (74,0 contre 72,6). Gulliver a gagné 17 % sur Qwen3-VL et 36 % sur Gemma 3 depuis le
+  27 novembre pendant que llama.cpp ne bougeait pas. **Mais une autre phrase du document est fausse, et c'est le
+  résultat important** : il attribuait l'avance de MLX en écriture (18 à 24 %) à son format « plus compact que
+  Q4_K_M ». Les tailles de fichiers le démentent : le MLX 4 bits est 9 % plus petit pour Qwen3-4B, mais **25 % plus
+  gros** pour Qwen3-VL 4B (2 966 contre 2 382 Mo) et **38 % plus gros** pour Gemma 3 4B (3 281 contre 2 375). Sur
+  Gemma 3, **MLX lit 38 % d'octets en plus et écrit 24 % plus vite** : il tire de la mémoire environ 1,7 à 1,8 fois
+  ce que Gulliver en tire. L'avance est dans son **moteur**, et c'est le dernier gisement de cette taille.
+- **Fichiers** : `docs/mesures/tests-de-vitesse.md` (section du 9 décembre, trois phrases de celle du 27 novembre
+  marquées démenties ou résorbées, nouvel ordre des chantiers), `docs/feuille-de-route.md` (I1 écarté),
+  `logs/reprise.md`.
+- **Pourquoi** : la règle du projet veut qu'un relevé périmé ne vaille pas une mesure. Le document datait du
+  27 novembre, Gulliver 7.12.0 ; quarante versions plus tard, il désignait un chantier déjà fait et donnait du
+  dernier écart réel une explication (« c'est le format ») qui dispensait de le creuser. Attaquer l'attention de
+  l'écriture aurait été travailler sur 4 à 8 % en croyant en gagner 45.
+- **Étapes** : relevé d'occupation du GPU pendant un entraînement (62,3 à 90,1 % avec le pipeline, contre 41,3 à
+  54,6 % sans) qui écarte I1 ; trois mesures `bench_moteurs.sh` à 16 384 tokens, l'une après l'autre, charge 0,9 à
+  3,1 ; comparaison des tailles de fichiers des deux formats ; documents mis à jour. Aucun changement de programme,
+  donc pas d'incrément de version.
+
+---
+
 ## 2026-12-09 — Clore le pas de l'attention de X9 : réparer le banc, puis laisser la fonction éteinte
 
 - **Quoi** : trois mesures et un verdict. (1) **Douze relevés alternés sur quatre configurations** (pipeline

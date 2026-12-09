@@ -4,6 +4,27 @@
 
 ## État actuel
 
+- **2026-12-09 : chantier X9 clos, et le chantier de vitesse suivant repart d'une mesure qui change sa cible.**
+  **I1 est écarté sans qu'une ligne soit écrite** : il supposait l'élève sur le processeur, or depuis le pipeline
+  des leçons le GPU est occupé **entre 62,3 et 90,1 %** du pas (contre 41,3 à 54,6 % sans) — l'étape 11 a consommé
+  le gisement dont I1 vivait, il resterait 5 à 20 % au mieux et l'étape 9 a montré que partager fait perdre.
+  **Puis l'étape 0 du chantier de vitesse, et elle renverse deux phrases du document de référence.** (1) « Le vrai
+  défaut du moteur de Gulliver : l'écriture après une longue conversation » (llama.cpp 25 à 45 % plus vite après
+  16 384 tokens, mesure du 27 novembre) **n'existe plus** : il reste **4 à 8 %** au réglage par défaut (Qwen3-VL 4B
+  46,5 contre 50,3 ; Qwen3-4B 47,8 contre 49,7 ; Gemma 3 4B 74,0 contre 78,4), et Gulliver **passe devant** sur
+  Gemma 3 à réglage égal (74,0 contre 72,6) ; en lecture il garde 14 à 35 % d'avance sur llama.cpp. À réglage égal,
+  llama.cpp garde tout de même 10 à 15 % en écriture sur les deux Qwen, ce qu'il faut dire. (2) « L'avance de MLX
+  vient surtout de son format, plus compact » est **fausse** : le MLX 4 bits est 9 % plus petit pour Qwen3-4B, mais
+  **25 % plus gros** pour Qwen3-VL 4B et **38 % plus gros** pour Gemma 3 4B — où **MLX lit 38 % d'octets en plus et
+  écrit 24 % plus vite**. MLX tire donc de la mémoire **1,7 à 1,8 fois** ce que Gulliver en tire, sur le même GPU :
+  l'avance est dans son moteur, et c'est le dernier gisement de cette taille. **Nouvel ordre des chantiers** :
+  (1) le débit des produits par les poids en écriture, à commencer par un relevé par noyau
+  (`GULLIVER_GPU_PROFILE`) et la lecture des noyaux de MLX ; (2) les mélanges d'experts en lecture ; (3) les très
+  longues questions, où MLX garde 12 à 14 % sur les Qwen ; (4) les 10 à 15 % de llama.cpp en écriture à réglage
+  égal, probablement le même sujet que (1). **Prochain pas** : le relevé par noyau d'une étape d'écriture sur
+  Gemma 3 4B après 16 384 tokens, pour savoir quels noyaux portent ces octets — aucune ligne de Metal avant lui.
+  Mesures : `docs/mesures/tests-de-vitesse.md`, section du 9 décembre.
+
 - **2026-12-09 : Gulliver 9.1.1 — le pas de l'attention de X9 est clos, et on sait enfin pourquoi.** Trois mesures,
   un verdict. **(1) Douze relevés alternés sur quatre configurations** (pipeline allumé/éteint × attention
   processeur/GPU, trois tours, même séance, charge 1,7 à 4,2) : avec le pipeline — la configuration réelle — le pas

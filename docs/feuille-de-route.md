@@ -377,6 +377,26 @@ Les exemples sont classés **du plus utile au moins utile pour le Mac** (X1 à X
 2. **Critères vérifiables** : gradients identiques au chemin processeur dans une tolérance écrite noir sur blanc (l'archive tenait 7,8·10⁻⁶ contre des différences finies) ; un entraînement complet refait l'élève 2 avec le même accord à peu de chose près ; vitesse d'entraînement mesurée **en alternance** processeur / GPU, dans la même séance, et le gain annoncé tel qu'il est.
 3. Ensuite seulement, I1 (recouvrir la dictée et l'entraînement) prend son sens, puisque les deux étapes se disputeraient alors le GPU.
 
+**I1 est écarté par une mesure, avant qu'une ligne soit écrite (2026-12-09).** L'idée était de faire **dicter le
+maître sur le GPU pendant que l'élève s'entraîne sur le processeur**, les deux étapes se suivant aujourd'hui (1 h 28
+puis 1 h 45). Elle reposait sur une prémisse que le chantier X9 a rendue fausse : **l'élève ne s'entraîne plus sur
+le processeur**, il occupe le GPU lui aussi. Le relevé du 2026-12-09 le chiffre, sur le même instrument que le pas 0
+de l'étape 11 : avec le pipeline des leçons, **le GPU est occupé entre 62,3 % et 90,1 %** du pas (majorant 7,052 s
+sur 7,830 s, minorant 4,876 s), là où il ne l'était qu'entre **41,3 et 54,6 %** sans pipeline — c'est-à-dire que
+l'étape 11 a consommé le gisement même dont I1 vivait. Ce qui reste à prendre est donc de 10 à 38 % du temps du
+GPU, et la dictée du maître est, elle, **entièrement** sur le GPU. Le calcul qui borne l'espoir : le GPU devrait
+faire 88 min de dictée plus 62 à 90 % des 105 min d'entraînement, soit **153 à 183 min** de travail contre 193 en
+série, donc **5 à 20 % au mieux** — et l'étape 9 du chantier X9 a établi par la mesure que partager un calcul entre
+deux consommateurs **fait perdre** (−1,4 à −3,5 %), là où grouper fait gagner. Pour un travail considérable (faire
+cohabiter le moteur et l'entraîneur sur la même file Metal), 5 à 20 % espérés dont la mesure prédit qu'ils ne
+seront pas atteints : **I1 attend qu'un autre chantier libère le GPU**, et non l'inverse.
+
+**Ce que la même mesure désigne à sa place** : le processeur neuronal (I4) est le seul calculateur **entièrement
+libre** pendant un entraînement, et c'est lui, non le partage d'un GPU déjà plein, qui porte le prochain gisement
+de l'atelier. Mais l'atelier n'est pas la priorité du projet : la priorité déclarée (2026-11-21) est **le moteur**,
+et la rubrique des tests de vitesse nomme son défaut — l'écriture après une longue conversation. Le chantier
+suivant est donc celui-là.
+
 **Reconnaissance du terrain (2026-12-06, lecture seule, en attendant la machine libre)** : tout le calcul de l'entraîneur
 passe par **une seule fonction**, `mm` (`gulliver/atelier/eleve.cpp`, ligne 65 pour les `float`, 72 pour les `double`),
 une enveloppe de `cblas_sgemm`. Elle est appelée 27 fois : 11 dans la passe avant, 16 dans la passe arrière. Le

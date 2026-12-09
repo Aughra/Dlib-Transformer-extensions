@@ -107,6 +107,30 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre (Gulliver 9.1.1) : le défaut de l'écriture est résorbé contre llama.cpp — et l'avance de MLX n'est pas son format
+
+Mesure de la nuit du 9 décembre (`BENCH_SIZES=16384 bash gulliver/tools/bench_moteurs.sh 2`, trois modèles l'un après l'autre), Mac calme (charge 0,9 à 3,1 ; puce 42,1 → 69,9 °C), Gulliver 9.1.1, llama.cpp 1.0.0 (build 12359), MLX 0.32.4. Les deux moteurs comparés tournent sur le GPU, deux essais en alternance, écriture de 64 jetons après une question de 16 384 tokens — c'est-à-dire **le cas que ce document nommait « le vrai défaut du moteur de Gulliver »**.
+
+| Écriture après 16 384 tokens | Gulliver (8 bits) | llama.cpp (défaut) | llama.cpp (8 bits) | MLX |
+|---|---|---|---|---|
+| Qwen3-VL 4B Thinking Q4_K_M (le service) | 46,5 | 50,3 (+8 %) | 53,6 (+15 %) | 56,1 (+21 %) |
+| Qwen3-4B Q4_K_M | 47,8 | 49,7 (+4 %) | 52,7 (+10 %) | 56,3 (+18 %) |
+| Gemma 3 4B Q4_K_M | 74,0 | 78,4 (+6 %) | 72,6 (**−2 %**) | 92,0 (+24 %) |
+
+| Lecture de 16 384 tokens | Gulliver | llama.cpp | MLX |
+|---|---|---|---|
+| Qwen3-VL 4B Thinking Q4_K_M | 1 739 | 1 156 (−34 %) | 1 977 (+14 %) |
+| Qwen3-4B Q4_K_M | 1 828 | 1 195 (−35 %) | 2 049 (+12 %) |
+| Gemma 3 4B Q4_K_M | 2 976 | 2 552 (−14 %) | 2 991 (+1 %) |
+
+- **Le défaut nommé est résorbé contre llama.cpp.** Il était de **25 à 45 %** le 27 novembre (Qwen3-VL 4B 39,8 contre 49,8 ; Gemma 3 4B 54,6 contre 79,4) ; il est de **4 à 8 %** au réglage par défaut de chaque moteur, et Gulliver **passe devant** sur Gemma 3 à réglage égal (74,0 contre 72,6). Gulliver a gagné 17 % sur Qwen3-VL et **36 %** sur Gemma 3 pendant que llama.cpp ne bougeait pas : le mérite revient aux noyaux de l'attention de l'écriture et des produits par les poids (changements 35, 36, 50 et 54 des notes pour l'auteur), pas à une régression de l'autre.
+- **Ce qu'il reste contre llama.cpp, et il faut le dire** : à **réglage égal** (clés et valeurs en 8 bits des deux côtés), llama.cpp garde **10 à 15 %** sur les deux Qwen. Le réglage par défaut de llama.cpp (clés en demi-précision) le désavantage, et comparer les défauts flatte Gulliver.
+- **L'explication que ce document donnait de l'avance de MLX était fausse, et la mesure la renverse.** Il disait que cette avance venait « surtout de son format, plus compact que Q4_K_M, et non de son moteur ». Les tailles de fichiers le démentent : le MLX 4 bits est **9 % plus petit** que le GGUF pour Qwen3-4B (2 174 contre 2 382 Mo), mais **25 % plus gros** pour Qwen3-VL 4B (2 966 contre 2 382) et **38 % plus gros** pour Gemma 3 4B (3 281 contre 2 375). Sur Gemma 3, **MLX lit 38 % d'octets en plus et écrit tout de même 24 % plus vite**. L'écriture étant dominée par la lecture des poids, cela veut dire que MLX tire de la mémoire environ **1,7 à 1,8 fois** ce que Gulliver en tire. L'avance de MLX est donc dans son **moteur**, et c'est un gisement beaucoup plus grand qu'on ne le croyait — et le seul qui reste de cette taille.
+- **Ordre des chantiers qui en sort**, remplaçant celui du 27 novembre : (1) **le débit des produits par les poids en écriture** — pourquoi MLX lit presque deux fois plus d'octets par seconde que Gulliver sur le même GPU, en commençant par un relevé par noyau et par la lecture des noyaux de MLX ; (2) lecture des mélanges d'experts ; (3) lecture des très longues questions, où MLX garde 12 à 14 % sur les Qwen (mais ±0 sur Gemma 3) ; (4) les 10 à 15 % que llama.cpp garde en écriture à réglage égal, qui sont probablement le même sujet que (1).
+- **Réserve de méthode** : la première mesure de cette nuit portait sur Qwen3-4B Q4_K_M, que le tableau du 27 novembre ne mesure pas ; elle ne pouvait donc rien dire de l'évolution. Les trois modèles ont été refaits, dont les deux du tableau d'origine, avant d'écrire une ligne ici.
+
+---
+
 ## Le 27 novembre (Gulliver 7.12.0) : faut-il passer à MLX ?
 
 Mesure du vendredi 27 novembre (`tools/bench_moteurs.sh 2` puis `tools/justesse_moteurs.sh`), Mac calme (charge 1,1 à 2,0, partage d'écran coupé, puce de 65 à 72 °C), pour savoir si MLX mérite de remplacer le moteur de Gulliver. Écart à Gulliver : **+** quand l'autre moteur est plus rapide.
@@ -122,10 +146,10 @@ Mesure du vendredi 27 novembre (`tools/bench_moteurs.sh 2` puis `tools/justesse_
 | Perplexité (plus bas = mieux) | 15,37 | 15,38 | 16,78 (+9,2 %) |
 
 - **Lecture : Gulliver passe devant llama.cpp** sur tous les modèles et toutes les longueurs (5 à 41 % devant), sauf les questions de 512 tokens de LFM2.5 (25 % derrière) et du 30B à experts (18 % derrière). **Face à MLX**, il est à égalité à 512 et 4 096 tokens (−5 à +12 %), derrière à 16 384 (+3 à +25 %), et nettement derrière sur le 30B à experts (+34 à +42 %).
-- **Écriture : MLX garde 14 à 27 % d'avance** sur les fichiers 4 bits, mais pas sur LFM2.5 en 8 bits (+5 %, −1 %, −10 %), où les deux moteurs lisent autant d'octets. L'avance de MLX en écriture vient donc surtout de son format, plus compact que Q4_K_M, et non de son moteur.
+- **Écriture : MLX garde 14 à 27 % d'avance** sur les fichiers 4 bits, mais pas sur LFM2.5 en 8 bits (+5 %, −1 %, −10 %), où les deux moteurs lisent autant d'octets. L'avance de MLX en écriture vient donc surtout de son format, plus compact que Q4_K_M, et non de son moteur. **[Démenti le 9 décembre : voir la section ci-dessus. Le MLX de Gemma 3 4B est 38 % plus gros que le GGUF et écrit tout de même 24 % plus vite ; l'avance vient du moteur, pas du format.]**
 - **Ce format coûte de la justesse** sur quatre modèles sur six : perplexité 3,7 à 9,2 % plus haute (Gemma 3, Qwen3-VL 2B et 4B, Qwen3-30B). Elle est égale sur LFM2.5 et 3 % plus basse sur Qwen3-4B. Gulliver et llama.cpp restent à 0,6 % au plus l'un de l'autre sur le même fichier.
-- **Le vrai défaut du moteur de Gulliver : l'écriture après une longue conversation.** Après 16 384 tokens, llama.cpp écrit 25 à 45 % plus vite sur le même fichier (Qwen3 4B 50,0 contre 39,8 ; Gemma 3 4B 79,4 contre 54,6), MLX 40 à 67 %. C'est l'attention d'une étape sur une longue mémoire, à reprendre de MLX en premier.
-- Ordre des chantiers qui en sort : (1) attention de l'écriture sur une longue mémoire ; (2) lecture des mélanges d'experts ; (3) lecture des très longues questions (16 384 tokens) ; (4) questions courtes des petits modèles (LFM2.5 à 512).
+- **Le vrai défaut du moteur de Gulliver : l'écriture après une longue conversation.** Après 16 384 tokens, llama.cpp écrit 25 à 45 % plus vite sur le même fichier (Qwen3 4B 50,0 contre 39,8 ; Gemma 3 4B 79,4 contre 54,6), MLX 40 à 67 %. C'est l'attention d'une étape sur une longue mémoire, à reprendre de MLX en premier. **[Résorbé le 9 décembre : il reste 4 à 8 % au réglage par défaut, et Gulliver passe devant sur Gemma 3 à réglage égal.]**
+- Ordre des chantiers qui en sort : (1) attention de l'écriture sur une longue mémoire ; (2) lecture des mélanges d'experts ; (3) lecture des très longues questions (16 384 tokens) ; (4) questions courtes des petits modèles (LFM2.5 à 512). **[Remplacé par l'ordre de la section du 9 décembre.]**
 
 **Sur les deux modèles conseillés de la semaine** (même séance, versions MLX 4 bits téléchargées pour l'occasion : `lmstudio-community/granite-4.2-8b-MLX-4bit`, `mlx-community/gemma-4-26b-a4b-it-4bit` ; charge 1,3 à 2,3, sauf 10 au début de la mesure de Gemma 4) :
 
