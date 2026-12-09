@@ -1,3 +1,36 @@
+## 2026-12-09 — Gulliver 9.1.7 : rendre visible le temps d'une lecture, et trouver 68 % dans MPS
+
+- **Quoi** : `GULLIVER_GPU_TIMING` ne couvrait que les pas d'écriture (`T == 1`) ; il couvre désormais les
+  passes de lecture, avec pour chaque morceau de question son temps total, la préparation des commandes par
+  le processeur, le temps où le GPU a calculé, l'étendue de son travail et l'attente entre les envois. C'était
+  la pièce qui manquait : les produits de matrices du chemin des prompts passent par
+  `MPSMatrixMultiplication`, qui s'encode hors de l'encodeur de calcul et qu'aucun relevé par noyau ne voit —
+  582 ms de noyaux échantillonnés sur 1 473 ms de lecture, soit 40 %, le reste en boîte noire.
+- **Ce que la mesure donne** (Qwen3-4B Q4_K_M, question de 4 096 tokens, relevé et profil dans le même
+  lancement) : temps total du morceau 1 439,3 ms, dont 10,7 de préparation ; **GPU au travail 1 425,8 ms**
+  (un seul envoi, aucune attente, soit **95,6 %** du temps) ; noyaux du moteur 462,5 ms (**32 %**) ; **MPS
+  963,3 ms (68 %)** par soustraction. Dans les 32 % : `attention_flat` 191,1 ms de calcul utile, 95,7 ms de
+  normalisations et d'activation, 24,1 de rangement du cache, et **148,7 ms — 10,4 % du temps de lecture —
+  de pure recopie** (`prepare_queries`, `to_half`, `restore_outputs`, `kv_gather`). À comparer aux 11 %
+  d'avance de MLX : fusionner ces recopies viserait tout l'écart, pour un chantier ordinaire, là où remplacer
+  MPS viserait 68 % du temps contre une bibliothèque déjà à environ 34 TFLOP/s. En passant : le chemin des
+  prompts déquantifie les poids une fois et garde le résultat (54,8 ms au premier envoi, 82 % de ses noyaux,
+  puis plus rien) — bon choix pour une question longue.
+- **Fichiers** : `gulliver/engine/cpu_runtime_metal.cpp` (le relevé des passes de lecture),
+  `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, `gulliver/web/openapi.json`,
+  `gulliver/pseudalis/web/openapi.json` (9.1.7), `gulliver/web/changelog.md` (section 9.1.7),
+  `logs/plan-outil-temps-prompt.md` (plan relu trois fois), `docs/notes-pour-l-auteur.md` (mesure 89),
+  `docs/mesures/tests-de-vitesse.md`, `docs/memo-portage-macos-arm64.md` (le témoin étendu dans le tableau),
+  `logs/journal-modifications.md`, `logs/reprise.md`.
+- **Pourquoi** : sans cette horloge, 60 % du temps de lecture était invisible et toute optimisation de la
+  lecture était un coup dans le vide. Le relevé est un instrument de décision entre deux chantiers de tailles
+  très différentes, et il les sépare nettement.
+- **Étapes** : plan écrit et relu trois fois (les relectures ont imposé d'accumuler plutôt que d'afficher par
+  morceau, et de remplacer un critère trop faible par trois inégalités entre horloges) ; code ; construction ;
+  innocuité vérifiée sans la variable (aucune ligne nouvelle, temps du prompt dans la plage du jour) ;
+  mesure ; trois contrôles d'horloge passés ; version 9.1.7 et notes de version ; documentation ; test
+  complet `test_macos_copie.sh` **137 PASS, 0 échec** (Pseudalis compris) ; commit et push.
+
 ## 2026-12-09 — Remesurer l'écart avec llama.cpp et MLX : de 25-45 % à 7 %, et V9 était déjà fait
 
 - **Quoi** : l'écart que portait le chantier Vitesse (écriture après 16 384 tokens 25 à 45 % sous

@@ -2827,6 +2827,67 @@ performance relevé six versions plus tôt doit être remesuré avant qu'on cher
 qui découpe le travail pour l'échantillonner mesure un programme qui n'est pas celui qui tourne — ici 5 % de
 surcoût, et une piste d'optimisation entièrement imaginaire.
 
+### Mesure 89 : la lecture d'une question passe 68 % de son temps dans MPS, et 10 % à recopier des données (2026-12-09, Gulliver 9.1.7)
+
+La mesure 88 laissait Gulliver 11 % derrière MLX en lecture, sans savoir où le temps passait : sur une
+question de 4 096 tokens lue en 1 473 ms, la somme des noyaux échantillonnés ne faisait que 582 ms, soit
+40 %. La cause est un angle mort de l'instrument : les produits de matrices du chemin des prompts passent par
+**`MPSMatrixMultiplication`** (la bibliothèque d'Apple), qui s'encode hors de l'encodeur de calcul et n'est
+donc pas échantillonné.
+
+Le relevé de temps du GPU existait déjà (`GULLIVER_GPU_TIMING`), avec trois horloges du côté Metal —
+l'étendue du travail, la somme des durées de chaque envoi, et les attentes entre envois — mais il ne couvrait
+que les pas d'écriture (`T == 1`). Étendu aux passes de lecture, il rend l'angle mort mesurable par
+soustraction. Qwen3-4B Q4_K_M, question de 4 096 tokens, relevé et profil dans le **même** lancement :
+
+| Poste | Temps | Part du travail du GPU |
+|---|---|---|
+| Temps total du morceau, vu du processeur | 1 439,3 ms | — |
+| dont préparation des commandes par le processeur | 10,7 ms | — |
+| **GPU au travail** (un seul envoi, donc aucune attente) | **1 425,8 ms** | **100 %** |
+| Noyaux propres au moteur (échantillonnés) | 462,5 ms | 32 % |
+| **`MPSMatrixMultiplication`, par soustraction** | **963,3 ms** | **68 %** |
+
+Trois contrôles valident le relevé lui-même : le temps au travail dépasse la somme des noyaux, l'étendue
+dépasse le temps au travail, et le total dépasse l'étendue. Une seule de ces inégalités violée aurait prouvé
+qu'on additionnait des horloges incomparables. Le profil, qui découpe le travail pour l'échantillonner, ne
+coûte ici que 2,3 % (1 425,8 ms contre 1 393,5 sans lui).
+
+**Le GPU est occupé 95,6 % du temps de la lecture, et le prompt entier tient dans un seul envoi** : il n'y a
+rien à gagner du côté de l'ordonnancement des commandes, ni de l'attente, ni du processeur.
+
+**Le détail des 32 % qui sont au moteur**, sur le gros envoi :
+
+| Noyau | Temps | Nature |
+|---|---|---|
+| `attention_flat_128` | 191,1 ms | calcul utile |
+| `silu_mul_half`, `rms_norm`, `qk_norm_rope` | 95,7 ms | calcul utile (activation, normalisations, rotation) |
+| `prepare_queries`, `to_half`, `restore_outputs`, `kv_gather` | **148,7 ms** | **recopie et conversion** |
+| `kv_store` | 24,1 ms | rangement du cache |
+
+**10,4 % du temps de lecture est de la pure recopie de données** entre les étapes du calcul — à comparer aux
+11 % d'avance de MLX. Il y a donc, pour rattraper MLX en lecture, deux chantiers de tailles très
+différentes : fusionner ces recopies dans les noyaux qui les consomment (10 % visés, chantier ordinaire), ou
+remplacer MPS par un produit lisant directement le format quantifié sur les accélérateurs neuronaux, comme
+MLX le fait (68 % du temps visés, mais MPS tourne déjà à environ 34 TFLOP/s, et l'avance totale de MLX n'est
+que de 11 % — donc le gain réel y est petit au regard du chantier). Le premier est le bon ordre.
+
+**Une observation en passant, sur le développement des poids.** Le chemin des prompts déquantifie les poids
+en demi-précision (`dequant_h_q4_K`, `dequant_h_q6_K`) et garde le résultat : au premier envoi ces noyaux
+pèsent 54,8 ms, soit 82 % de ses noyaux, puis **plus rien** aux envois suivants. Le choix est donc bon pour
+une question longue, qui l'amortit ; il resterait à vérifier sur une suite de questions courtes, où il se
+paierait à chaque fois.
+
+**Ce qui est vérifié** : les temps, les parts et les trois contrôles ci-dessus ; que le relevé ne change rien
+sans sa variable (aucune ligne nouvelle, temps du prompt dans la plage du jour). **Ce qui ne l'est pas** : le
+gain qu'apporterait la fusion des recopies, qui reste à écrire et à mesurer ; le débit de MPS, estimé par le
+compte des opérations et non mesuré directement.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). La leçon de méthode vaut partout : quand une partie
+du travail passe par une bibliothèque qu'on n'instrumente pas, le profil par noyau ne mesure pas un
+pourcentage du temps mais un pourcentage de ce qu'il voit — ici 40 % du total — et il faut une horloge de
+plus haut niveau, encadrée par des inégalités, pour savoir ce qu'on ignore.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

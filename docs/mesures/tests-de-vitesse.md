@@ -107,6 +107,40 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre (Gulliver 9.1.7) : la lecture passe 68 % de son temps dans MPS, et 10 % à recopier
+
+La mesure précédente laissait Gulliver 11 % derrière MLX en lecture sans savoir où le temps passait : sur une
+question de 4 096 tokens lue en 1 473 ms, la somme des noyaux échantillonnés ne faisait que 582 ms, soit
+40 %. L'angle mort : les produits de matrices du chemin des prompts passent par `MPSMatrixMultiplication`,
+la bibliothèque d'Apple, qui s'encode hors de l'encodeur de calcul et échappe au profil. Le relevé de temps
+du GPU (`GULLIVER_GPU_TIMING`), qui ne couvrait que les pas d'écriture, a été étendu aux lectures ; relevé et
+profil dans le même lancement :
+
+| Poste | Temps | Part du travail du GPU |
+|---|---|---|
+| Temps total du morceau, vu du processeur | 1 439,3 ms | — |
+| dont préparation des commandes par le processeur | 10,7 ms | — |
+| **GPU au travail** (un seul envoi, aucune attente) | **1 425,8 ms** | **100 %** |
+| Noyaux propres au moteur | 462,5 ms | 32 % |
+| **MPS, par soustraction** | **963,3 ms** | **68 %** |
+
+**Le GPU est occupé 95,6 % du temps, et la question entière tient dans un seul envoi** : rien à gagner du
+côté de l'ordonnancement, de l'attente ou du processeur. Trois inégalités valident le relevé (travail ≥
+noyaux, étendue ≥ travail, total ≥ étendue) ; le profil ne coûte ici que 2,3 %.
+
+**Dans les 32 % qui sont au moteur** : `attention_flat` 191,1 ms de calcul utile, 95,7 ms de normalisations
+et d'activation, 24,1 ms de rangement du cache — et **148,7 ms, soit 10,4 % du temps de lecture, de pure
+recopie et conversion** (`prepare_queries`, `to_half`, `restore_outputs`, `kv_gather`). À comparer aux 11 %
+d'avance de MLX : fusionner ces recopies dans les noyaux qui les consomment viserait tout l'écart, pour un
+chantier ordinaire, là où remplacer MPS viserait 68 % du temps mais contre une bibliothèque qui tourne déjà
+à environ 34 TFLOP/s — et l'avance totale de MLX n'est que de 11 %. Le premier est le bon ordre.
+
+**En passant** : le chemin des prompts déquantifie les poids en demi-précision et garde le résultat — 54,8 ms
+au premier envoi (82 % de ses noyaux), puis plus rien. Bon choix pour une question longue ; à vérifier sur une
+suite de questions courtes. Détail : mesure 89 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre, après le chantier : l'écart d'écriture sur longue mémoire est passé de 25-45 % à 7 %
 
 Le chantier Vitesse portait un écart relevé en 7.12.0 : l'écriture après 16 384 tokens 25 à 45 % sous

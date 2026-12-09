@@ -4,6 +4,29 @@
 
 ## État actuel
 
+- **2026-12-09 : Gulliver 9.1.7 — la lecture passe 68 % de son temps dans MPS, 10 % à recopier, et c'est
+  la recopie qu'il faut attaquer.** `GULLIVER_GPU_TIMING` ne couvrait que les pas d'écriture ; il couvre
+  maintenant les passes de lecture (temps total, préparation des commandes, temps où le GPU a calculé,
+  étendue, attente entre envois). C'était la pièce manquante : les produits de matrices du chemin des prompts
+  passent par `MPSMatrixMultiplication` (`metal_device.swift` ligne 413), hors de l'encodeur de calcul, donc
+  invisible au profil par noyau — 582 ms échantillonnées sur 1 473 ms de lecture, le reste en boîte noire.
+  **Mesure** (Qwen3-4B Q4_K_M, question de 4 096 tokens, relevé et profil dans le même lancement) : morceau
+  1 439,3 ms dont 10,7 de préparation ; **GPU au travail 1 425,8 ms**, un seul envoi, aucune attente, soit
+  **95,6 %** du temps — rien à gagner côté ordonnancement, attente ou processeur ; noyaux du moteur 462,5 ms
+  (**32 %**) ; **MPS 963,3 ms (68 %)**. Trois inégalités valident le relevé (travail ≥ noyaux, étendue ≥
+  travail, total ≥ étendue) ; le profil ne coûte ici que 2,3 %. **Dans les 32 %** : `attention_flat`
+  191,1 ms de calcul utile, 95,7 ms de normalisations et d'activation, 24,1 de rangement du cache, et
+  **148,7 ms — 10,4 % du temps de lecture — de pure recopie** (`prepare_queries`, `to_half`,
+  `restore_outputs`, `kv_gather`). **Où reprendre : fusionner ces recopies** dans les noyaux qui les
+  consomment — cela vise 10,4 %, soit tout l'écart avec MLX en lecture (11 %), pour un chantier ordinaire ;
+  remplacer MPS viserait 68 % du temps mais contre une bibliothèque d'Apple qui tourne déjà à environ
+  34 TFLOP/s, pour un gain réel borné par les 11 % de MLX. **Le premier est le bon ordre** (V5 de la feuille
+  de route reste la piste longue, et le moteur a déjà `mv_nax_q4_K` en matrice-vecteur). Mesure 89 des notes
+  pour l'auteur ; plan dans `logs/plan-outil-temps-prompt.md`. Test complet 137 PASS, 0 échec.
+  **En passant** : le chemin des prompts déquantifie les poids une fois et garde le résultat (54,8 ms au
+  premier envoi, 82 % de ses noyaux, puis plus rien) — bon pour une question longue, à vérifier sur une suite
+  de questions courtes.
+
 - **2026-12-09 : l'écart avec llama.cpp est passé de 25-45 % à 7 %, V9 était déjà fait, et la suite est de
   lire ses noyaux.** La contradiction annoncée à l'entrée précédente est levée. Remesure
   (`tools/bench_moteurs.sh`, Qwen3-4B Q4_K_M, 16 384 tokens de question puis 64 d'écriture, deux essais

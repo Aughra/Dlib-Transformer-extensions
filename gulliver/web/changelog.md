@@ -2,6 +2,22 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.7
+
+### Mesures
+
+- Le relevé de temps du GPU (`GULLIVER_GPU_TIMING`) couvre désormais les passes de lecture, et non plus
+  seulement les pas d'écriture : pour chaque morceau de question, il donne son temps total, la part passée
+  par le processeur à préparer les commandes, le temps où le GPU a calculé, l'étendue de son travail et
+  l'attente entre les envois. Les produits de matrices de ce chemin passant par une bibliothèque du système,
+  invisible au relevé par noyau, c'est le seul moyen de savoir où va le temps d'une lecture.
+- Ce que le relevé montre sur une question de 4 096 tokens : le GPU est occupé 95,6 % du temps, sans
+  attente, et les produits de matrices du système prennent 68 % de son travail, les noyaux propres au moteur
+  32 %, dont 10,4 % de recopie de données entre les étapes du calcul.
+- Le relevé ne coûte rien lorsque la variable n'est pas posée, et rien ne change pour l'utilisateur.
+
+---
+
 ## 9.1.6
 
 ### Mesures

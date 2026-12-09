@@ -1584,6 +1584,28 @@ namespace gulliver
                 n = 0;
             }
         }
+        if (timing && T > 1)
+        {
+            // Où passe le temps d'un morceau de prompt.  Les produits de matrices de ce chemin passent par
+            // MPSMatrixMultiplication, qui s'encode hors de l'encodeur de calcul : le profil des noyaux ne les voit
+            // pas (582 ms visibles sur 1 473 pour un prompt de 4 096, le 2026-12-09).  Ces trois horloges les
+            // rendent visibles par soustraction : « occupé » moins la somme des noyaux échantillonnés donne MPS,
+            // « étendue » moins « occupé » donne l'attente entre les envois, et le total moins l'étendue donne ce
+            // que le processeur fait seul.  Une ligne par morceau, bornée pour ne pas noyer un long prompt.
+            static long pieces = 0;
+            const auto t_end = std::chrono::steady_clock::now();
+            const double wall = std::chrono::duration<double, std::milli>(t_end - t_begin).count();
+            const double encoded = std::chrono::duration<double, std::milli>(t_encoded - t_begin).count();
+            const double span = c->gpu_milliseconds(), busy = c->gpu_busy_milliseconds();
+            double gaps[64];
+            const long ng = c->gpu_gaps(gaps, 64);
+            double gap = 0;
+            for (long i = 0; i < ng; ++i) gap += gaps[i];
+            if (++pieces <= 24)
+                std::fprintf(stderr, "gpu timing: prompt piece %ld, %zu tokens, %.3f ms, of which encoding %.3f, "
+                    "GPU busy %.3f, GPU span %.3f, %ld gaps totalling %.3f ms\n",
+                    pieces, T, wall, encoded, busy, span, ng, gap);
+        }
 
         for (const auto& s : batch.segments)
             sequences_[static_cast<size_t>(s.sequence)]->length += s.count;
