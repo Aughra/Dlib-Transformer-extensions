@@ -1331,8 +1331,38 @@ namespace gulliver
                     static_cast<unsigned>(lqd), g.ctx, kl);
             }
             else
-                c->attention(g.q, g.region, g.table, g.lengths, static_cast<unsigned>(table_stride), uT, lrep, parts, lqd,
-                    g.partial, g.ctx, kl, part_len);
+            {
+                /*
+                    Les parties d'une couche à fenêtre glissante (fork pour macOS, 2026-12-09, chantier Vitesse) :
+                    elle ne calcule que ses window dernières positions, donc à part_len égal elle n'a que
+                    window / part_len parties au travail quand une couche pleine en a (contexte / part_len) — quatre
+                    contre soixante-quatre sur Gemma 3 à 16 384 positions.  Le noyau partant maintenant du début de la
+                    fenêtre, on peut lui donner des parties plus courtes : son parallélisme monte sans que la réunion
+                    paie des parties vides.  Mesuré sur Gemma 3 4B à 16 384 positions, parties plus courtes pour
+                    toutes les couches (sans ce découpage par couche) : l'attention passe de 2,427 à 1,956 ms à 128
+                    positions par partie, mais la réunion de 0,302 à 0,479 — ici elle baisse au contraire.  Un modèle
+                    sans fenêtre garde part_len, où il est le plus rapide (Qwen3-4B : 8,304 ms à 256, 7,908 à 128 mais
+                    la réunion y double).  GULLIVER_ATT_PART_WIN impose la taille des parties d'une couche à fenêtre,
+                    pour les mesures, et 0 garde l'ancien chemin (les parties globales, dont la plupart vides).
+                */
+                static const unsigned win_part = [] {
+                    const char* v = std::getenv("GULLIVER_ATT_PART_WIN");
+                    if (!v) return 128u;
+                    const int n = std::atoi(v);
+                    return n <= 0 ? 0u : static_cast<unsigned>(std::max(8, n));
+                }();
+                unsigned lpart = part_len, lparts = parts;
+                if (win_part && step && kl.window > 0 && kl.window < static_cast<unsigned>(max_pos + 1))
+                {
+                    lpart = win_part;
+                    // Le tampon des parties est dimensionné une fois pour toutes sur parts : n'en demander jamais
+                    // plus, sinon le noyau écrirait hors de ses bornes sans que rien ne le dise.
+                    lparts = std::min(parts, (kl.window + lpart - 1) / lpart);
+                    lpart = (kl.window + lparts - 1) / lparts;
+                }
+                c->attention(g.q, g.region, g.table, g.lengths, static_cast<unsigned>(table_stride), uT, lrep, lparts,
+                    lqd, g.partial, g.ctx, kl, lpart);
+            }
             if (q8) c->restore_outputs(g.ctx, uT, H, lhd, lqd);
             if (cfg_.attn_output_gate) c->sigmoid_mul(g.ctx, g.attn_gate, static_cast<unsigned>(T * lqd));
             if (cfg_.gemma4)

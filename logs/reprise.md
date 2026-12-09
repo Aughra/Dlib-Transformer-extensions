@@ -4,6 +4,46 @@
 
 ## État actuel
 
+- **2026-12-09 : Gulliver 9.1.3 — l'attention d'une couche à fenêtre glissante travaillait à un seizième de
+  son parallélisme, et la réunion de ses parties lisait faux.** Suite du pas 1 (9.1.2), qui avait désigné
+  l'attention comme premier poste d'une étape d'écriture sans expliquer son débit. **La cause, trouvée dans
+  le code** : l'attention se découpe en parties de 256 positions, une par groupe de threads, et la partie
+  `p` partait de la position `p × 256` — or une fenêtre glissante garde les positions **de la fin**, donc à
+  16 384 positions avec une fenêtre de 1 024, seules les parties **60 à 63** avaient à travailler. Une
+  couche à fenêtre tournait avec **quatre** parties quand une couche ordinaire en occupe soixante-quatre,
+  et Gemma 3 4B en a 29 sur 34. **Une mesure a d'abord réfuté l'explication qui venait à l'esprit** (que
+  les parties vides coûtent leur lancement) : avec des parties de 1 024 positions, donc une seule utile,
+  l'attention passe de 2,427 à **5,765 ms**, 2,35 fois plus lent — ce qui manque n'est pas la suppression
+  des vides mais des parties **utiles**. **Correctif en deux morceaux** : les parties partent du **début de
+  la fenêtre** (`base = max(0, length - window)`), ce qui les rend toutes utiles, et l'appelant n'en donne à
+  une couche à fenêtre que ce que sa fenêtre demande (128 positions chacune, `GULLIVER_ATT_PART_WIN` pour
+  les mesures, 0 gardant l'ancien chemin). **Gain**, pas réel sans relevé, Mac refroidi, A B B A, pauses de
+  deux minutes : Gemma 3 4B **13,34 et 13,19 → 12,71 et 12,55 ms**, soit **+5,0 %** (75,4 → 79,2 tokens/s),
+  plages sans recouvrement ; sur les noyaux, l'attention **2,427 → 1,803 ms** (−25,7 %) et la réunion
+  **0,302 → 0,247** ; Qwen3-4B, sans fenêtre, ne bouge pas (−1,1 %, dans le bruit). **Un bug trouvé par la
+  mesure** : la réunion comptait les parties à lire d'après la longueur seule, sans la fenêtre ni le nombre
+  écrit — dès que les parties sont devenues plus courtes elle en lisait **128 pour huit écrites**, donc
+  celles des têtes voisines, **et son résultat était faux** (invisible avant cette version, aucun réglage
+  n'y menant) ; corrigé en comptant sur la fenêtre et jamais au-delà de `a.parts`, ce qui **accélère aussi
+  l'ancien chemin** (réunion 0,302 → 0,237 ms). **Justesse** : Qwen3-4B identique **au bit** ; Gemma 3 à
+  **3e-4** (10,3147 → 10,3116), l'arrondi d'un découpage différent, confirmé par une sonde à quatre
+  découpages dont les écarts sont sans direction — et, preuve la plus nette, **ramené au découpage d'avant
+  (`WIN=256`), le code neuf rend exactement la perplexité d'avant**. `test_metal` et le test complet passés.
+  **Une faute de méthode rattrapée, et la règle qui en sort** : la vérification de perplexité qui avait
+  d'abord déclaré la justesse intacte **ne testait rien**, tournant à 512 positions de contexte, où la
+  fenêtre de 1 024 de Gemma n'est pas plus courte que le contexte — le chemin changé n'y était jamais
+  exécuté, et deux lignes identiques masquaient un résultat faux. **Une vérification de justesse doit
+  prouver qu'elle atteint le code changé** : quand un chemin dépend d'une condition, le test doit la
+  remplir, et il faut le dire au lieu de le supposer. **Où en est l'écart** : Gemma 3 4B passe de 74,0
+  tokens/s (8 décembre) à **79,2** avec les 9.1.2 et 9.1.3, et l'écart avec MLX (92,0) tombe de 24 % à
+  **16 %**. **Prochain pas, et c'est la question qui reste** : `attention_dec` lit encore à **129 Go/s**
+  chez Gemma et **148** chez Qwen pour un plafond de 264,5 ; les deux pas ont traité la **forme** du travail
+  (largeur des lectures, découpage des parties), non la raison de ce débit. La mesure qui sépare les deux
+  explications candidates — la déquantisation, ou la chaîne de dépendances du softmax en ligne — est écrite
+  dans le plan : faire tourner le noyau en ignorant les échelles du cache, résultat faux, temps seul lu.
+  Plan, relevés et réserves : `logs/plan-attention-ecriture.md`, changements 78 et 79 des notes pour
+  l'auteur, sections du 9 décembre de `docs/mesures/tests-de-vitesse.md`.
+
 - **2026-12-09 : Gulliver 9.1.2 — le relevé par noyau renverse la cible du chantier de vitesse, et le code
   qu'il a fait écrire rend un dixième de ce qu'il promettait.** Trois résultats, tous sur une étape
   d'écriture après 16 384 tokens (`GULLIVER_GPU_PROFILE=16`, deux rapports consécutifs identiques au

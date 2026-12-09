@@ -107,6 +107,39 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre (Gulliver 9.1.3) : l'attention d'une couche à fenêtre glissante travaillait à un seizième de son parallélisme
+
+Suite du relevé par noyau de la section ci-dessous, qui avait désigné l'attention comme premier poste d'une étape d'écriture. Il restait à savoir **pourquoi** elle ne lit qu'à 37 à 56 % du plafond de la puce quand les produits par les poids y sont à 100 %. Deux pas y ont répondu en partie, et le second a trouvé la cause chez les modèles à fenêtre glissante.
+
+**Ce que la lecture du code a montré.** L'attention d'une étape se découpe en parties de 256 positions, une par groupe de threads du GPU. Le noyau faisait partir la partie `p` à la position `p × 256`. Mais une fenêtre glissante garde les positions **de la fin** : à 16 384 positions avec une fenêtre de 1 024, les positions utiles sont les 15 360 à 16 383, soit les parties **60 à 63**. Les soixante premières n'avaient rien à calculer. Une couche à fenêtre travaillait donc avec **quatre** parties là où une couche ordinaire en occupe soixante-quatre — et Gemma 3 4B a 29 couches à fenêtre sur 34.
+
+**Une mesure a d'abord réfuté l'explication qui venait à l'esprit.** On pouvait croire que les soixante parties vides coûtaient leur lancement. Elles ne coûtent rien : en donnant des parties de 1 024 positions (donc une seule partie utile au lieu de quatre), l'attention de Gemma passe de **2,427 à 5,765 ms**, soit **2,35 fois plus lent**. Ce qui manque n'est donc pas la suppression des parties vides, mais des parties **utiles**.
+
+**Le balayage qui a orienté le correctif**, Gemma 3 contre Qwen3-4B (qui n'a pas de fenêtre), relevé par noyau, ordre A B C C B A :
+
+| Taille d'une partie | Gemma 3 : attention | réunion | bilan | Qwen3-4B : attention | réunion | bilan |
+|---|---|---|---|---|---|---|
+| 256 (le défaut) | 2,427 ms | 0,302 ms | — | 8,304 ms | 0,634 ms | — |
+| 128 | **1,956** (−0,471) | 0,479 (+0,177) | −0,294 | 7,908 (−0,396) | 1,166 (+0,532) | +0,136 |
+| 64 | 2,083 (−0,344) | 0,835 (+0,533) | +0,189 | 9,562 (+1,258) | 2,515 (+1,881) | +3,139 |
+
+Le découpage fin gagne sur l'attention et le perd sur la réunion, qui suit le nombre **total** de parties, vides comprises. D'où le correctif en deux morceaux : faire partir les parties du **début de la fenêtre**, ce qui les rend toutes utiles, puis n'en donner à une couche à fenêtre que ce que sa fenêtre demande.
+
+**Résultat**, pas réel sans relevé, Mac refroidi, ordre A B B A, pauses de deux minutes :
+
+| | Avant | Après | Écart |
+|---|---|---|---|
+| Gemma 3 4B, écriture après 16 384 tokens | 13,34 et 13,19 ms | **12,71 et 12,55 ms** | **+5,0 %** (75,4 → 79,2 jetons/s) |
+| Qwen3-4B, idem | 20,57 et 19,34 ms | 20,27 et 19,19 ms | −1,1 %, plages recouvertes : bruit |
+| Noyau de l'attention (Gemma 3) | 2,427 ms | **1,803 ms** | **−25,7 %** |
+| Réunion des parties (Gemma 3) | 0,302 ms | **0,247 ms** | −18 % |
+
+**Un bug trouvé par la mesure, et une faute de méthode rattrapée.** La réunion des parties comptait les parties à lire d'après la longueur de la conversation seule, sans regarder la fenêtre d'une couche ni le nombre de parties réellement écrites : dès que ces parties sont devenues plus courtes, elle en a lu **128 là où huit étaient écrites**, donc les parties des têtes voisines, **et son résultat était faux**. Le défaut est invisible avant cette version, aucun réglage n'y conduisant. Quant à la faute : la vérification de perplexité qui avait d'abord déclaré la justesse intacte **ne testait rien**, car elle tourne avec un contexte de 512 positions, où la fenêtre de 1 024 de Gemma 3 n'est pas plus courte que le contexte — le chemin changé n'y était jamais exécuté. Refaite à 16 384 positions, elle donne Qwen3-4B **identique au bit** et Gemma 3 à **3e-4** (arrondi d'un découpage différent), avec cette vérification de plus : ramené au découpage d'avant, le code neuf rend **exactement** la perplexité d'avant.
+
+**Où en est l'écart avec les autres moteurs.** Gemma 3 4B passe de 74,0 jetons/s (mesure du 8 décembre) à **79,2** avec les versions 9.1.2 et 9.1.3 : l'écart avec MLX (92,0) tombe de 24 % à **16 %**. Mais `attention_dec` reste à **129 Go/s** chez Gemma et **148** chez Qwen, pour un plafond de 264,5 : les deux pas ont traité la **forme** du travail (largeur des lectures, découpage des parties), pas la raison pour laquelle ce noyau ne lit qu'à la moitié du débit de la puce. C'est la question suivante, et la seule qui reste de cette taille.
+
+---
+
 ## Le 9 décembre (Gulliver 9.1.2), relevé par noyau : où passe une étape d'écriture, octet par octet
 
 La section suivante avait désigné un chantier — « le débit des produits par les poids en écriture » — à partir des tailles de fichiers. Le relevé par noyau le **raye**, et nomme le vrai poste. Méthode : `GULLIVER_GPU_PROFILE=16` met chaque noyau dans un encodeur à lui, horodaté par le GPU ; sur `bench_runtime <modèle> 10 16384 64 0 q8 metal`, une passe est exactement une étape d'écriture, et les deux derniers rapports ne contiennent plus rien de la lecture du prompt (deux rapports consécutifs identiques au dixième de point). Les octets sont **comptés** au tenseur près par le listage du GGUF, et les compteurs d'appels du relevé ferment le compte : tous les poids quantifiés sont lus à chaque token. Le plafond de la puce, mesuré le même jour sur le même fichier par `macos/metal-sonde` (lecture pure, sans calcul) : **264,5 Go/s**.

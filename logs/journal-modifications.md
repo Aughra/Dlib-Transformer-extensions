@@ -1,3 +1,56 @@
+## 2026-12-09 — Gulliver 9.1.3 : faire partir les parties de l'attention du début de la fenêtre glissante
+
+- **Quoi** : le pas 2 du chantier de vitesse, qui cherchait pourquoi l'attention d'une étape d'écriture ne lit
+  qu'à 37 à 56 % du plafond de la puce quand les produits par les poids y sont à 100 %. **Cause trouvée pour les
+  modèles à fenêtre glissante** : l'attention se découpe en parties de 256 positions, une par groupe de threads,
+  et la partie `p` partait de la position `p × 256` — or une fenêtre garde les positions **de la fin**, donc à
+  16 384 positions avec une fenêtre de 1 024, seules les parties **60 à 63** travaillaient. Une couche à fenêtre
+  tournait avec **quatre** parties quand une couche ordinaire en occupe soixante-quatre (Gemma 3 4B : 29 couches
+  sur 34). **Correctif** : les parties partent du début de la fenêtre (`base = max(0, length - window)`), et
+  l'appelant n'en donne à une telle couche que ce que sa fenêtre demande, de 128 positions chacune.
+- **Gain** : pas réel sans relevé, Mac refroidi, ordre A B B A, pauses de deux minutes — Gemma 3 4B **13,34 et
+  13,19 → 12,71 et 12,55 ms** par jeton, soit **+5,0 %** (75,4 → 79,2 tokens/s), plages sans recouvrement ; sur
+  les noyaux, l'attention **2,427 → 1,803 ms** (−25,7 %) et la réunion des parties **0,302 → 0,247** ; Qwen3-4B,
+  qui n'a pas de fenêtre, ne bouge pas (−1,1 %, dans le bruit), ce qui est le critère vérifiant que le changement
+  ne touche que ce qu'il doit.
+- **Une hypothèse réfutée par la mesure avant d'écrire une ligne** : on pouvait croire que les soixante parties
+  vides coûtaient leur lancement. Elles ne coûtent rien — avec des parties de 1 024 positions, donc une seule
+  utile au lieu de quatre, l'attention passe de 2,427 à **5,765 ms**, 2,35 fois plus lent. Ce qui manque n'est pas
+  la suppression des vides mais des parties **utiles**. Un balayage (256, 128, 64 sur les deux modèles) a ensuite
+  montré que le découpage fin gagne sur l'attention et le perd sur la réunion, qui suit le nombre **total** de
+  parties : d'où le correctif en deux morceaux, le décalage rendant le découpage fin gratuit.
+- **Un bug trouvé par la mesure** : la réunion des parties comptait les parties à lire d'après la longueur de la
+  conversation seule (`(lengths[t] + part_len - 1) / part_len`), sans regarder la fenêtre d'une couche ni le
+  nombre de parties réellement écrites. Dès que ces parties sont devenues plus courtes, elle en a lu **128 là où
+  huit étaient écrites** : elle lisait les parties des têtes voisines, dont la somme est positive, **et son
+  résultat était faux**. Invisible avant cette version, aucun réglage n'y menant. Corrigé en comptant sur la
+  fenêtre et jamais au-delà de `a.parts` — ce qui **accélère aussi l'ancien chemin** (réunion 0,302 → 0,237 ms).
+- **Justesse** : Qwen3-4B identique **au bit** (perplexité 8,7400, top-1 55,50 %) ; Gemma 3 à **3e-4**
+  (10,3147 → 10,3116, top-1 53,67 → 53,72 %), l'arrondi d'un découpage différent. Confirmé par une sonde à quatre
+  découpages dont les écarts sont minuscules et sans direction (+2e-4 à 64 positions, −3e-4 à 128, **zéro à
+  256**) — ce dernier point étant la meilleure preuve : ramené au découpage d'avant, le code neuf rend exactement
+  la perplexité d'avant. `test_metal` passé, test complet passé.
+- **Une faute de méthode rattrapée, et elle est la mienne** : la vérification de perplexité qui avait d'abord
+  déclaré la justesse intacte **ne testait rien**, tournant avec un contexte de 512 positions, où la fenêtre de
+  1 024 de Gemma 3 n'est pas plus courte que le contexte — le chemin changé n'y était jamais exécuté, et deux
+  lignes identiques masquaient un résultat faux. **Règle qui en sort** : une vérification de justesse doit prouver
+  qu'elle **atteint** le code changé ; quand un chemin dépend d'une condition, le test doit la remplir, et il faut
+  le dire au lieu de le supposer.
+- **Fichiers** : `gulliver/engine/metal_kernels.metal` (origine des parties dans `attention_dec` et
+  `attention_part`, compte des parties dans `merge_attention`), `gulliver/engine/cpu_runtime_metal.cpp` (parties
+  par couche et témoin `GULLIVER_ATT_PART_WIN`), `gulliver/common/version.h`, `gulliver/CMakeLists.txt`, les deux
+  `openapi.json`, `gulliver/web/changelog.md`, `logs/plan-attention-ecriture.md`,
+  `docs/notes-pour-l-auteur.md` (changement 79), `docs/differences-mac-windows.md`,
+  `docs/mesures/tests-de-vitesse.md`, `logs/reprise.md`, ce journal.
+- **Pourquoi** : l'attention est le premier poste d'une étape d'écriture en longue conversation (42,5 % chez
+  Qwen3-4B après 16 384 tokens), et un modèle à fenêtre glissante y perdait les trois quarts de son parallélisme
+  sans que rien ne le signale.
+- **Étapes** : lecture du code ; mesure qui réfute l'hypothèse des parties vides ; balayage des tailles de parties
+  sur deux modèles ; plan écrit, repassé trois fois, puis révisé et repassé trois fois encore ; décalage de
+  l'origine (vérifié neutre par `test_metal`) ; parties par couche ; bug de la réunion trouvé par la mesure et
+  corrigé ; justesse refaite à un contexte où le chemin est actif ; mesure A B B A du pas réel ; sonde à quatre
+  découpages ; test complet ; version, notes de version et documents ; commit et push.
+
 ## 2026-12-09 — Gulliver 9.1.2 : relever où passe une étape d'écriture, et élargir les lectures du cache
 
 - **Quoi** : le pas n° 1 du chantier de vitesse, qui devait attaquer « le débit des produits par les poids en

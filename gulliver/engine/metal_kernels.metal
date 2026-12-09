@@ -1595,9 +1595,18 @@ kernel void attention_part(device const float* q [[buffer(0)]], device const uch
     const uint part = tg.x, kvh = tg.y, t = tg.z;
     const uint per = PER, e0 = lane * PER;
     const long length = lengths[t];
-    long p0 = long(part) * a.part_len;
+    /*
+        Les parties partent du début de la fenêtre glissante, non du début de la séquence (fork pour macOS,
+        2026-12-09, chantier Vitesse) : un token de longueur L à fenêtre W ne lit que les positions L - W à
+        L - 1, donc découper [0, L) y laissait les premières parties vides et les dernières seules au travail.
+        À nombre de parties égal, le calcul est le même et les sommes aussi : les parties au-delà de la fenêtre
+        sortent (p0 >= p1) comme celles d'avant elle sortaient, en écrivant un maximum à -INFINITY et une somme
+        nulle que merge_attention() ignore ; l'ordre des positions ne change pas.  Ce qu'il permet : donner à une
+        couche à fenêtre des parties plus courtes sans que la réunion en paie le nombre.
+    */
+    const long base = a.window > 0 ? max(0L, length - long(a.window)) : 0L;
+    const long p0 = base + long(part) * a.part_len;
     const long p1 = min(length, p0 + long(a.part_len));
-    if (a.window > 0) p0 = max(p0, length - long(a.window));
     device float* out = partial + ((ulong(t) * a.kv_heads + kvh) * a.parts + part) * (a.rep * (a.hd + 2));
 
     float qv[REP][PER];
@@ -1708,9 +1717,18 @@ kernel void attention_dec(device const float* q [[buffer(0)]], device const ucha
     const uint part = tg.x, kvh = tg.y, t = tg.z;
     const uint e0 = lane * PER;
     const long length = lengths[t];
-    long p0 = long(part) * a.part_len;
+    /*
+        Les parties partent du début de la fenêtre glissante, non du début de la séquence (fork pour macOS,
+        2026-12-09, chantier Vitesse) : un token de longueur L à fenêtre W ne lit que les positions L - W à
+        L - 1, donc découper [0, L) y laissait les premières parties vides et les dernières seules au travail.
+        À nombre de parties égal, le calcul est le même et les sommes aussi : les parties au-delà de la fenêtre
+        sortent (p0 >= p1) comme celles d'avant elle sortaient, en écrivant un maximum à -INFINITY et une somme
+        nulle que merge_attention() ignore ; l'ordre des positions ne change pas.  Ce qu'il permet : donner à une
+        couche à fenêtre des parties plus courtes sans que la réunion en paie le nombre.
+    */
+    const long base = a.window > 0 ? max(0L, length - long(a.window)) : 0L;
+    const long p0 = base + long(part) * a.part_len;
     const long p1 = min(length, p0 + long(a.part_len));
-    if (a.window > 0) p0 = max(p0, length - long(a.window));
     device float* out = partial + ((ulong(t) * a.kv_heads + kvh) * a.parts + part) * (a.rep * (a.hd + 2));
     for (uint idx = sg * 32 + lane; idx < REP * HD; idx += ATT_SG * 32)
         qs[idx] = q[t * a.q_stride + (kvh * REP + idx / HD) * HD + idx % HD];
@@ -2100,7 +2118,16 @@ kernel void merge_attention(device const float* partial [[buffer(0)]], device co
     threadgroup float red[32];
     const uint h = tg.x, t = tg.y, threads = tpg.x, nsg = (threads + 31) / 32;
     const uint kvh = h / a.rep, i = h % a.rep;
-    const uint used = uint((lengths[t] + a.part_len - 1) / a.part_len);
+    /*
+        Les parties qu'attention_dec() a vraiment écrites (fork pour macOS, 2026-12-09, chantier Vitesse) :
+        une couche à fenêtre glissante n'en remplit que sa fenêtre, à partir de son début, et jamais plus
+        que a.parts.  Compter lengths[t] / part_len, comme avant, en faisait lire davantage qu'il n'y en a
+        dès que l'appelant donne à une telle couche des parties plus courtes : la réunion lisait alors les
+        parties des têtes suivantes, donc un résultat faux, et payait le temps de les lire.
+    */
+    const long mlen = lengths[t];
+    const long meff = a.window > 0 ? min(mlen, long(a.window)) : mlen;
+    const uint used = min(a.parts, uint((meff + a.part_len - 1) / a.part_len));
     const uint stride = a.rep * (a.hd + 2);
     device const float* first = partial + (ulong(t) * a.kv_heads + kvh) * a.parts * stride;
     if (used > MERGE_PARTS)

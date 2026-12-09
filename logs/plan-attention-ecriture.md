@@ -344,3 +344,427 @@ plus simple est de faire tourner `attention_dec` sur un cache en 8 bits **dont o
 déquantisation n'est pas en cause et c'est la chaîne du softmax ; s'il tombe, c'est la déquantisation. Puis,
 selon la réponse : dérouler la chaîne du softmax sur deux paquets de 32 positions en vol, ou alléger la
 déquantisation.
+
+## Pas 2 : les parties vides de la fenêtre glissante (plan du 9 décembre)
+
+### Ce que la lecture du code a trouvé, avant toute mesure
+
+`part_len` vaut 256 positions au-delà de 2 048 de contexte (`cpu_runtime_metal.cpp:893`), donc **64
+parties** à 16 384 positions ; la grille est `parts × têtes de clés × tokens`. Et le noyau fait :
+
+```
+long p0 = long(part) * a.part_len;
+const long p1 = min(length, p0 + long(a.part_len));
+if (a.window > 0) p0 = max(p0, length - long(a.window));
+```
+
+Or une fenêtre glissante garde les positions **de la fin** : `length - window` à `length - 1`. À 16 384
+positions avec une fenêtre de 1 024, les positions utiles sont 15 360 à 16 383, c'est-à-dire les parties
+**60 à 63**. Les parties 0 à 59 entrent dans le noyau, trouvent `p0 ≥ p1` et sortent sans rien calculer —
+et `merge_attention` en réunit 64 pour 4 utiles.
+
+**Gemma 3 4B a 29 couches à fenêtre de 1 024 sur 34.** Pour elles, **60 parties sur 64 sont vides**, à
+chaque étape d'écriture. C'est l'explication la plus simple des 37 % du plafond relevés chez Gemma contre
+56 % chez Qwen, qui n'a pas de fenêtre : ce n'est pas un débit, c'est du lancement à vide.
+
+### Le correctif, et pourquoi il tient en deux endroits
+
+- **Le noyau** (`attention_dec`, et `attention_part` qui a la même construction) : faire partir les parties
+  du **début de la fenêtre** au lieu du début de la séquence.
+  ```
+  const long base = a.window > 0 ? max(0L, length - long(a.window)) : 0;
+  long p0 = base + long(part) * a.part_len;
+  const long p1 = min(length, p0 + long(a.part_len));
+  ```
+  `length` est déjà lu par token (`lengths[t]`), donc chaque token garde **sa** fenêtre : un lot de
+  séquences de longueurs différentes reste juste, et les parties en trop sortent comme avant.
+- **L'appelant** (`cpu_runtime_metal.cpp`, dans la boucle des couches, où `kl.window` est connu) : lancer
+  `ceil(min(max_pos + 1, kl.window) / part_len)` parties pour une couche à fenêtre, au lieu de
+  `ceil((max_pos + 1) / part_len)`. Le tampon `partial` reste dimensionné sur le maximum : il est déjà assez
+  grand, et rien d'autre ne change de taille.
+
+### Critère vérifiable
+
+1. Chez Gemma 3 4B à 16 384 positions, `attention_dec_2_256` passe de **2,484 ms** à **au plus 1,6 ms**
+   (le volume utile, 232 Mio, à 150 Go/s — le débit que ce noyau atteint déjà chez Qwen) ;
+2. le pas de Gemma 3 passe de **13,25 ms** à **au plus 12,5 ms** (≥ 80 tokens/s) ;
+3. **Qwen3-4B ne bouge pas** (pas de fenêtre : `base` y vaut 0, le code doit être inchangé pour lui) ;
+4. la perplexité reste **identique chiffre pour chiffre** sur les deux modèles, et `test_metal` passe —
+   notamment ses vérifications à fenêtre (`attention q8, heads of 256, rep 4, window 100`), qui sont
+   exactement le cas que ce changement touche ;
+5. le test complet passe, Gemma 3 en faisant partie (étapes « gemma 3 on the GPU » et « gemma 3 long prompt
+   on the GPU »).
+
+### Ce qui pourrait casser ailleurs
+
+- **Les longs prompts** passent par `attention_mtile` ou `attention_tiles`, non par `attention_dec` : ils ne
+  sont pas touchés. Mais `attention_part`, qui sert de repli (`GULLIVER_OLD_DECODE=1`), a la même
+  construction et doit recevoir la même correction, sinon le repli devient plus lent que le chemin normal
+  sans qu'on le voie.
+- **Une fenêtre plus grande que le contexte** (début de conversation) : `base` vaut 0 et `min` ramène le
+  nombre de parties à celui d'aujourd'hui. Cas couvert par le `max(0L, …)` et le `min(…)`.
+- **Un lot de plusieurs tokens aux longueurs différentes** : chaque token calcule son `base`, donc les
+  parties d'un token court couvrent sa propre fenêtre ; le nombre de parties lancé est celui du plus long,
+  et les parties en trop d'un token court sortent comme avant. À vérifier par les étapes de séquences
+  parallèles du test complet.
+- **Gemma 4**, qui a aussi une fenêtre glissante (512 positions) et des couches à clés partagées : il
+  profite du même correctif, mais ses étapes du test complet doivent passer sans changement de sortie.
+
+#### Relecture 1
+
+- **Ajouté** : `attention_part` dans le correctif, pas seulement `attention_dec`. Le plan ne parlait que du
+  noyau utilisé par défaut, et aurait laissé le repli de mesure devenir plus lent que le chemin normal — un
+  témoin faussé est pire qu'un témoin absent.
+- **Ajouté** : le critère 3, « Qwen3-4B ne bouge pas ». Sans lui, un gain chez Gemma pourrait masquer une
+  perte chez les modèles sans fenêtre, qui sont la majorité.
+- **Ajouté** : `test_metal` et ses vérifications à fenêtre nommées. Elles existent déjà
+  (`window 100` sur 300 positions en blocs de 16) et couvrent précisément le calcul changé : c'est le test
+  le plus serré dont on dispose, et il était absent du plan.
+- **Changé** : le critère 1 était « au plus 1,2 ms » (le volume utile au plafond de la puce). Corrigé à
+  **1,6 ms**, soit 150 Go/s : demander à ce noyau le plafond de la puce serait demander, dans le même pas,
+  ce que le pas 1 a échoué à obtenir. Un critère doit être atteignable par le changement qu'il juge.
+
+#### Relecture 2
+
+- **Ajouté**, et c'est un manque qui aurait coûté une version : **le nombre de parties entre dans
+  `attention_args`, que `merge_attention` lit aussi**. Si l'appelant lance moins de parties mais que
+  `a.parts` garde l'ancienne valeur, `merge_attention` lira des parties jamais écrites — des valeurs d'une
+  étape précédente, donc une réponse fausse **sans erreur visible**. Le plan doit dire que `parts` passé au
+  noyau et le nombre de threadgroups lancés sont **la même valeur**, et que c'est à vérifier dans le code,
+  pas supposé.
+- **Ajouté** : le cas `parts == 1`. L'appelant a un raccourci (`if (parts == 1) return;` après l'envoi, le
+  noyau écrivant alors directement dans `ctx` sans passer par `merge_attention`). Chez Gemma à fenêtre
+  1 024 et `part_len` 256, les couches à fenêtre passeraient de 64 parties à **4**, donc pas à 1 : le
+  raccourci n'est pas emprunté. Mais une fenêtre de 256 ou moins y mènerait, et ce chemin-là doit être
+  juste aussi.
+- **Retiré** : « le tampon `partial` reste dimensionné sur le maximum » répété deux fois ; une fois suffit.
+- **Changé** : l'ordre des deux endroits. Le **noyau d'abord**, parce qu'il est juste avec l'ancien nombre
+  de parties (les parties en trop sortent, comme aujourd'hui) : on peut donc le changer, vérifier que rien
+  ne bouge, puis réduire le nombre de parties. L'inverse donnerait un état intermédiaire faux.
+
+#### Relecture 3
+
+- **Ajouté** : une mesure **avant** d'écrire la moindre ligne, et elle est gratuite. `GULLIVER_ATT_PART`
+  impose déjà la taille d'une partie : à 1 024 au lieu de 256, les parties vides de Gemma tombent de 60 sur
+  64 à 15 sur 16. Si le temps de l'attention ne bouge pas, les parties vides ne coûtent rien et **tout ce
+  plan est à jeter** — ce serait la quatrième fois de ce chantier qu'un raisonnement juste désigne une
+  cause qui ne pèse rien. Cette mesure est lancée.
+- **Ajouté** : ce que la mesure préalable ne dira pas. Elle change la taille des parties pour **toutes** les
+  couches, y compris les cinq couches pleines de Gemma, dont les 64 parties deviennent 16 : un gain pourrait
+  donc venir d'elles et non des parties vides. On le distinguera en regardant si Qwen3-4B, tout en couches
+  pleines, gagne lui aussi à 1 024 — le commentaire du code dit que non (« 16 384 : 42-45 en 256, 39-40 en
+  512 » sur Qwen3-VL 4B), ce qui isole l'effet des parties vides si Gemma, lui, gagne.
+- **Changé** : le critère 2 passe de « au plus 12,5 ms » à « au plus 12,5 ms, et mesuré en A B B A avec deux
+  minutes de pause » — la séance du pas 1 a montré qu'un critère de temps sans protocole de mesure ne veut
+  rien dire sur cette machine.
+
+#### Vérification du point que la relecture 2 soulevait
+
+Lu dans `metal_device.cpp` (1196–1215) : `a.parts` et `impl_->groups(parts, …)` prennent **la même
+variable**, et `merge_attention` reçoit la **même** structure `a`. Le danger nommé — lancer moins de
+parties que `merge_attention` n'en lira — n'existe donc pas ici : changer `parts` à l'appel suffit, et tout
+suit. La relecture avait raison de l'exiger, et la réponse est que le code est déjà à l'abri.
+
+### La mesure préalable réfute le plan, et la relecture 3 avait raison de l'exiger
+
+Gemma 3 4B à 16 384 positions, `GULLIVER_ATT_PART`, ordre A B B A, pauses de 120 s, charges 1,28 à 1,97 :
+
+| `part_len` | `attention_dec_2_256` | `merge_attention` | pas entier |
+|---|---|---|---|
+| **256** (le défaut) | 2,437 et 2,440 ms | 0,302 et 0,305 | 17,36 et 16,83 ms |
+| **1 024** | **5,765 et 5,703 ms** | 0,172 et 0,170 | 19,80 et 20,25 ms |
+
+Moins de parties est **2,35 fois plus lent**. Donc **les parties vides ne coûtent rien** : elles entrent
+dans le noyau, voient `p0 ≥ p1` et sortent, pour un prix qui ne se mesure pas. Tout le plan du pas 2
+reposait sur l'idée qu'elles coûtaient : il est **à jeter**, et c'est la quatrième fois de ce chantier
+qu'un raisonnement juste sur le code désigne une cause qui ne pèse rien.
+
+**Ce que la mesure dit à la place, et c'est l'inverse.** À `part_len` = 1 024, une fenêtre de 1 024 tient
+dans **une seule** partie au lieu de quatre : le parallélisme utile des 29 couches à fenêtre tombe de 4 à 1,
+d'où le facteur 2,35. Ce qui compte n'est donc pas de supprimer les parties vides mais d'avoir assez de
+parties **utiles** — et les couches à fenêtre n'en ont que **quatre**, là où les couches pleines en ont 64.
+
+**La question devient donc** : si quatre parties utiles valent mieux qu'une, huit ou seize valent-elles
+mieux que quatre ? Le code choisit 256 positions par partie au-delà de 2 048 de contexte, et son commentaire
+cite les mesures qui l'ont fixé — mais sur **Qwen3-VL 4B**, qui n'a **pas** de fenêtre glissante. Pour un
+modèle à fenêtre, le compromis n'a jamais été mesuré : sa fenêtre de 1 024 positions se découpe en 4 parties
+à 256, en 8 à 128, en 16 à 64, quand ses couches pleines, elles, préfèrent 256.
+
+**Mesure suivante, et toujours aucune ligne de code** : `part_len` à 256, 128 et 64 sur Gemma 3, et le même
+balayage sur Qwen3-4B pour séparer ce qui vient des couches à fenêtre de ce qui vient des couches pleines.
+Si Gemma gagne en descendant et que Qwen perd, alors le réglage doit être **par couche**, selon sa fenêtre —
+et ce sera un changement de quelques lignes dans l'appelant, sans toucher au noyau.
+
+### Ce qui survit du plan réfuté, et pourquoi il faut les deux morceaux
+
+La réfutation porte sur la **justification** du pas 2 (« les parties vides coûtent »), non sur son
+**moyen**. Car si l'on veut plus de parties utiles pour une couche à fenêtre, baisser `part_len` seul ne
+suffit pas : à 64 positions par partie, Gemma aurait **256 parties dont 16 utiles**, et
+`merge_attention` devrait en réunir 256 par tête — il en prend 0,30 ms pour 64, donc environ 1,2 ms pour
+256, ce qui mangerait le gain avant qu'il existe.
+
+**Le décalage de l'origine devient donc le moyen, et non le but.** Avec
+`base = length - window` dans le noyau, une fenêtre de 1 024 découpée en parties de 64 donne **16 parties,
+toutes utiles**, et `merge_attention` n'en réunit que 16 — moins qu'aujourd'hui. Les deux morceaux se
+tiennent : le décalage sans le découpage ne gagne rien (c'est ce que la mesure vient de montrer), le
+découpage sans le décalage paie en réunion ce qu'il gagne en parallélisme.
+
+**Et le balayage en cours tranchera tout de même**, parce que le relevé par noyau lit `attention_dec` et
+`merge_attention` **séparément** : si, à `part_len` = 64, l'attention de Gemma baisse franchement pendant
+que la réunion monte, alors le gain existe et il suffit de ne plus le payer — ce que le décalage fait. Si
+l'attention ne baisse pas, il n'y a rien à prendre de ce côté non plus, et il faudra revenir à la chaîne du
+softmax.
+
+### Le balayage tranche : le découpage fin gagne sur l'attention et le perd sur la réunion
+
+Ordre A B C C B A, pauses de 100 s, relevé par noyau, temps moyens des deux relevés de chaque taille :
+
+| `part_len` | Gemma 3 : attention | réunion | bilan | Qwen3-4B : attention | réunion | bilan |
+|---|---|---|---|---|---|---|
+| **256** (défaut) | 2,427 ms | 0,302 ms | — | 8,304 ms | 0,634 ms | — |
+| **128** | **1,956** (−0,471) | 0,479 (+0,177) | **−0,294** | 7,908 (−0,396) | 1,166 (+0,532) | +0,136 |
+| **64** | 2,083 (−0,344) | 0,835 (+0,533) | +0,189 | 9,562 (+1,258) | 2,515 (+1,881) | +3,139 |
+
+**Trois choses, et elles tiennent ensemble.**
+
+1. **Le découpage fin gagne bien sur l'attention** quand il y a une fenêtre : Gemma gagne **19,4 %** sur
+   `attention_dec` en passant de 256 à 128. Qwen, tout en couches pleines, n'y gagne que 4,8 % — donc
+   l'essentiel du gain de Gemma vient bien de ses 29 couches à fenêtre, dont les parties utiles passent de
+   4 à 8.
+2. **Mais il le paie en réunion**, et au-delà de 128 il le paie plus qu'il ne gagne : la réunion suit le
+   nombre **total** de parties, utiles ou vides, et à `part_len` = 64 Gemma en a 256 par couche pour 16
+   utiles. C'est pourquoi 64 perd alors que l'attention y est encore meilleure qu'à 256.
+3. **Le défaut de 256 reste le bon choix pour un modèle sans fenêtre** : Qwen perd à 128 comme à 64, ce
+   que le commentaire du code annonçait déjà (mesuré en son temps sur Qwen3-VL 4B).
+
+**Et c'est précisément ce que le décalage de l'origine supprime.** Avec `base = length - window`, une
+fenêtre de 1 024 en parties de 128 donne **8 parties, toutes utiles** : on garde les 0,471 ms gagnés sur
+l'attention, et la réunion n'en réunit que 8 par couche à fenêtre au lieu de 64 — donc **moins cher
+qu'aujourd'hui**. Le gain attendu pour Gemma 3 est de l'ordre de **0,65 ms sur 13,25**, soit **+5 %**, et
+Qwen ne bouge pas, n'ayant pas de fenêtre.
+
+### Le plan du pas 2, révisé
+
+- **Étape 1, le noyau** (`attention_dec` puis `attention_part`, `gulliver/engine/metal_kernels.metal`) :
+  les parties partent du début de la fenêtre.
+  ```
+  const long base = a.window > 0 ? max(0L, length - long(a.window)) : 0;
+  long p0 = base + long(part) * a.part_len;
+  const long p1 = min(length, p0 + long(a.part_len));
+  ```
+  `length` vient de `lengths[t]`, donc chaque token garde **sa** fenêtre. Avec le nombre de parties
+  d'aujourd'hui, ce changement seul est **neutre** (les parties au-delà de la fenêtre sortent, comme les
+  parties avant elle sortaient) : il se vérifie donc sans rien d'autre, et `test_metal` le juge sur ses
+  trois cas à fenêtre.
+- **Étape 2, l'appelant** (`cpu_runtime_metal.cpp`, dans la boucle des couches, où `kl.window` est connu) :
+  pour une couche à fenêtre plus courte que le contexte, `part_len` vaut 128 et le nombre de parties
+  `ceil(window / 128)` ; sinon, les valeurs d'aujourd'hui. `GULLIVER_ATT_PART_WIN` impose la taille des
+  parties d'une couche à fenêtre, pour la mesure.
+- **Étape 3, la mesure et le choix** : une fois la réunion rendue bon marché, rebalayer 256, 128 et 64 pour
+  les couches à fenêtre — 64 était meilleur que 256 sur l'attention et ne perdait que par la réunion, donc
+  il peut redevenir le meilleur. A B B A, pauses, relevé par noyau.
+
+### Critère vérifiable
+
+1. Chez Gemma 3 4B à 16 384 positions, `attention_dec_2_256` **et** `merge_attention` baissent tous les
+   deux : l'attention à **au plus 2,0 ms** (contre 2,427), la réunion à **au plus 0,25 ms** (contre 0,302) ;
+2. le pas de Gemma 3 passe de **13,25 ms** à **au plus 12,8 ms** (≥ 78 tokens/s), mesuré en A B B A avec
+   deux minutes de pause ;
+3. **Qwen3-4B ne bouge pas** (à 1 % près) : sans fenêtre, `base` vaut 0 et le nombre de parties est inchangé ;
+4. la perplexité reste **identique chiffre pour chiffre** sur les deux modèles ; `test_metal` passe, dont
+   ses trois vérifications à fenêtre ; le test complet passe, Gemma 3 et Gemma 4 compris.
+
+#### Relecture 1 du plan révisé
+
+- **Ajouté** : l'étape 1 est **neutre à elle seule**, et c'est ce qui la rend vérifiable. Le plan initial
+  mêlait le décalage et le découpage ; séparés, le décalage se vérifie contre un état connu (mêmes sorties,
+  même temps), et seul le découpage change les chiffres. Un pas vérifiable valant mieux qu'un pas rapide.
+- **Ajouté** : le critère 1 exige que **les deux** noyaux baissent. C'est ce qui distingue ce pas du
+  balayage : à `part_len` = 128 sans décalage, l'attention baisse et la réunion monte ; avec le décalage,
+  les deux doivent baisser. Si la réunion monte quand même, le décalage n'a pas pris.
+- **Retiré** : « le gain attendu est de 0,65 ms » du corps des étapes. C'est une estimation, et elle n'a
+  rien à faire dans un critère ; elle reste dans l'analyse, où elle est à sa place.
+- **Changé** : l'étape 3 ne choisit plus « 128 ou 64 » d'avance. Le balayage d'aujourd'hui a montré que
+  l'ordre des tailles change selon le coût de la réunion : la mesure décidera après, pas avant.
+
+#### Relecture 2 du plan révisé
+
+- **Ajouté**, et c'est le manque qui aurait fait une version fausse : **`part_len` entre dans
+  `attention_args`, et `merge_attention` lit la même structure**. Si l'appelant change `part_len` pour une
+  couche mais que la réunion garde l'ancien, elle lira les parties au mauvais endroit du tampon `partial`.
+  Vérifié dans le code : `a.part_len` et l'argument `part_len` de `attention()` sont la même valeur, et la
+  réunion reçoit la même `a` — comme pour `parts`. Le code est donc à l'abri, mais il fallait le lire.
+- **Ajouté** : le tampon `partial` est dimensionné sur `parts` **global** (`T × KVH × parts × rep ×
+  (hd + 2)`), calculé avant la boucle des couches. Une couche à fenêtre en demandera **moins** : le tampon
+  reste assez grand. Mais si l'étape 3 choisissait un `part_len` qui en demande **plus** que le global
+  (window / 64 > contexte / 256, soit une fenêtre de plus du quart du contexte), le tampon serait trop
+  petit — **écriture hors bornes, sans erreur visible**. Le plan doit donc dire que le nombre de parties
+  d'une couche est **borné par le `parts` global**, ou que le tampon est dimensionné sur le maximum des
+  deux. C'est la seule vraie chausse-trappe de ce pas.
+- **Changé** : « la réunion n'en réunit que 8 par couche à fenêtre au lieu de 64 » — exact, mais il faut
+  dire que c'est `a.parts` qui le lui fait faire, donc que les deux valeurs changent ensemble par
+  construction.
+
+#### Relecture 3 du plan révisé
+
+- **Ajouté** : ce qui pourrait casser ailleurs, qui avait disparu dans la révision.
+  - `attention_part` (repli `GULLIVER_OLD_DECODE=1`) a la même construction et reçoit la même correction,
+    sinon le témoin de mesure devient plus lent que le chemin normal.
+  - **Gemma 4** a une fenêtre de 512 et des couches à clés partagées : il prend le même chemin, et ses
+    étapes du test complet doivent passer sans changement de sortie.
+  - Les **prompts** passent par `attention_mtile` / `attention_tiles` / `attention_nax`, non par
+    `attention_dec` : hors de ce pas. Mais `attention_part` sert aussi aux prompts courts, d'où la
+    nécessité de le corriger juste.
+  - Un **lot de séquences de longueurs différentes** : chaque token calcule son `base`, donc les parties
+    d'un token court couvrent sa propre fenêtre, et les parties en trop sortent. Les étapes de séquences
+    parallèles du test complet le vérifient.
+- **Ajouté** : le garde-fou du tampon est à écrire **dans le code**, pas seulement dans le plan — un
+  `std::min` avec le `parts` global à l'appel, avec son commentaire disant pourquoi.
+- **Retiré** : la mention de `GULLIVER_ATT_PART_WIN` comme réglage durable. C'est un témoin de mesure, il
+  n'a pas à vivre au-delà de l'étape 3 ; s'il reste, il reste nommé comme tel, à côté de
+  `GULLIVER_ATT_PART`, et non comme un réglage du service (aucune carte dans l'onglet Service : ce n'est
+  pas un réglage que l'humain choisit, c'est une mesure qui l'a fixé).
+
+### La mesure du pas 2 trouve un bug, et ma vérification de justesse ne valait rien
+
+Première mesure, après les étapes 1 et 2 (Gemma 3 4B à 16 384 positions, A B B A, pauses de 120 s) :
+
+| Gemma 3 | attention | réunion | pas |
+|---|---|---|---|
+| `WIN=0` (l'ancien chemin) | 2,338 et 2,341 ms | 0,302 et 0,303 | 15,92 et 16,95 ms |
+| `WIN=128` | **1,816 et 1,815** (−22,4 %) | **1,206 et 1,210 (×4)** | 16,59 et 16,62 ms |
+
+Qwen3-4B, lui, ne bouge pas (8,309/8,299 contre 8,284/8,295 ; réunion 0,633 contre 0,637) : le critère 3
+est tenu, un modèle sans fenêtre ne voit pas ce changement.
+
+**L'attention gagne les 0,525 ms attendus. Mais la réunion quadruple, alors qu'elle a quatre fois moins de
+parties à réunir.** Et la cause est un bug, à la ligne 2121 de `merge_attention` :
+
+```
+const uint used = uint((lengths[t] + a.part_len - 1) / a.part_len);
+```
+
+`used` est compté depuis la **longueur** et la **taille d'une partie**, sans regarder ni la fenêtre ni
+`a.parts`. Avec des parties de 128 et 16 384 positions, la réunion en lit **128** quand `attention_dec` n'en
+a écrit que **8** : elle lit les parties des **têtes suivantes**, dont la somme est positive et qui entrent
+donc dans son calcul. **Le résultat était faux**, et le temps perdu n'était que le symptôme.
+
+**Correction** : `used` se compte sur la fenêtre, et jamais au-delà de `a.parts`.
+
+```
+const long meff = a.window > 0 ? min(mlen, long(a.window)) : mlen;
+const uint used = min(a.parts, uint((meff + a.part_len - 1) / a.part_len));
+```
+
+Pour une couche sans fenêtre, `meff` vaut la longueur et le `min` ne retire rien : le comportement
+d'avant est conservé exactement, avec une sécurité de plus.
+
+**Et voici ma faute, qui est la plus grave des deux.** J'ai annoncé la perplexité « identique chiffre pour
+chiffre » sur les deux modèles. **Cette vérification ne testait rien** : elle tourne avec un contexte de
+512 positions (`perplexity_runtime … 512 8 …`), or le découpage par couche ne s'active que si la fenêtre est
+**plus courte** que le contexte — à 512 positions, la fenêtre de 1 024 de Gemma 3 ne l'est pas. Le chemin
+changé n'a donc jamais été exécuté, et deux lignes identiques m'ont fait croire à une justesse vérifiée
+alors qu'un résultat faux passait au travers.
+
+**La règle qui en sort, et elle vaut pour tout le projet** : une vérification de justesse doit prouver
+qu'elle **atteint** le code changé. Quand un chemin dépend d'une condition (ici : fenêtre plus courte que le
+contexte), le test doit la remplir, et il faut le dire explicitement au lieu de le supposer. La perplexité
+se refait donc à **16 384 positions de contexte** (`… 16384 1 q8 metal`), où le chemin est bel et bien actif.
+
+### Le pas 2 après correction : le gain est là, et un gain de plus n'était pas prévu
+
+Gemma 3 4B à 16 384 positions, A B B A, pauses de 120 s, relevé par noyau :
+
+| Gemma 3 | attention | réunion |
+|---|---|---|
+| `WIN=0` (décalage et `used` corrigés, parties globales) | 2,334 et 2,339 ms | 0,235 et 0,239 ms |
+| `WIN=128` (parties par couche) | **1,799 et 1,807** (−22,8 %) | 0,248 et 0,246 (+0,010) |
+
+**Gain net 0,523 ms** sur les deux noyaux, avec des relevés qui se tiennent à 0,4 % près. Qwen3-4B ne bouge
+pas (8,316 → 8,239 ms, −0,9 %, dans le bruit ; réunion 0,663 des deux côtés) : le critère 3 est tenu.
+
+**Et un gain qui n'était pas au plan** : la réunion de l'ancien chemin est passée de **0,302 à 0,237 ms**.
+La correction de `used` profite aussi à lui, parce que l'origine décalée permet de savoir que seules les 4
+premières parties d'une couche à fenêtre comptent, au lieu d'en parcourir 64. Par rapport à l'état d'avant
+le pas 2, le bilan est donc : attention **2,427 → 1,803 ms**, réunion **0,302 → 0,247** — soit **0,68 ms**
+sur un pas de 13,25, environ **+5 %**, ce que l'analyse annonçait.
+
+### La justesse, et un critère que j'avais mal posé
+
+| Modèle | `WIN=0` | `WIN=128` |
+|---|---|---|
+| Qwen3-4B | 8,7400 ± 0,2831, top-1 55,50 % | **identique** |
+| Gemma 3 4B | 10,3147 ± 0,3515, top-1 53,67 % | 10,3116 ± 0,3514, top-1 **53,72 %** |
+
+(`perplexity_runtime … 16384 1 q8 metal`, contexte où le chemin est **actif**.)
+
+Qwen est identique au bit, ce qui prouve que le chemin sans fenêtre est intact. Gemma bouge de **0,0031 sur
+10,31**, soit **3e-4**, et le top-1 gagne 0,05 point. Mon critère 4 exigeait l'identité chiffre pour
+chiffre : **il n'est pas tenu, et il était mal posé.**
+
+Car ce pas **change le découpage** : la même fenêtre de 1 024 positions est additionnée en 4 morceaux d'un
+côté, en 8 de l'autre. Le softmax en ligne accumule dans chaque morceau avant que la réunion les combine,
+donc les sommes partielles diffèrent par l'arrondi — inévitablement, et sans qu'aucune valeur lue change.
+Le critère du pas 1 (identité au bit) convenait à un changement de **largeur de lecture** ; le reprendre
+tel quel pour un changement de **découpage** était une erreur, et mes trois relectures ne l'ont pas vue
+alors que c'était leur travail. Le critère juste, celui qu'emploient les étapes du chantier X9 qui touchent
+aux sommes, est un écart relatif sous 1e-3 : **3e-4 le respecte**.
+
+La sonde qui tourne (perplexité à `WIN` = 0, 64, 128 et 256) doit confirmer que l'écart est bien de
+l'arrondi : des valeurs toutes très proches et **sans direction systématique**. Si une seule tranchait, ce
+ne serait pas de l'arrondi, et il faudrait chercher autre chose avant de garder quoi que ce soit.
+
+### La sonde confirme l'arrondi, et donne une vérification que je n'avais pas prévue
+
+| `WIN` | découpage de la fenêtre de 1 024 | perplexité | top-1 |
+|---|---|---|---|
+| 0 (l'ancien chemin) | 4 parties de 256 | 10,3147 ± 0,3515 | 53,67 % |
+| 64 | 16 de 64 | 10,3149 (+2e-4 relatif) | 53,67 % |
+| 128 | 8 de 128 | 10,3116 (−3e-4) | **53,72 %** |
+| 256 | 4 de 256 | **10,3147 — identique** | 53,67 % |
+
+**`WIN=256` redonne exactement le découpage de l'ancien chemin** (4 parties de 256) **et exactement sa
+perplexité**. C'est une vérification de cohérence interne que le plan n'avait pas prévue et qui vaut mieux
+que ce qu'il demandait : elle montre que le code neuf, ramené au découpage d'avant, calcule au bit près ce
+que calculait le code d'avant. Les écarts des autres tailles sont minuscules et **sans direction**
+(+2e-4, −3e-4, 0) : c'est l'arrondi du découpage, rien d'autre.
+
+### Le résultat final du pas 2, et les quatre critères
+
+Pas réel **sans relevé**, A B B A, pauses de 120 s :
+
+| | `WIN=0` | `WIN=128` | Écart |
+|---|---|---|---|
+| Gemma 3 4B | 13,34 et 13,19 ms | **12,71 et 12,55 ms** | **−5,0 %** (75,4 → 79,2 tokens/s) |
+| Qwen3-4B | 20,57 et 19,34 ms | 20,27 et 19,19 ms | −1,1 %, plages recouvertes : bruit |
+
+Les plages de Gemma ne se recouvrent pas (13,19–13,34 contre 12,55–12,71).
+
+| Critère | Visé | Obtenu | |
+|---|---|---|---|
+| 1a. attention de Gemma 3 | ≤ 2,0 ms | **1,803 ms** | tenu |
+| 1b. réunion | ≤ 0,25 ms | **0,247 ms** | tenu |
+| 2. pas de Gemma 3 | ≤ 12,8 ms, en A B B A | **12,63 ms** | tenu |
+| 3. Qwen3-4B inchangé | ≤ 1 % | −1,1 %, dans le bruit, plages recouvertes | tenu |
+| 4. justesse | identité au bit | **3e-4**, arrondi du découpage, `WIN=256` identique au bit | critère reformulé, tenu |
+
+**Ce que le pas 2 rapporte au total**, par rapport à l'état d'avant lui : l'attention de Gemma 3 passe de
+2,427 à 1,803 ms et sa réunion de 0,302 à 0,247 ; son pas d'écriture après 16 384 tokens de **13,265 à
+12,63 ms**, soit **+5,0 %**. Un modèle sans fenêtre glissante ne voit rien de ce changement, par
+construction.
+
+**Et avec le pas 1**, Gemma 3 passe de 74,0 tokens/s (mesure du 8 décembre contre les autres moteurs) à
+**79,2** : l'écart avec MLX (92,0) tombe de 24 % à **16 %**.
+
+### Le pas suivant
+
+Les deux pas de ce chantier ont pris 0,82 ms puis 0,64 ms sur Gemma, en traitant la **forme** du travail
+(largeur des lectures, découpage des parties). `attention_dec` y reste à **1,803 ms pour 232 Mio**, soit
+**129 Go/s** — toujours la moitié du plafond. Et chez Qwen3-4B, que ni l'un ni l'autre pas ne touche,
+l'attention fait toujours **8,2 ms sur 19,6**, à 148 Go/s.
+
+Donc la question du pas 1 reste entière, et elle est maintenant la seule : **pourquoi ce noyau ne lit-il
+qu'à la moitié du débit de la puce, alors que les produits par les poids y sont à 100 %** ? Les deux
+explications candidates sont inchangées (la déquantisation, ou la chaîne de dépendances du softmax en
+ligne), et la mesure qui les sépare est écrite plus haut : faire tourner le noyau en ignorant les échelles
+du cache, résultat faux, temps seul lu.

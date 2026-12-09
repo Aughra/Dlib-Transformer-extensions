@@ -2,6 +2,28 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.3 — 9 décembre 2026
+
+### Performances
+
+- Les noyaux de l'attention découpent le travail d'une couche à fenêtre glissante (Gemma 3, Gemma 4) à
+  partir du début de sa fenêtre, et non du début de la conversation. Une telle couche ne regarde que ses
+  dernières positions : son travail se répartissait donc sur quatre parties quand une couche ordinaire en
+  occupe soixante-quatre, et la réunion des parties en parcourait soixante pour rien.
+- Écriture après une conversation de 16 384 tokens, mesures alternées sur un Mac refroidi : Gemma 3 4B
+  Q4_K_M **+5,0 %** (13,34 et 13,19 ms par jeton contre 12,71 et 12,55 ; 75,4 à 79,2 jetons par seconde).
+  Un modèle sans fenêtre glissante n'est pas concerné : Qwen3-4B ne bouge pas.
+- Avec la version précédente, Gemma 3 4B gagne **7 %** en écriture après une longue conversation.
+
+### Corrections
+
+- La réunion des parties de l'attention comptait les parties à lire d'après la longueur de la conversation,
+  sans tenir compte de la fenêtre glissante d'une couche ni du nombre de parties réellement calculées. Elle
+  en lisait davantage qu'il n'en existait dès que ces parties devenaient plus courtes. Le défaut était
+  invisible jusqu'à cette version, aucun réglage n'y conduisant.
+
+---
+
 ## 9.1.2 — 9 décembre 2026
 
 ### Performances

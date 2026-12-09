@@ -2242,6 +2242,70 @@ idées fausses que ce document et les notes de mesure portaient.
   intuitions. Fichier `gulliver/engine/metal_kernels.metal` du fork, fonctions `load_row()` et
   `attention_dec()`.
 
+### Changement 79 : une couche à fenêtre glissante découpait son travail en quatre quand les autres en font soixante-quatre — et la réunion des parties lisait hors de sa zone (Gulliver 9.1.3)
+
+- **Avant** : l'attention d'une étape d'écriture se découpe en parties de 256 positions, et chaque partie
+  est un groupe de threads du GPU. Le noyau faisait partir la partie `p` à la position `p × 256`, puis
+  ramenait son début dans la fenêtre glissante quand la couche en a une
+  (`p0 = max(p0, length - window)`). Mais une fenêtre garde les positions **de la fin** : à 16 384
+  positions avec une fenêtre de 1 024, les positions utiles sont les 15 360 à 16 383, c'est-à-dire les
+  parties **60 à 63**. Les soixante premières n'avaient rien à calculer, et les quatre dernières portaient
+  tout. Une couche à fenêtre travaillait donc avec **quatre** parties là où une couche ordinaire en occupe
+  soixante-quatre. Gemma 3 4B a 29 couches à fenêtre sur 34, Gemma 4 en a aussi.
+
+- **Après** : les parties partent du **début de la fenêtre**
+  (`base = window > 0 ? max(0, length - window) : 0`, puis `p0 = base + p × part_len`), et l'appelant donne
+  à une couche à fenêtre autant de parties que sa fenêtre en demande, de 128 positions chacune. Les parties
+  deviennent toutes utiles, et la réunion n'en réunit que huit au lieu de soixante-quatre.
+
+- **Gain**, Mac mini M5 Pro refroidi, pauses de deux minutes, ordre A B B A (la chauffe faussant toute
+  séance plus longue que dix minutes) : écriture après 16 384 tokens, Gemma 3 4B Q4_K_M **13,34 et 13,19 ms
+  par jeton contre 12,71 et 12,55**, soit **+5,0 %** (75,4 → 79,2 jetons/s), plages sans recouvrement. Sur
+  les noyaux eux-mêmes : l'attention passe de **2,427 à 1,803 ms** (−25,7 %) et leur réunion de **0,302 à
+  0,247**. Qwen3-4B, qui n'a pas de fenêtre, ne bouge pas (−1,1 %, dans le bruit) : c'est le critère qui
+  vérifie que le changement ne touche que ce qu'il doit toucher.
+
+- **Et un bug trouvé par la mesure, qui ne se voyait pas avant.** La réunion des parties comptait les
+  parties à lire ainsi :
+  ```
+  const uint used = uint((lengths[t] + a.part_len - 1) / a.part_len);
+  ```
+  c'est-à-dire d'après la longueur de la conversation et la taille d'une partie, **sans regarder ni la
+  fenêtre de la couche ni le nombre de parties réellement calculées**. Tant que toutes les couches
+  recevaient le même découpage, le compte tombait juste. Dès que les couches à fenêtre ont reçu des parties
+  plus courtes, la réunion en a lu **128 là où huit étaient écrites** : elle lisait les parties des **têtes
+  suivantes**, dont la somme est positive et qui entraient donc dans son résultat. **Le résultat était
+  faux.** Corrigé en comptant sur la fenêtre, et jamais au-delà du nombre de parties annoncé :
+  ```
+  const long meff = a.window > 0 ? min(mlen, long(a.window)) : mlen;
+  const uint used = min(a.parts, uint((meff + a.part_len - 1) / a.part_len));
+  ```
+  Pour une couche sans fenêtre, le résultat est identique au précédent, avec une borne de sécurité en plus.
+  **Cette correction accélère aussi le chemin d'avant** : la réunion d'une couche à fenêtre passe de
+  soixante-quatre parties parcourues à quatre, soit 0,302 → 0,237 ms sur Gemma 3.
+
+- **Justesse** : Qwen3-4B identique **au bit** (perplexité 8,7400, top-1 55,50 % des deux côtés). Gemma 3
+  bouge de **3e-4** (10,3147 → 10,3116, top-1 53,67 → 53,72 %), ce qui est l'arrondi d'un découpage
+  différent : la même fenêtre est additionnée en quatre morceaux d'un côté et huit de l'autre. Vérifié par
+  une sonde à quatre découpages, dont les écarts sont minuscules et **sans direction** (+2e-4 à 64
+  positions, −3e-4 à 128, **zéro à 256**) — et ce dernier point est la meilleure preuve : ramené au
+  découpage d'avant, le code neuf rend **exactement** la perplexité d'avant.
+
+- **Mac ou Windows** : **aussi sous Windows**. Le découpage de l'attention et la réunion des parties sont
+  le même code pour toute plateforme qui a un GPU ; le gain tient au nombre de groupes de threads, non au
+  système. Le bug de la réunion ne se déclenche chez l'original que si une couche reçoit un découpage
+  différent des autres, ce qu'il ne fait pas aujourd'hui : c'est un piège dormant, pas une panne actuelle.
+  Déduit du code, non vérifié sur Windows.
+
+- **Une leçon de méthode, et c'est une erreur que j'ai commise.** J'avais annoncé la perplexité « identique
+  chiffre pour chiffre » après ce changement. **Cette vérification ne testait rien** : elle tourne avec un
+  contexte de 512 positions, or le nouveau découpage ne s'active que si la fenêtre est **plus courte** que
+  le contexte — à 512 positions, la fenêtre de 1 024 de Gemma 3 ne l'est pas. Le chemin changé n'a donc
+  jamais été exécuté, et deux lignes identiques m'ont fait croire à une justesse vérifiée alors qu'un
+  résultat faux passait au travers. **Une vérification de justesse doit prouver qu'elle atteint le code
+  changé** : quand un chemin dépend d'une condition, le test doit la remplir, et il faut le dire au lieu de
+  le supposer.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
