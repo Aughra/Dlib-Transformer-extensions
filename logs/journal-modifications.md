@@ -1,3 +1,30 @@
+## 2026-12-09 — Mesurer le coût d'une requête de plus à octets constants : le chantier du partage s'ouvre
+
+- **Quoi** : après l'abandon du cache en 4 bits, une dernière mesure dans la sonde, et c'est la seule de la
+  soirée qui **ouvre** un chantier. Constat dans le code : une passe de plusieurs tokens (décodage
+  spéculatif) lance l'attention d'une étape avec la grille `(parties, têtes de clés, tokens)`, où chaque
+  groupe ne traite **qu'un** token — donc les 8 tokens d'une passe **relisent 8 fois le même cache**, alors
+  que les produits par les poids partagent déjà (8 tokens à 1,37 fois un token). Mesuré à **octets
+  constants** (le paramètre REP du noyau : les requêtes servies par une seule lecture), géométrie du moteur,
+  charge 1,44 : **1 → 0,1636 ms par couche, 2 → 0,1693 (×1,03), 4 → 0,2078 (×1,27), 8 → 0,3065 (×1,87)**.
+  **Huit fois le travail pour 1,87 fois le temps** : le partage paie, et pour la raison exacte qui bloquait
+  les chantiers précédents — chaque octet chargé sert huit calculs, ce qui masque la latence que le noyau ne
+  masquait pas. Par tuiles de 2 tokens : 1,226 ms par couche contre 1,662 aujourd'hui, **−26 %** ; par
+  tuiles de 4, environ −37 % si la courbe se prolonge. L'attention faisant la grande majorité du coût d'une
+  passe de 8 tokens après un long contexte, c'est du même ordre sur le gain du décodage spéculatif (+16 à
+  +35 % aujourd'hui selon le duo). Le fork a déjà la brique : `attention_mtile` partage les lignes entre les
+  tokens d'une tuile pour les prompts.
+- **Fichiers** : `macos/metal-sonde/att_kernels.metal` (instanciations `ATT_PROBE_SM(1, 128, 4)`,
+  `(2, 128, 4)`, `(8, 128, 4)`), `att_probe.swift` (palier « le coût d'une requête de plus »),
+  `docs/notes-pour-l-auteur.md` (mesure 84), `docs/mesures/tests-de-vitesse.md`, `logs/reprise.md`.
+- **Pourquoi** : les mesures 82 et 83 avaient établi que ce noyau est limité par l'occupation et non par les
+  octets. La conséquence logique est que **donner plus de calcul par octet** doit payer, là où en retirer des
+  octets ne payait pas. C'est ce que mesure cette courbe, et elle le confirme.
+- **Étapes** : instanciations ajoutées (d'abord sous la mauvaise macro, `ATT_PROBE` au lieu de
+  `ATT_PROBE_SM` : les noyaux étaient « absents », repéré en listant les fonctions du `.metallib`) ; sonde
+  relancée, charge relevée ; documents ; commit et push. **Aucun incrément de version** : rien dans
+  `gulliver/` n'a changé.
+
 ## 2026-12-09 — Mesurer un cache d'attention en 4 bits dans la sonde, et renoncer au chantier
 
 - **Quoi** : la mesure 82 ayant désigné le cache comme seul levier restant de l'étape d'écriture (−47 %

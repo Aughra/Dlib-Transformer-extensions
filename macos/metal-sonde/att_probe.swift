@@ -311,3 +311,32 @@ for hd in [256, 128] {
         }
     }
 }
+
+/*
+    Le coût d'une requête de plus, à octets constants (2026-12-09, après l'abandon du cache en 4 bits).
+    REP est le nombre de têtes de requête qui se partagent une tête de clés : le noyau lit le cache **une
+    fois** et en sert REP.  La question est celle des brouillons (décodage spéculatif) : une passe de
+    plusieurs tokens pourrait, de la même façon, lire le cache une fois pour tous ses tokens, au lieu de le
+    relire par token comme le moteur le fait aujourd'hui.  Si le temps est plat quand REP croît, les
+    lectures dominent et le partage paierait ; s'il croît comme REP, c'est le calcul et les registres qui
+    dominent, et il ne paierait pas.  Même géométrie que le moteur, même volume lu dans les quatre cas.
+*/
+print("\n== Le coût d'une requête de plus, à octets constants (HD 128) ==")
+do {
+    let hd = 128, per = 256, gpl = 512, launches = 34
+    let (buf, rows, scales) = makeCache(hd: hd)
+    let octets = hd + hd / 32 * 2
+    tableBuf = makeTable(blocks: (rows + 255) / 256, interleave: 1)
+    let drap = per | (1 << 31) | (1 << 30) | (1 << 29)
+    var base = 0.0
+    for rep in [1, 2, 4, 8] {
+        let t = run("read_keys_full_\(rep)_\(hd)_4_4", hd: hd, sgs: 4, groups: gpl * launches, buf: buf,
+            rows: rows, scales: scales, perGroup: drap, slices: launches, distinct: true)
+        if t > 0 {
+            if rep == 1 { base = t }
+            print(String(format: "  REP %d : %7.2f ms, %.4f ms par couche, %.2f fois REP 1, %6.1f Go/s",
+                rep, t, t / Double(launches), t / base,
+                Double(gpl * per * launches) * Double(octets) * 2.0 / t / 1e6))
+        }
+    }
+}

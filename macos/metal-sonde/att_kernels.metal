@@ -630,6 +630,9 @@ kernel void values_pass(device const uchar* ks [[buffer(0)]], device const float
 #define ATT_PROBE_TG(R, H, S) \
     template [[host_name("read_keys_tg_" #R "_" #H "_" #S)]] kernel void read_keys_tg<R, H, S>(device const uchar*, \
         device const float*, device float*, constant att_probe_args&, uint3, uint, uint);
+ATT_PROBE_SM(1, 128, 4)   // la courbe du partage : une requête de plus sur les mêmes octets
+ATT_PROBE_SM(2, 128, 4)
+ATT_PROBE_SM(8, 128, 4)
 ATT_PROBE4(2, 256, 4)     // le même cache en 4 bits
 ATT_PROBE4(4, 128, 4)
 ATT_PROBE(2, 256, 4)      // Gemma 3 4B, comme le moteur

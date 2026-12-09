@@ -4,6 +4,32 @@
 
 ## État actuel
 
+- **2026-12-09, fin de soirée : le chantier qui s'ouvre — une passe de plusieurs tokens relit le cache une
+  fois par token, et le partage coûterait 1,87 au lieu de 8.** Conséquence logique des deux mesures
+  précédentes : si le noyau est limité par l'**occupation** et non par les octets, alors en retirer des
+  octets ne paie pas (cache 4 bits : −47 % d'octets, −10,6 % de temps) mais **donner plus de calcul par
+  octet** doit payer. Constat dans le code : l'attention d'une étape est lancée avec la grille
+  `(parties, têtes de clés, tokens)` et chaque groupe ne traite **qu'un** token, donc les 8 tokens d'une
+  passe de décodage spéculatif **relisent 8 fois le même cache** — là où les produits par les poids
+  partagent déjà (8 tokens à 1,37 fois un token). **Mesuré à octets constants**, géométrie du moteur, charge
+  1,44 : **1 requête → 0,1636 ms par couche ; 2 → 0,1693 (×1,03) ; 4 → 0,2078 (×1,27) ; 8 → 0,3065
+  (×1,87)**. Huit fois le travail pour 1,87 fois le temps. **Ce que cela vaudrait** : par tuiles de 2 tokens,
+  1,226 ms par couche contre 1,662 aujourd'hui (**−26 %**) ; par tuiles de 4, environ **−37 %** si la courbe
+  se prolonge (le partage complet, 32 requêtes par lecture, est hors de portée d'un groupe : ses registres
+  déborderaient, cf. 9.1.4). L'attention faisant la grande majorité du coût d'une passe de 8 tokens après un
+  long contexte, c'est du même ordre sur le gain du **décodage spéculatif**, qui vaut aujourd'hui +16 à
+  +35 % selon le duo de modèles. **Où reprendre, dans cet ordre** : (1) **il manque un banc** — aucun outil
+  ne fait aujourd'hui une passe de plusieurs tokens d'une même séquence après un long prompt (`bench_runtime`
+  ne sait faire que des séquences parallèles, qui ont chacune leur cache, et `apprenti_runtime` part de
+  prompts courts où l'attention est négligeable) ; l'ajouter à `bench_runtime` est un incrément `patch` et
+  c'est le préalable à tout. (2) Puis **mesurer, sans écrire de noyau**, si le chemin des prompts
+  (`attention_mtile`, qui partage déjà les lignes entre les tokens d'une tuile) bat huit lancements du chemin
+  des étapes pour une passe de 8 tokens : il faut pour cela un témoin d'environnement sur la bascule
+  `step = T <= max_tokens` de `cpu_runtime_metal.cpp`. (3) Seulement ensuite, si la mesure confirme, écrire
+  la tuile dans `attention_dec`. **Aucun incrément de version** pour cette mesure : rien dans `gulliver/`
+  n'a changé. Détail : mesure 84 des notes pour l'auteur, section du 9 décembre tard de
+  `docs/mesures/tests-de-vitesse.md`.
+
 - **2026-12-09, tard : un cache d'attention en 4 bits ne vaut pas son chantier, et le pas d'écriture est
   près de son plafond architectural. Le chantier V2 est terminé.** Le levier désigné le soir même a été
   mesuré **dans la sonde avant d'écrire une ligne dans le moteur**, avec un critère posé d'avance (moins de

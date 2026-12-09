@@ -2557,6 +2557,57 @@ lui, −10,6 % se serait lu comme un encouragement et aurait coûté deux jours.
 
 **Mac ou Windows** : propre au Mac (moteur Metal du fork). La leçon vaut partout.
 
+### Mesure 84 : une passe de plusieurs tokens relit le cache une fois par token, et le partage coûterait 1,87 au lieu de 8 (2026-12-09)
+
+Troisième mesure de la soirée, et la seule qui **ouvre** un chantier au lieu d'en fermer un.
+
+**Le constat dans le code du fork.** Quand le moteur fait une passe de plusieurs tokens — c'est le cas du
+décodage spéculatif, où un petit modèle propose jusqu'à 8 tokens que le grand vérifie en une passe — le
+noyau d'attention d'une étape est lancé avec une grille `(parties, têtes de clés, tokens)`. Chaque groupe
+ne traite **qu'un** token : les 8 tokens d'une passe relisent donc **8 fois** le même cache, alors qu'ils
+voient presque les mêmes positions. Les produits par les poids, eux, partagent déjà : une passe de 8 tokens
+y coûte 1,37 fois une passe d'un token.
+
+**La mesure.** Dans la sonde, à **octets constants**, on fait servir par une seule lecture du cache un
+nombre croissant de requêtes (c'est le paramètre `REP` du noyau : les têtes de requête qui se partagent une
+tête de clés ; pour un brouillon, le multiplicateur serait le nombre de tokens, avec la même structure de
+coût). Géométrie du moteur, Qwen3-4B, charge 1,44 :
+
+| Requêtes servies par lecture | ms par couche | Coût relatif | Débit apparent |
+|---|---|---|---|
+| 1 | 0,1636 | 1,00 | 217,9 Go/s |
+| 2 | 0,1693 | 1,03 | 210,6 |
+| 4 (Qwen3-4B aujourd'hui) | 0,2078 | 1,27 | 171,6 |
+| 8 | 0,3065 | **1,87** | 116,3 |
+
+**Huit fois le travail pour 1,87 fois le temps.** Le partage paie donc massivement, et pour la raison
+exacte qui bloquait les chantiers précédents : à octets constants, chaque octet chargé sert huit calculs,
+ce qui **masque la latence** que le noyau ne masquait pas (mesures 82 et 83 : il est limité par
+l'occupation, pas par les octets).
+
+**Ce que cela vaudrait.** Pour une passe de 8 tokens sur un modèle à 4 têtes de requête par tête de clés,
+le partage complet demanderait 32 requêtes par lecture — hors de portée d'un seul groupe, dont les
+registres déborderaient (changement 81 : 64 nombres par voie coûtent déjà 56 %). Mais par tuiles, en
+restant dans la zone favorable : 2 tokens par groupe donnent 4 lancements à 0,3065, soit 1,226 ms par
+couche contre **1,662** aujourd'hui (8 × 0,2078), **−26 %** ; 4 tokens par groupe, si la courbe se
+prolonge, environ **−37 %**. Comme l'attention représente la grande majorité du coût d'une passe de
+8 tokens après un long contexte, c'est du même ordre sur la passe entière — donc sur le gain du décodage
+spéculatif, qui vaut aujourd'hui +16 à +35 % selon le duo de modèles.
+
+**Et le fork a déjà la brique** : son attention des prompts (`attention_mtile`) partage précisément les
+lignes du cache entre les tokens d'une tuile. La question à mesurer ensuite n'est donc pas « comment
+écrire un noyau » mais « pour une passe de 8 tokens, le chemin des prompts bat-il huit lancements du
+chemin des étapes ? » — et le moteur n'a pas aujourd'hui de banc qui fasse une passe de plusieurs tokens
+d'une même séquence après un long prompt.
+
+**Ce qui est vérifié** : les quatre temps ci-dessus, Mac mini M5 Pro, 9 décembre 2026, charge notée.
+**Ce qui ne l'est pas** : l'extrapolation à 16 et 32 requêtes par lecture, et le gain sur une passe réelle,
+qui demande le banc manquant. Les tuiles de 2 et 4 tokens, elles, reposent sur des points mesurés.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). L'observation de principe — une passe de
+plusieurs tokens ne devrait pas relire le cache par token — vaut pour tout moteur, y compris l'original s'il
+ajoutait un jour des brouillons sur un accélérateur.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

@@ -107,6 +107,33 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, tard : le partage des lectures entre les tokens d'une passe — le chantier qui s'ouvre
+
+Une passe de plusieurs tokens (décodage spéculatif) lance l'attention d'une étape avec une grille
+`(parties, têtes de clés, tokens)` : chaque groupe ne traite qu'un token, donc **les 8 tokens d'une passe
+relisent 8 fois le même cache**. Les produits par les poids, eux, partagent déjà (une passe de 8 tokens à
+1,37 fois une passe d'un token).
+
+Mesuré dans la sonde, à **octets constants**, géométrie du moteur, Qwen3-4B, charge 1,44 :
+
+| Requêtes servies par une lecture | ms par couche | Coût relatif |
+|---|---|---|
+| 1 | 0,1636 | 1,00 |
+| 2 | 0,1693 | 1,03 |
+| 4 (Qwen3-4B aujourd'hui) | 0,2078 | 1,27 |
+| 8 | 0,3065 | **1,87** |
+
+**Huit fois le travail pour 1,87 fois le temps** : le partage paie, et pour la raison qui bloquait les
+chantiers précédents — à octets constants, chaque octet sert huit calculs, ce qui masque la latence que le
+noyau ne masquait pas. Par tuiles de 2 tokens : 1,226 ms par couche contre 1,662 aujourd'hui, **−26 %** ;
+par tuiles de 4, environ **−37 %** si la courbe se prolonge. L'attention faisant la grande majorité du coût
+d'une passe de 8 tokens après un long contexte, c'est du même ordre sur le gain du décodage spéculatif
+(+16 à +35 % aujourd'hui). Le fork a déjà la brique : `attention_mtile` partage les lignes entre les tokens
+d'une tuile pour les prompts. Manque un banc qui fasse une passe de plusieurs tokens d'une même séquence
+après un long prompt. Détail : mesure 84 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre, tard : un cache en 4 bits ne vaut pas son chantier
 
 Suite immédiate du point précédent, qui désignait le cache comme seul levier. Mesuré dans la sonde, en
