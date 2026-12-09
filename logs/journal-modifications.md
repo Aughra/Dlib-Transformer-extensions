@@ -1,3 +1,19 @@
+## 2026-12-09 — Écrire l'épisode 90 du blog : lire par-dessus l'épaule du voisin
+
+- **Quoi** : l'épisode de la grande étape qui clôt le chantier Vitesse — les trois géométries des trois
+  moteurs (l'image de l'équipe devant l'étagère de dossiers), le fait que Gulliver est le seul à ne lire
+  chaque page qu'une fois, l'échange papier contre bureaux qu'il avait fait sans le dire, le seuil unique
+  devenu deux boutons (+2,4 %), les deux mesures qui mentaient et les deux témoins qui l'ont dit, et la
+  clé trouvée chez le voisin : les accélérateurs valent ×2,8 à llama.cpp, et la bibliothèque d'Apple fait
+  mieux qu'eux — l'image de la route qu'on envisageait de construire et qu'on emprunte déjà.
+- **Fichiers** : `blog/90-lire-par-dessus-l-epaule-du-voisin.md` (neuf), `blog/README.md` (sommaire).
+- **Pourquoi** : règle du blog — un épisode par grande étape, écrit par l'agent. Le chantier Vitesse
+  n'a plus de piste ouverte à plus de 2 % : c'est un tournant.
+- **Étapes** : chiffres repris du journal et des mesures 93 et 94 ; forme vérifiée (titre, repère de
+  vitesse, « Pour les curieux », « La suite », aucun moment de la journée, aucun chemin privé ni
+  adresse) ; sommaire du carnet inchangé, il prend les épisodes par le motif `blog/*.md` ; notes de
+  version déjà à jour (9.1.9) ; commit et push.
+
 ## 2026-12-09 — Clore V5 : les accélérateurs valent 2,7 fois à llama.cpp, et MPS fait mieux qu'eux
 
 - **Quoi** : la mesure 93 avait trouvé le moyen de trancher V5 (un produit dense quantifié sur les
