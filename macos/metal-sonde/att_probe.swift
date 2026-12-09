@@ -148,9 +148,39 @@ for hd in [256, 128] {
                 (note as NSString).utf8String!, t, Double(bytes * 2) / t / 1e6))
         }
     }
+    // Pas 7 : le noyau scindé en deux passes, mesurées dans le même encodeur l'une après l'autre.
+    do {
+        let per = 256, g = (rows + per - 1) / per
+        var a = Args(rows: UInt32(rows), scales: UInt32(scales), per_group: UInt32(per), positions: 256)
+        let ws = dev.makeBuffer(length: rows * rep * 4, options: .storageModePrivate)!
+        guard let f1 = lib.makeFunction(name: "scores_pass_\(rep)_\(hd)_4"),
+              let f2 = lib.makeFunction(name: "values_pass_\(rep)_\(hd)_4") else { break }
+        let p1 = try! dev.makeComputePipelineState(function: f1)
+        let p2 = try! dev.makeComputePipelineState(function: f2)
+        var best = Double.greatestFiniteMagnitude
+        for essai in 0..<(tries + 1) {
+            let cb = q.makeCommandBuffer()!
+            let enc = cb.makeComputeCommandEncoder()!
+            for (pipe, wIn, wOut) in [(p1, qb[hd]!, ws), (p2, ws, outb)] {
+                enc.setComputePipelineState(pipe)
+                enc.setBuffer(buf, offset: 0, index: 0)
+                enc.setBuffer(wIn, offset: 0, index: 1)
+                enc.setBuffer(wOut, offset: 0, index: 2)
+                enc.setBytes(&a, length: 16, index: 3)
+                enc.setBuffer(tableBuf, offset: 0, index: 4)
+                enc.dispatchThreadgroups(MTLSize(width: g, height: 1, depth: 1),
+                    threadsPerThreadgroup: MTLSize(width: 128, height: 1, depth: 1))
+            }
+            enc.endEncoding()
+            cb.commit()
+            cb.waitUntilCompleted()
+            if essai > 0 { best = min(best, (cb.gpuEndTime - cb.gpuStartTime) * 1000.0) }
+        }
+        print(String(format: "  deux passes (scores puis valeurs)             %7.2f ms", best))
+    }
     // Le point décisif : la pression sur les registres.  Charger les valeurs une position à la fois
     // retire douze floats par voie chez Qwen, au prix d'une latence moins masquée.
-    for vpf in [2, 4, 8] {
+    for vpf in [1, 2, 4, 8] {
         let t = run("read_keys_full_\(rep)_\(hd)_4_\(vpf)", hd: hd, sgs: 4, groups: (rows + 255) / 256,
             buf: buf, rows: rows, scales: scales, perGroup: 256 | (1 << 31) | (1 << 30) | (1 << 29))
         if t > 0 {

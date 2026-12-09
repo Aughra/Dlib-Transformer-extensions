@@ -1257,3 +1257,54 @@ registres pour de bon**, donc de changer la structure du noyau — sortir `vf` d
 la lecture d'une valeur et son accumulation, ou scinder les têtes d'un groupe en deux passes partageant
 les clés par la mémoire de groupe. Les deux changent l'ordre des sommes, donc le critère de justesse
 redevient l'écart relatif, et les deux demandent leur plan et une séance sur machine **non partagée**.
+
+---
+
+## Pas 7 : les deux pistes de structure, mesurées et écartées (9 décembre)
+
+**Piste A, une seule position d'avance.** C'est ce que les deux mesures ratées cherchaient à savoir, et
+compilée seule la réponse est nette : **11,77 ms contre 11,82 à deux positions** chez Qwen, soit 0,4 %,
+dans le bruit. Le réglage est donc **épuisé** : la 9.1.4 a pris tout ce que cette famille offrait, et il
+n'y a pas une neuvième valeur à essayer.
+
+**Piste B, le noyau scindé en deux passes.** `scores_pass` calcule les clés et le softmax et écrit les
+poids ; `values_pass` les relit et accumule les valeurs. Chacune porte alors bien moins de registres, ce
+qui était l'idée.
+
+| | noyau unique (ce que fait le moteur) | deux passes | écart |
+|---|---|---|---|
+| Qwen3-4B (REP 4) | 11,79 ms | 11,46 ms | **−2,8 %** |
+| Gemma 3 4B (REP 2) | 9,44 ms | 10,36 ms | **+9,7 %** |
+
+**Écartée.** Deux komma huit pour cent chez un modèle et presque dix de perdus chez l'autre ne paient pas
+un changement de structure qui demanderait un tampon de poids, deux lancements de noyau par couche, et la
+réécriture de la réunion des parties. L'allègement des registres est réel mais il est mangé par
+l'aller-retour en mémoire sur les poids.
+
+### Ce qui reste, et ce qu'on en sait
+
+Le gisement n'est pas épuisé — environ **1,6 ms chez Qwen3-4B**, 20 % du noyau — mais **neuf** pistes sont
+maintenant écartées, chacune par une mesure et non par un avis :
+
+| | Piste | Verdict |
+|---|---|---|
+| 1 | la déquantisation du cache | au plus 4 % |
+| 2 | le motif transposé des clés | au plafond, 290,8 Go/s |
+| 3 | précharger les clés en mémoire de groupe | 13 à 22 % plus lent |
+| 4 | la chaîne du softmax en ligne | +0,6 et +1,6 % |
+| 5 | l'épilogue non amorti | +0,5 et +2,9 % |
+| 6 | des groupes trop courts | 5 % de 128 à 16 384 positions |
+| 7 | élargir les lectures de valeurs | 56 % plus lent |
+| 8 | moins de positions d'avance (**livré en 9.1.4**) | **−5,78 %**, et épuisé à 1 |
+| 9 | le noyau scindé en deux passes | −2,8 % chez l'un, +9,7 % chez l'autre |
+
+**La piste qu'il reste à ouvrir, et elle n'est pas mesurée.** Dans le moteur, l'attention est
+**intercalée** entre les produits par les poids, qui lisent 2,4 Gio par pas d'écriture et chassent donc le
+cache entre deux couches ; la sonde, elle, tourne seule sur son tampon. Si c'est cela, alors **une part du
+gisement n'appartient pas à l'attention** mais à la cohabitation des noyaux dans un pas, et aucun réglage
+de l'attention ne la prendra — ce qui expliquerait les neuf réfutations d'un coup.
+
+Une tentative de la mesurer ce soir (intercaler de grosses lectures entre les 36 lancements de la sonde)
+s'est terminée par un **plantage** de l'instrument, dont la cause n'a pas été cherchée : c'est un outil de
+mesure accessoire, et le bloc a été retiré pour garder la sonde en état de marche. **Cette piste est donc
+ouverte et non mesurée**, et c'est le point de départ de la prochaine séance, sur machine non partagée.

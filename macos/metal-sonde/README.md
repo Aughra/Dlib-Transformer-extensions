@@ -105,7 +105,9 @@ Les noyaux, du plus nu au plus complet :
 | `read_keys` | le motif du moteur : une voie prend une position et lit sa ligne de clé entière |
 | `read_keys_tg` | le même, les 32 lignes passant d'abord en mémoire de groupe par une lecture coalescée |
 | `read_keys_sm` | `read_keys` plus le softmax en ligne (maximum et somme courants) |
-| `read_keys_full` | tout le noyau : clés, softmax, valeurs ; bit 31 de `per_group` = valeurs dans un slab à part, bit 30 = épilogue (réunion des simdgroups et écriture des parties) |
+| `read_keys_full` | tout le noyau : clés, softmax, valeurs ; bit 31 de `per_group` = valeurs dans un slab à part, bit 30 = épilogue (réunion des simdgroups et écriture des parties), bit 29 = adresses par la table des blocs. Le dernier paramètre du patron est le nombre de positions de valeurs préchargées (1, 2, 4, 8) : **il doit être un paramètre de compilation**, car derrière un drapeau lu à l'exécution le compilateur place l'accumulateur en mémoire et le temps est mille fois trop grand |
+| `read_vals` | les valeurs seules, à granularité choisie (4, 8 ou 16 octets par voie) |
+| `scores_pass` / `values_pass` | le noyau scindé en deux passes, pour mesurer l'allègement des registres |
 
 Chaque noyau porte un garde-fou (une comparaison jamais vraie sur son résultat) : sans lui, le compilateur
 a le droit d'effacer la lecture comme inutile, et l'on mesurerait un noyau vide.

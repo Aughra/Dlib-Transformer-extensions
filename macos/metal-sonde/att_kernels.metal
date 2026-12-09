@@ -364,6 +364,103 @@ kernel void read_vals(device const uchar* ks [[buffer(0)]], device const float* 
     if (s == 1.2345678e30f) out[0] = s;   // garde-fou
 }
 
+// Pas 7 : le noyau scindé en deux passes, pour que chacune porte moins de registres.
+//   scores_pass : les clés et le softmax en ligne (registres : sc, m, l), et il écrit les poids ;
+//   values_pass : il relit les poids et accumule les valeurs (registres : o et vf).
+// Le prix est un aller-retour en mémoire sur les poids : n x REP floats par partie, soit 4 Kio pour
+// 64 Kio de cache lu.  Le gain espéré est l'occupation.
+template <uint REP, uint HD, uint SGS>
+kernel void scores_pass(device const uchar* ks [[buffer(0)]], device const float* qin [[buffer(1)]],
+    device float* w [[buffer(2)]], constant att_probe_args& a [[buffer(3)]],
+    device const int* table [[buffer(4)]],
+    uint3 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    threadgroup float qs[REP * HD];
+    for (uint idx = sg * 32 + lane; idx < REP * HD; idx += SGS * 32) qs[idx] = qin[idx];
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const uint per = a.per_group & 0x1fffffffu;
+    const uint p0 = tg.x * per;
+    const uint p1 = min(a.rows, p0 + per);
+    float m[REP], l[REP];
+    for (uint i = 0; i < REP; ++i) { m[i] = -INFINITY; l[i] = 0.0f; }
+    for (uint pb = p0 + sg * 32; pb < p1; pb += SGS * 32)
+    {
+        const uint p = pb + lane;
+        if (p >= p1) continue;
+        float sc[REP];
+        for (uint i = 0; i < REP; ++i) sc[i] = 0.0f;
+        const uint pr = uint(table[p / a.positions]) * a.positions + p % a.positions;
+        device const uchar* kr = ks + ulong(pr) * HD;
+        device const ushort* kd = (device const ushort*)(ks + a.scales + ulong(pr) * (HD / 32) * 2);
+        for (uint e = 0; e < HD; e += 16)
+        {
+            const float d = float(as_type<half>(kd[e / 32]));
+            device const char4* k4 = (device const char4*)(kr + e);
+            float4 kv[4];
+            for (uint u = 0; u < 4; ++u) kv[u] = d * float4(k4[u]);
+            for (uint i = 0; i < REP; ++i)
+            {
+                threadgroup const float4* qv = (threadgroup const float4*)(qs + i * HD + e);
+                for (uint u = 0; u < 4; ++u) sc[i] += dot(kv[u], qv[u]);
+            }
+        }
+        for (uint i = 0; i < REP; ++i)
+        {
+            const float mx = max(m[i], sc[i]);
+            const float f = m[i] == -INFINITY ? 0.0f : exp(m[i] - mx);
+            const float e1 = exp(sc[i] - mx);
+            l[i] = l[i] * f + e1;
+            m[i] = mx;
+            // Les poids, écrits pour la seconde passe : 32 positions x REP floats, à la file.
+            w[ulong(p) * REP + i] = e1;
+        }
+    }
+}
+
+template <uint REP, uint HD, uint SGS>
+kernel void values_pass(device const uchar* ks [[buffer(0)]], device const float* w [[buffer(1)]],
+    device float* out [[buffer(2)]], constant att_probe_args& a [[buffer(3)]],
+    device const int* table [[buffer(4)]],
+    uint3 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+    uint lane [[thread_index_in_simdgroup]])
+{
+    constexpr uint PER = HD / 32;
+    const uint per = a.per_group & 0x1fffffffu;
+    const uint p0 = tg.x * per;
+    const uint p1 = min(a.rows, p0 + per);
+    const uint e0 = lane * PER;
+    const uint vshift = a.rows / 2;
+    float o[REP][PER];
+    for (uint i = 0; i < REP; ++i) for (uint e = 0; e < PER; ++e) o[i][e] = 0.0f;
+    for (uint pb = p0 + sg * 32; pb < p1; pb += SGS * 32)
+    {
+        const uint n = min(32u, p1 - pb);
+        for (uint j = 0; j < n; ++j)
+        {
+            const uint row = (pb + j + vshift) % a.rows;
+            const uint pr = uint(table[row / a.positions]) * a.positions + row % a.positions;
+            device const uchar* q8 = ks + ulong(pr) * HD + e0;
+            const float d = float(as_type<half>(*(device const ushort*)(ks + a.scales
+                + ulong(pr) * (HD / 32) * 2 + (e0 / 32) * 2)));
+            float vf[PER];
+            for (uint e = 0; e < PER; e += 4)
+            {
+                const float4 v = float4(*(device const char4*)(q8 + e));
+                vf[e] = d * v.x; vf[e + 1] = d * v.y; vf[e + 2] = d * v.z; vf[e + 3] = d * v.w;
+            }
+            for (uint i = 0; i < REP; ++i)
+            {
+                const float ww = w[ulong(pb + j) * REP + i];
+                for (uint e = 0; e < PER; ++e) o[i][e] += ww * vf[e];
+            }
+        }
+    }
+    float s = 0;
+    for (uint i = 0; i < REP; ++i) for (uint e = 0; e < PER; ++e) s += o[i][e];
+    if (s == 1.2345678e30f) out[0] = s;   // garde-fou
+}
+
 #define ATT_PROBE(R, H, S) \
     template [[host_name("read_keys_" #R "_" #H "_" #S)]] kernel void read_keys<R, H, S>(device const uchar*, \
         device const float*, device float*, constant att_probe_args&, uint3, uint, uint);
@@ -375,6 +472,8 @@ kernel void read_vals(device const uchar* ks [[buffer(0)]], device const float* 
     template [[host_name("read_keys_full_" #R "_" #H "_" #S "_2")]] kernel void read_keys_full<R, H, S, 2>(device const uchar*, \
         device const float*, device float*, constant att_probe_args&, device const int*, uint3, uint, uint); \
     template [[host_name("read_keys_full_" #R "_" #H "_" #S "_8")]] kernel void read_keys_full<R, H, S, 8>(device const uchar*, \
+        device const float*, device float*, constant att_probe_args&, device const int*, uint3, uint, uint); \
+    template [[host_name("read_keys_full_" #R "_" #H "_" #S "_1")]] kernel void read_keys_full<R, H, S, 1>(device const uchar*, \
         device const float*, device float*, constant att_probe_args&, device const int*, uint3, uint, uint);
 #define ATT_PROBE_TG(R, H, S) \
     template [[host_name("read_keys_tg_" #R "_" #H "_" #S)]] kernel void read_keys_tg<R, H, S>(device const uchar*, \
@@ -394,3 +493,12 @@ ATT_VALS(2, 256, 4, 8)
 ATT_VALS(2, 256, 4, 16)
 ATT_VALS(4, 128, 4, 4)
 ATT_VALS(4, 128, 4, 16)
+#define ATT_TWO(R, H, S) \
+    template [[host_name("scores_pass_" #R "_" #H "_" #S)]] kernel void scores_pass<R, H, S>( \
+        device const uchar*, device const float*, device float*, constant att_probe_args&, \
+        device const int*, uint3, uint, uint); \
+    template [[host_name("values_pass_" #R "_" #H "_" #S)]] kernel void values_pass<R, H, S>( \
+        device const uchar*, device const float*, device float*, constant att_probe_args&, \
+        device const int*, uint3, uint, uint);
+ATT_TWO(2, 256, 4)
+ATT_TWO(4, 128, 4)
