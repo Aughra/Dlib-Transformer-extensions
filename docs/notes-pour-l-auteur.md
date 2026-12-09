@@ -2945,6 +2945,61 @@ du travail passe par une bibliothèque qu'on n'instrumente pas, le profil par no
 pourcentage du temps mais un pourcentage de ce qu'il voit — ici 40 % du total — et il faut une horloge de
 plus haut niveau, encadrée par des inégalités, pour savoir ce qu'on ignore.
 
+### Mesure 91 : rien n'indique que les accélérateurs battraient MPS sur un produit dense, et le seul indice disponible va contre (2026-12-09)
+
+La mesure 89 a établi que la lecture d'une question passe **68 %** de son temps dans
+`MPSMatrixMultiplication`, la bibliothèque d'Apple. C'est de loin le plus gros poste, et MLX — qui a 11 %
+d'avance en lecture — a fait le choix inverse : écrire ses propres noyaux, qui multiplient directement depuis
+le format quantifié sur les accélérateurs neuronaux du M5. D'où la question, qui est le chantier V5 de la
+feuille de route : faut-il remplacer MPS par un produit quantifié maison ?
+
+Le moteur n'a pas de produit **dense** sur accélérateurs — seulement `mv_nax` (matrice-vecteur) et
+`mm_id_nax` (matrice-matrice **indexé**, écrit pour les mélanges d'experts). Écrire la sonde qui comparerait
+proprement les deux voies sur la même matrice dense représenterait l'essentiel du chantier : ce serait
+l'ouvrir plutôt que le décider. Mais `mm_id_nax` existe, il est juste, et les modèles à experts l'emploient
+**déjà** pour lire leurs questions. Son débit donne donc un premier indice, gratuitement.
+
+Qwen3-30B-A3B-Instruct-2507 Q4_K_M (18,6 Go), question de 4 096 tokens, charge 1,39 :
+
+| Poste | Temps | Part |
+|---|---|---|
+| Temps total du morceau, vu du processeur | 2 029,9 ms | — |
+| **GPU au travail** (un seul envoi, aucune attente) | **2 017,7 ms** | **99,4 % du total** |
+| `mm_id_nax64_q4_K` (120 lancements) | 1 616,3 ms | 65,8 % des noyaux |
+| `mm_id_nax64_q6_K` (24 lancements) | 255,3 ms | 10,4 % |
+| `attention_flat_128` (48 lancements) | 249,7 ms | 10,2 % |
+
+Ici **tous** les produits sont visibles, puisque aucun ne passe par MPS : les produits quantifiés sur
+accélérateurs prennent 1 871,6 ms, soit 76 % des noyaux. Sous l'hypothèse de 3,3 milliards de paramètres
+actifs par token, cela représente un débit d'environ **12 à 14 TFLOP/s**. Le même calcul sur le modèle dense
+de la mesure 89 donne environ **34 TFLOP/s** pour MPS.
+
+**La comparaison n'est pas équitable, et il faut le dire.** `mm_id_nax` est indexé : chaque token va vers
+d'autres experts, donc ses accès sont dispersés et ses matrices plus petites ; et il décode un format
+quantifié à la volée, là où MPS lit de la demi-précision déjà développée. Un produit dense quantifié bien
+écrit ferait certainement mieux que 14 TFLOP/s. Mais il devrait faire mieux que **34**, et rien dans ce
+relevé ne le laisse espérer : le seul point de comparaison dont le moteur dispose va à l'encontre du
+chantier, d'un facteur deux et demi.
+
+**Ce qu'on en conclut.** La piste est **laissée fermée**, faute d'indice favorable, et non parce qu'on l'a
+réfutée : ce qui est mesuré, c'est qu'elle n'a pas d'argument pour elle. Pour la rouvrir il faudrait un
+chiffre, et un seul : le débit d'un produit **dense** quantifié sur accélérateurs, sur une matrice de la
+taille de celles du moteur, comparé aux 34 TFLOP/s de MPS dans la même séance. C'est ce qu'une sonde dédiée
+mesurerait — en veillant, cette fois, à ce qu'elle reproduise le régime du moteur, leçon des mesures 80 et 86.
+
+Il reste que l'avance de MLX en lecture est de 11 % pour un poste qui pèse 68 % du temps. Si tout l'écart
+venait de là, ses produits seraient environ 16 % plus rapides que MPS — pas trois fois. Autrement dit : MPS
+est bon, et le gain qu'un noyau maison pourrait prendre est petit au regard de ce qu'il coûterait.
+
+**Ce qui est vérifié** : les temps et les parts ci-dessus. **Ce qui ne l'est pas** : les débits en opérations
+par seconde, calculés à partir d'un compte de paramètres actifs et non mesurés directement ; et le débit
+qu'atteindrait un produit dense quantifié, qui n'existe pas.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). La remarque de méthode vaut partout : avant
+d'ouvrir un chantier dont le coût d'entrée est l'essentiel du travail, chercher dans le code existant une
+brique voisine déjà écrite et déjà juste — son débit, même imparfaitement comparable, oriente la décision
+pour le prix d'un relevé.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |

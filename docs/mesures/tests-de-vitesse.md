@@ -107,6 +107,38 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 9 décembre, pour finir : rien n'indique que les accélérateurs battraient MPS sur un produit dense
+
+La lecture passe 68 % de son temps dans `MPSMatrixMultiplication`, et MLX — 11 % plus rapide en lecture — a
+fait le choix inverse : ses propres noyaux, qui multiplient depuis le format quantifié sur les accélérateurs
+neuronaux. Faut-il le suivre (chantier V5) ? Le moteur n'a pas de produit **dense** sur accélérateurs, et
+écrire la sonde qui comparerait proprement les deux voies serait déjà l'essentiel du chantier. Mais
+`mm_id_nax` (matrice-matrice indexé, écrit pour les experts) existe, il est juste, et les modèles à experts
+l'emploient déjà en lecture : son débit donne un indice pour le prix d'un relevé.
+
+Qwen3-30B-A3B Q4_K_M, question de 4 096 tokens, charge 1,39 :
+
+| Poste | Temps | Part |
+|---|---|---|
+| **GPU au travail** (un envoi, aucune attente) | **2 017,7 ms** | 99,4 % du total |
+| `mm_id_nax64_q4_K` (120 lancements) | 1 616,3 ms | 65,8 % des noyaux |
+| `mm_id_nax64_q6_K` (24 lancements) | 255,3 ms | 10,4 % |
+| `attention_flat_128` (48 lancements) | 249,7 ms | 10,2 % |
+
+Ici tous les produits sont visibles, aucun ne passant par MPS : les produits quantifiés sur accélérateurs
+prennent 76 % des noyaux. Sous l'hypothèse de 3,3 milliards de paramètres actifs par token, cela fait environ
+**12 à 14 TFLOP/s**, contre environ **34** pour MPS sur le modèle dense.
+
+**La comparaison n'est pas équitable** — l'indexé disperse ses accès, ses matrices sont plus petites et il
+décode son format à la volée —, et un produit dense quantifié ferait certainement mieux que 14. Mais il
+devrait faire mieux que 34, et rien ici ne le laisse espérer. **La piste est laissée fermée faute d'indice
+favorable**, non réfutée : pour la rouvrir il faudrait le débit d'un produit dense quantifié sur une matrice
+de la taille de celles du moteur, mesuré dans la même séance que MPS. Et l'ordre de grandeur reste parlant :
+l'avance de MLX est de 11 % pour un poste qui pèse 68 % du temps — ses produits seraient donc 16 % plus
+rapides que MPS, pas trois fois. Détail : mesure 91 des notes pour l'auteur.
+
+---
+
 ## Le 9 décembre (Gulliver 9.1.8) : un aller-retour en mémoire de moins avant l'attention des questions
 
 Premier chantier désigné par la mesure précédente. Sur le chemin des prompts, `prepare_queries` lisait les

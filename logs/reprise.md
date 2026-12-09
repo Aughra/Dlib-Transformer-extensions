@@ -4,6 +4,31 @@
 
 ## État actuel
 
+- **2026-12-09, bilan du chantier Vitesse : tout est instruit, et la grosse piste reste fermée faute
+  d'indice favorable.** Dernière question de l'étape : les 68 % du temps de lecture qui sont dans
+  `MPSMatrixMultiplication` (mesure 89) valent-ils qu'on écrive un produit dense quantifié sur les
+  accélérateurs, comme MLX (chantier V5) ? Le moteur a `attention_nax`, `mm_id_nax` (matrice-matrice
+  **indexé**, pour les experts) et `mv_nax`, mais **aucun produit dense** ; écrire la sonde qui comparerait
+  proprement serait déjà l'essentiel du chantier. Relevé gratuit sur `mm_id_nax`, que les modèles à experts
+  emploient déjà en lecture (Qwen3-30B-A3B Q4_K_M, 4 096 tokens, charge 1,39) : GPU au travail **2 017,7 ms**
+  (99,4 % du temps, un envoi, aucune attente), produits quantifiés **1 871,6 ms** (76 % des noyaux, tous
+  visibles ici) — environ **12 à 14 TFLOP/s** contre environ **34** pour MPS. La comparaison n'est pas
+  équitable (accès dispersés, petites matrices, décodage à la volée) et un produit dense ferait mieux que 14,
+  mais il devrait faire mieux que 34. **Laissée fermée, non réfutée.** Condition de réouverture inscrite dans
+  la feuille de route : le débit d'un produit **dense** quantifié sur une matrice de la taille de celles du
+  moteur, mesuré dans la même séance que MPS, par une sonde qui reproduit le régime du moteur. Mesure 91.
+  **État du chantier Vitesse après cette étape** : l'attention de l'écriture est à son optimum (quatre pistes
+  fermées, mesures 83, 86, 87) ; l'écart d'écriture avec llama.cpp est passé de 25-45 % à 7 % (88) ; V9 était
+  déjà fait (88) ; la lecture est instruite poste par poste (89) et a gagné 1,15 % (changement 90, 9.1.8) ;
+  V5 pour la lecture est documentée comme non prometteuse (91). **Ce qui reste, par ordre de taille** :
+  (a) les deux recopies restantes, `restore_outputs` (29,9 ms, 161 Go/s soit 57 % du plafond) et `kv_gather`
+  (21,6 ms, environ 42 Go/s) — ensemble 3,6 % du temps de lecture, donc **au mieux 2 %**, et la leçon de
+  l'étape veut qu'on sache d'abord **ce qui les borne** (balayer leur découpage, comparer leur débit au
+  plafond) avant d'écrire une ligne ; (b) les points 1 et 3 de l'ordre décidé avec l'humain dans la feuille de
+  route, dont le point 3 — la justesse de Gemma 4 et des fichiers (perplexité 40 % au-dessus de MLX avec le
+  BOS ; le fichier MLX de Granite 4.2 8B 8 à 10 % plus juste que le GGUF) — qui n'est pas un chantier de
+  vitesse et n'a jamais été instruit.
+
 - **2026-12-09 : Gulliver 9.1.8 — un aller-retour en mémoire de moins avant l'attention des questions
   (+1,15 % de lecture), et la quatrième preuve que les octets ne sont pas le facteur limitant.** Premier
   chantier désigné par la mesure 89. Sur le chemin des prompts, `prepare_queries` réécrivait les requêtes en

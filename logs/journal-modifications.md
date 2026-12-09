@@ -1,3 +1,30 @@
+## 2026-12-09 — Mesurer le débit des accélérateurs depuis le format quantifié : la grosse piste reste fermée
+
+- **Quoi** : la mesure 89 a montré que 68 % du temps de lecture est dans `MPSMatrixMultiplication`, et MLX —
+  11 % plus rapide en lecture — a fait le choix inverse (ses propres noyaux quantifiés sur les accélérateurs
+  neuronaux). Faut-il le suivre (chantier V5) ? Le moteur n'a pas de produit **dense** sur accélérateurs, et
+  écrire la sonde qui comparerait proprement serait déjà l'essentiel du chantier ; mais `mm_id_nax`
+  (matrice-matrice indexé, écrit pour les experts) existe et les modèles à experts l'emploient déjà en
+  lecture. Relevé sur Qwen3-30B-A3B Q4_K_M, question de 4 096 tokens, charge 1,39 : GPU au travail
+  **2 017,7 ms** (99,4 % du temps, un seul envoi, aucune attente), produits quantifiés sur accélérateurs
+  **1 871,6 ms** (76 % des noyaux, tous les produits étant visibles ici). Soit environ **12 à 14 TFLOP/s**
+  sous l'hypothèse de 3,3 milliards de paramètres actifs, contre environ **34** pour MPS sur le modèle dense.
+- **Conclusion** : la comparaison n'est pas équitable (l'indexé disperse ses accès, ses matrices sont plus
+  petites, il décode son format à la volée), et un produit dense quantifié ferait certainement mieux que 14 ;
+  mais il devrait faire mieux que 34, et rien ici ne le laisse espérer. **La piste est laissée fermée faute
+  d'indice favorable**, non réfutée. Pour la rouvrir : le débit d'un produit dense quantifié sur une matrice
+  de la taille de celles du moteur, mesuré dans la même séance que MPS, par une sonde qui reproduit le régime
+  du moteur. Ordre de grandeur qui reste parlant : l'avance de MLX est de 11 % pour un poste qui pèse 68 % du
+  temps, donc ses produits seraient 16 % plus rapides que MPS, pas trois fois.
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (mesure 91), `docs/mesures/tests-de-vitesse.md`,
+  `docs/feuille-de-route.md` (état de V5 pour la lecture, avec la condition de réouverture),
+  `logs/journal-modifications.md`, `logs/reprise.md`. Aucun fichier de code.
+- **Pourquoi** : avant d'ouvrir un chantier dont le coût d'entrée est l'essentiel du travail, chercher dans le
+  code une brique voisine déjà écrite et déjà juste ; son débit oriente la décision pour le prix d'un relevé.
+- **Étapes** : recherche des noyaux d'accélérateurs existants (`attention_nax`, `mm_id_nax`, `mv_nax` ; aucun
+  produit dense) ; relevé sur un modèle à experts avec le chronomètre et le profil ; calcul des débits avec
+  leurs hypothèses explicites ; documentation ; commit et push.
+
 ## 2026-12-09 — Écrire l'épisode 89 du blog : les quatre portes qui donnaient sur le même mur
 
 - **Quoi** : l'épisode raconte l'étape qui a fermé le chantier de l'attention de l'écriture — quatre pistes
