@@ -237,3 +237,67 @@ C'est dans le bruit, mais le signe compte — on craignait un surcoût, il n'y e
 **Ce que cela vaudra dans le moteur, si la mesure se transporte** : l'attention d'une passe de 8 tokens
 passe de 46,74 à environ 33,4 ms, et la passe de 63,6 à 50,3 ms, soit **−21 %** — donc autant sur le gain du
 décodage spéculatif, qui vaut aujourd'hui +16 à +35 % selon le duo de modèles.
+
+---
+
+## Résultat de l'étape 2 : le moteur ne gagne rien, et dit pourquoi
+
+Écrit, compilé, vérifié juste, mesuré, **puis retiré**. Mesuré le 2026-12-09, Qwen3-4B Q4_K_M, passes de
+8 tokens, deux séries alternées (`GULLIVER_ATT_TOK=1` et `2`), temps du noyau d'attention lus dans le
+profil GPU (les horloges des noyaux, insensibles à la charge de la machine) :
+
+| Contexte | `TOK=1` (noyau d'aujourd'hui) | `TOK=2` (la tuile) | Écart |
+|---|---|---|---|
+| 2 048 | 6,254 et 6,254 ms | 6,470 et 6,474 ms | **+3,5 %** |
+| 16 384 | 61,01 puis 57,78 ms | 60,81 puis 56,96 ms | **nul** (la dérive de la machine entre les deux séries, 5 %, dépasse l'écart entre les variantes) |
+
+Justesse : `draft check` donne 8 positions sur 8 d'accord sur le token le plus probable dans les quatre
+cas, logits à 0,1258 % — le noyau tuilé est juste. Ce n'est donc pas une erreur d'indexation : c'est un
+gain qui n'existe pas.
+
+### Pourquoi la sonde promettait −28,5 % et le moteur ne donne rien
+
+Le calcul des octets tranche. Une passe de 8 tokens, 36 couches, 8 têtes KV, 128 de dimension, cache en
+q8, deux tenseurs (K et V) :
+
+| Cas | Octets lus par passe | Temps | Débit obtenu |
+|---|---|---|---|
+| `TOK=1`, contexte 16 384 | 9,66 Go | 57,8 ms | 167 Go/s |
+| `TOK=2`, contexte 16 384 | 4,83 Go | 57,0 ms | **85 Go/s** |
+
+La tuile **divise la lecture par deux et met le même temps**. Donc, à la passe groupée, l'attention de
+Gulliver n'est pas limitée par la lecture du cache : elle est limitée par le calcul. Le plafond de lecture
+de la puce (276 à 291 Go/s) n'est atteint ni dans un cas ni dans l'autre, et le noyau à `TOK=2`, qui fait
+deux fois plus d'arithmétique par octet lu, tient le même temps : la lecture était déjà masquée.
+
+La sonde, elle, mesurait un régime **limité par la mémoire** — une grille large balayant un volume qui ne
+tient pas dans les caches —, où diviser les octets par deux paie plein pot. Le reproche de la mesure 80 est
+corrigé (la géométrie du moteur est respectée depuis la mesure 82), mais il restait un second décalage, plus
+fin : la bonne géométrie et le bon volume ne garantissent pas le **bon facteur limitant**.
+
+### Ce que ce résultat ferme
+
+Il explique d'un seul coup les trois refus de ce chantier, qui semblaient indépendants :
+
+| Chantier | Octets économisés | Temps gagné |
+|---|---|---|
+| Cache d'attention en 4 bits | −47 % | −10,6 % |
+| Chemin des prompts pour 8 tokens | (recopie le cache) | 1,64× plus lent |
+| La tuile de 2 tokens | −50 % | **0 %** |
+
+Aucune optimisation qui réduit les octets lus ne paie à la passe groupée. Le chantier « lire moins » est
+clos ; ce qui reste, s'il reste quelque chose, est du côté « calculer moins » ou « occuper mieux ».
+
+### Décision : retirer le code
+
+Le code est juste et compile, mais il ne gagne rien. Le garder derrière `GULLIVER_ATT_TOK`, comme on garde
+`GULLIVER_OLD_DECODE`, imposerait à **tout** futur changement de `attention_dec` — le noyau le plus chaud
+du moteur — de rester correct pour un chemin qui ne sert pas : un coût de maintenance permanent contre un
+gain nul. Les quatre fichiers sont donc revenus à leur état committé (`attention_args` sans `q_tokens`,
+`attention_dec` sans paramètre `TOK`, les huit noyaux `_t2` retirés, `metal_device::attention` sans
+argument `tok`), et la non-régression est vérifiée : 58,7 ms d'attention, aucun noyau `_t2` dans le profil,
+justesse 8 sur 8.
+
+Ce qui reste du travail : la mesure ci-dessus, le noyau `read_keys_tile` de la sonde (un instrument, pas du
+code de production), et la structure exacte du code, décrite dans ce plan, si le facteur limitant changeait
+un jour de puce.

@@ -1,3 +1,27 @@
+## 2026-12-09 — Mesurer la tuile dans le moteur, la retirer, et fermer le chantier « lire moins »
+
+- **Quoi** : le noyau tuilé (2 tokens par groupe de threads, 8 requêtes pour une lecture) a été écrit dans
+  le moteur — `attention_dec` en patron `<REP, HD, TOK>`, longueur, borne et masque par token, chargement
+  croisé des requêtes, sorties dispersées, huit instances `_t2`, grille divisée par deux, témoin
+  `GULLIVER_ATT_TOK` —, vérifié juste (8 positions sur 8, logits à 0,1258 %), mesuré, **puis retiré** :
+  +3,5 % à 2 048 de contexte, écart nul à 16 384. Le calcul des octets explique tout : la tuile divise la
+  lecture par deux (9,66 → 4,83 Go par passe, 167 → 85 Go/s) et met le même temps, donc l'attention de la
+  passe groupée est bornée par le **calcul**, pas par la lecture. Ce résultat ferme le chantier « lire
+  moins » et explique d'un coup les trois refus du jour (cache 4 bits −47 % d'octets pour −10,6 % ; chemin
+  des prompts 1,64× plus lent ; tuile −50 % pour 0 %).
+- **Fichiers** : `logs/plan-partage-tokens.md` (résultat de l'étape 2 et décision de retrait),
+  `docs/notes-pour-l-auteur.md` (mesure 86, ligne de bilan corrigée),
+  `docs/mesures/tests-de-vitesse.md` (section du 9 décembre « au bout », section de la sonde nuancée),
+  `logs/journal-modifications.md`, `logs/reprise.md`. Aucun fichier de code : les quatre fichiers du moteur
+  sont revenus à leur état committé.
+- **Pourquoi** : la règle de mesure du projet — une optimisation n'est gardée que si elle gagne en mesures
+  alternées. Garder le code derrière son témoin aurait imposé à tout futur changement de `attention_dec`,
+  le noyau le plus chaud du moteur, de rester correct pour un chemin inutile.
+- **Étapes** : justesse contrôlée sur les deux chemins (8/8) ; quatre lancements alternés à 2 048 puis à
+  16 384, temps lus dans le profil GPU ; calcul des débits ; retrait des quatre fichiers
+  (`git checkout`) ; reconstruction (329 cibles) ; non-régression vérifiée (58,7 ms d'attention, aucune
+  instance `_t2`, justesse 8/8) ; documentation ; commit et push.
+
 ## 2026-12-09 — Gulliver 9.1.6 : vérifier la justesse d'une passe groupée, et écarter le chemin des prompts pour 8 tokens
 
 - **Quoi** : deux ajouts sans changement de comportement, et une piste écartée par la mesure.

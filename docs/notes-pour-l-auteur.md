@@ -2649,11 +2649,79 @@ sur l'attention d'une passe de 8 tokens.
 chemin qui rassemble ses données avant de calculer ne convient qu'aux passes assez grandes pour amortir la
 copie, et une bascule unique entre deux chemins mérite d'être mesurée des deux côtés plutôt que supposée.
 
+### Mesure 86 : la tuile de 2 tokens ne gagne rien dans le moteur — l'attention groupée est limitée par le calcul, pas par la lecture (2026-12-09)
+
+Fin du chantier ouvert par les mesures 84 et 85. La sonde avait mesuré, dans la géométrie du moteur et à
+volume égal, qu'un noyau groupant **2 tokens par groupe de threads** — huit requêtes pour une lecture au
+lieu de quatre — rendait l'attention d'une passe de 8 tokens **28,5 % plus rapide**. Le noyau a donc été
+écrit dans le moteur : `attention_dec` est devenu un patron à trois paramètres (`REP`, `HD`, `TOK`), avec
+une longueur, une borne et un masque par token, un chargement croisé des requêtes et des sorties
+dispersées, huit instances `_t2`, une grille divisée par deux, et un témoin `GULLIVER_ATT_TOK` pour
+alterner les deux chemins dans la même séance.
+
+Il est juste : le contrôle de justesse du banc donne **8 positions sur 8** d'accord sur le token le plus
+probable, logits à 0,1258 %, dans les quatre lancements. Et il ne gagne rien. Qwen3-4B Q4_K_M, passes de
+8 tokens, deux séries alternées, temps du noyau lus dans le profil GPU :
+
+| Contexte | Noyau d'aujourd'hui | La tuile | Écart |
+|---|---|---|---|
+| 2 048 | 6,254 et 6,254 ms | 6,470 et 6,474 ms | **+3,5 %** |
+| 16 384 | 61,01 puis 57,78 ms | 60,81 puis 56,96 ms | **nul** (la dérive de la machine entre les deux séries, 5 %, dépasse l'écart entre les variantes) |
+
+**Le calcul des octets explique tout.** Une passe de 8 tokens, 36 couches, 8 têtes de clés, 128 de
+dimension, cache en 8 bits, K et V :
+
+| Cas, contexte 16 384 | Octets lus par passe | Temps | Débit obtenu |
+|---|---|---|---|
+| Noyau d'aujourd'hui | 9,66 Go | 57,8 ms | 167 Go/s |
+| La tuile | 4,83 Go | 57,0 ms | **85 Go/s** |
+
+La tuile **divise la lecture par deux et met le même temps**. À la passe groupée, l'attention du moteur
+n'est donc pas limitée par la lecture du cache : elle est limitée par le calcul. Le plafond de lecture de la
+puce (276 à 291 Go/s, mesure 82) n'est atteint dans aucun des deux cas, et le noyau tuilé, qui fait deux
+fois plus d'arithmétique par octet lu, tient le même temps — la lecture était déjà masquée.
+
+**Pourquoi la sonde se trompait, alors qu'elle avait la bonne géométrie.** La mesure 80 avait déjà corrigé
+un décalage : la sonde mesurait un lancement unique balayant 1,2 Gio, là où le moteur fait 36 lancements de
+512 groupes. Depuis la mesure 82, la géométrie et le volume sont ceux du moteur. Il restait un second
+décalage, plus fin : la sonde tourne dans un régime **limité par la mémoire** — sa grille balaie un volume
+qui ne tient dans aucun cache —, où diviser les octets par deux paie plein pot. Bonne géométrie et bon
+volume ne garantissent pas le **bon facteur limitant**. C'est la leçon de méthode de ce chantier : un banc
+hors moteur doit reproduire ce qui *borne* le noyau, pas seulement ce qu'il *fait*.
+
+**Ce que ce résultat ferme.** Il explique d'un seul coup les trois refus du chantier, qui paraissaient
+indépendants :
+
+| Piste | Octets économisés | Temps gagné |
+|---|---|---|
+| Cache d'attention en 4 bits (mesure 83) | −47 % | −10,6 % |
+| Chemin des prompts pour 8 tokens (mesure 85) | recopie le cache | 1,64 fois plus lent |
+| La tuile de 2 tokens (ici) | −50 % | **0 %** |
+
+Aucune optimisation qui réduit les octets lus ne paie à la passe groupée. Le chantier « lire moins » est
+clos ; ce qui reste, s'il reste quelque chose, est du côté « calculer moins » ou « occuper mieux ».
+
+**Le code a été retiré.** Il est juste et compile, mais le garder derrière son témoin, comme on garde
+`GULLIVER_OLD_DECODE`, imposerait à tout futur changement de `attention_dec` — le noyau le plus chaud du
+moteur — de rester correct pour un chemin qui ne sert pas : un coût de maintenance permanent contre un gain
+nul. Les quatre fichiers sont revenus à leur état d'avant, et la non-régression est vérifiée (58,7 ms
+d'attention, aucune instance `_t2` dans le profil, justesse 8 sur 8). La structure exacte du noyau est
+décrite dans `logs/plan-partage-tokens.md`, si le facteur limitant changeait un jour de puce.
+
+**Ce qui est vérifié** : les temps, les débits et les contrôles de justesse ci-dessus, et la non-régression
+après retrait. **Ce qui ne l'est pas** : le comportement du noyau tuilé sur une passe de longueur impaire et
+sur un modèle à fenêtre glissante — ces deux cas n'ont pas été mesurés, le résultat principal rendant le
+chemin inutile avant d'y arriver.
+
+**Mac ou Windows** : propre au Mac (moteur Metal du fork). La leçon de méthode, elle, vaut partout : avant
+d'écrire une optimisation qui réduit les lectures, vérifier que le noyau visé est bien borné par ses
+lectures — le débit obtenu, comparé au plafond de la machine, le dit en une division.
+
 ### Bilan
 
 | Sur le M2, 8 fils, modèle 2B | Moteur d'origine | Avec les noyaux du fork |
 |---|---|---|
-| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; seul levier restant, lire moins d'octets (cache en 4 bits, environ −17 % sur le pas, non mesuré) |
+| Mac mini M5 Pro, Qwen3-4B Q4_K_M, pas d'écriture après 16 384 tokens : **où en est la marge** | non mesuré | **les deux postes sont au plafond de la mémoire** (mesure 82) : poids 9,73 ms à 256,7 Go/s et attention 7,76 ms à 96 % de ce que sa géométrie permet, pour un plafond de puce de 284 Go/s ; et **lire moins d'octets ne paie pas** : le cache en 4 bits rend −10,6 % pour −47 % d'octets (mesure 83) et une tuile de 2 tokens 0 % pour −50 % (mesure 86), la passe groupée étant bornée par le calcul |
 | Génération, question courte | environ 7 à 11 tokens/s | 49,4 à 49,6 tokens/s sur le GPU (changement 9) ; 39,7 à 40,8 sur le processeur (37 à 39 avec les changements 1 à 7, 33 à 37 avec 1 à 5) |
 | Prompt de 64 tokens | environ 8 à 13 tokens/s | 262 à 264 tokens/s sur le GPU (changement 10) ; 114 à 136 sur le processeur (38 à 50 avec les changements 1 à 3) |
 | Prompt de 512 tokens | pas mesuré | 418 à 422 tokens/s sur le GPU ; 217 à 224 sur le processeur (64 à 72 avec les changements 1 à 3) |

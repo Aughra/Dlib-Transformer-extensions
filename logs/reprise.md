@@ -4,6 +4,34 @@
 
 ## État actuel
 
+- **2026-12-09, au bout : la tuile ne gagne rien dans le moteur, le chantier « lire moins » est clos, et le
+  code est retiré.** Le noyau tuilé a été écrit (patron `attention_dec<REP, HD, TOK>`, longueur, borne et
+  masque par token, chargement croisé des requêtes, sorties dispersées, huit instances `_t2`, grille divisée
+  par deux, témoin `GULLIVER_ATT_TOK`), il est **juste** — contrôle de justesse 8 positions sur 8, logits à
+  0,1258 % dans les quatre lancements — et il **ne gagne rien** : **+3,5 %** à 2 048 de contexte (6,470 et
+  6,474 ms contre 6,254 et 6,254), écart **nul** à 16 384 (60,81 puis 56,96 contre 61,01 puis 57,78, la
+  dérive de la machine entre les deux séries, 5 %, dépassant l'écart entre les variantes). **Le calcul des
+  octets explique tout** : à 16 384, le noyau d'aujourd'hui lit 9,66 Go par passe en 57,8 ms (**167 Go/s**)
+  et la tuile 4,83 Go en 57,0 ms (**85 Go/s**) — elle divise la lecture par deux et met le même temps, donc
+  l'attention de la passe groupée est bornée par le **calcul**, pas par la lecture, et le plafond de la puce
+  (276 à 291 Go/s) n'est atteint dans aucun des deux cas. **La sonde avait la bonne géométrie et le bon
+  volume, mais pas le bon facteur limitant** : sa grille balaie un volume qui ne tient dans aucun cache,
+  régime borné par la mémoire où diviser les octets par deux paie plein pot. Leçon de méthode : un banc hors
+  moteur doit reproduire ce qui **borne** le noyau, pas seulement ce qu'il fait — et le débit obtenu, comparé
+  au plafond de la machine, le dit en une division. **Ce résultat ferme les trois refus du jour d'un seul
+  coup** : cache 4 bits (−47 % d'octets → −10,6 %), chemin des prompts (recopie le cache → 1,64× plus lent),
+  tuile (−50 % → 0 %). **Aucune optimisation qui réduit les octets lus ne paie à la passe groupée.** Code
+  retiré (les quatre fichiers du moteur sont revenus à leur état committé) : le garder derrière son témoin
+  aurait imposé à tout futur changement de `attention_dec`, le noyau le plus chaud du moteur, de rester
+  correct pour un chemin inutile ; sa structure exacte est décrite dans `logs/plan-partage-tokens.md` si le
+  facteur limitant changeait un jour de puce. Non-régression vérifiée : 58,7 ms d'attention, aucune instance
+  `_t2` dans le profil, justesse 8/8. Pas de changement de version (aucun code livré). **Où reprendre** : le
+  chantier « lire moins » étant clos, la suite est du côté « **calculer moins** » ou « **occuper mieux** » —
+  à chercher dans le profil GPU d'une passe groupée, où l'attention occupe 74 % du temps à 167 Go/s, soit
+  59 % du plafond de lecture sans être bornée par lui ; la question à instruire d'abord est **ce qui** la
+  borne (occupation par la mémoire locale, latence des produits scalaires, nombre de groupes par cœur),
+  puisque aucune des trois pistes déjà fermées ne l'attaquait.
+
 - **2026-12-09 : Gulliver 9.1.6 — le chemin des prompts ne convient pas à une passe de 8 tokens (il recopie
   tout le cache), et il ne reste qu'une piste : la tuile.** Avant d'écrire un noyau, on a mesuré le chemin
   qui **existe déjà** : le moteur en a deux pour l'attention, choisis par la bascule `step = T <= 8`, et

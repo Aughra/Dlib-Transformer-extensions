@@ -107,7 +107,49 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
-## Le 9 décembre, tard : la tuile vaut −28,5 %, et ses trois surcoûts craints ne coûtent rien
+## Le 9 décembre, au bout : la tuile ne gagne rien dans le moteur, et le chantier « lire moins » se ferme
+
+Le noyau de la section suivante a été écrit dans le moteur, et il est **juste** : le contrôle de justesse du
+banc donne 8 positions sur 8 d'accord sur le token le plus probable, logits à 0,1258 %. Il ne gagne rien.
+Qwen3-4B Q4_K_M, passes de 8 tokens, deux séries alternées (`GULLIVER_ATT_TOK`), temps du noyau lus dans le
+profil GPU :
+
+| Contexte | Noyau d'aujourd'hui | La tuile | Écart |
+|---|---|---|---|
+| 2 048 | 6,254 et 6,254 ms | 6,470 et 6,474 ms | **+3,5 %** |
+| 16 384 | 61,01 puis 57,78 ms | 60,81 puis 56,96 ms | **nul** (la dérive de la machine, 5 %, dépasse l'écart) |
+
+Le calcul des octets dit pourquoi. Pour un contexte de 16 384, le noyau d'aujourd'hui lit 9,66 Go par passe
+en 57,8 ms, soit **167 Go/s** ; la tuile lit 4,83 Go — la moitié — en 57,0 ms, soit **85 Go/s**. Elle divise
+la lecture par deux et met le même temps : à la passe groupée, l'attention n'est pas limitée par la lecture
+du cache, elle est limitée par le **calcul**. Le plafond de la puce (276 à 291 Go/s) n'est atteint dans
+aucun des deux cas.
+
+**La sonde avait la bonne géométrie et le bon volume, mais pas le bon facteur limitant.** Sa grille balaie
+un volume qui ne tient dans aucun cache : elle tourne dans un régime borné par la mémoire, où diviser les
+octets par deux paie plein pot. C'est la leçon de méthode de la soirée : un banc hors moteur doit reproduire
+ce qui **borne** le noyau, pas seulement ce qu'il **fait** — et le débit obtenu, comparé au plafond de la
+machine, le dit en une division.
+
+Ce résultat explique d'un seul coup les trois refus de la soirée, qui paraissaient indépendants :
+
+| Piste | Octets économisés | Temps gagné |
+|---|---|---|
+| Cache d'attention en 4 bits | −47 % | −10,6 % |
+| Chemin des prompts pour 8 tokens | recopie le cache | 1,64 fois plus lent |
+| La tuile de 2 tokens | −50 % | **0 %** |
+
+**Le chantier « lire moins » est clos** ; ce qui reste, s'il reste quelque chose, est du côté « calculer
+moins » ou « occuper mieux ». Le code de la tuile a été retiré : le garder derrière son témoin imposerait à
+tout futur changement de `attention_dec`, le noyau le plus chaud du moteur, de rester correct pour un chemin
+qui ne sert pas. Non-régression vérifiée : 58,7 ms d'attention, aucune instance `_t2` dans le profil,
+justesse 8 sur 8. Détail : `logs/plan-partage-tokens.md`, mesure 86 des notes pour l'auteur.
+
+---
+
+## Le 9 décembre, tard : la tuile vaut −28,5 % **dans la sonde**, et ses trois surcoûts craints ne coûtent rien
+
+> Ce gain **ne s'est pas transporté dans le moteur** : voir la section au-dessus. La mesure ci-dessous reste exacte dans son régime, borné par la mémoire ; le noyau du moteur, lui, est borné par le calcul.
 
 Dernière mesure de la soirée, dans la sonde, avant d'écrire le noyau : la **tuile**, un groupe qui sert deux
 tokens au lieu d'un, donc 8 requêtes pour une lecture du cache. La mesure précédente avait chiffré le
