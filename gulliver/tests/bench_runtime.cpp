@@ -3,11 +3,15 @@
 /*
     Mesure le runtime du processeur sur un modèle :
 
-        bench_runtime model.gguf [threads] [prompt_tokens] [steps] [parallel] [f16|q8] [metal]
+        bench_runtime model.gguf [threads] [prompt_tokens] [steps] [parallel] [f16|q8] [metal] [draft]
 
     Indique le débit du prompt, le temps d'une étape de génération pour une seule séquence,
     et le débit des étapes qui font avancer plusieurs séquences ensemble, avec les clés et
-    valeurs en demi-précision (par défaut) ou sur 8 bits.  Avec "metal", les étapes de
+    valeurs en demi-précision (par défaut) ou sur 8 bits.  Avec draft > 1, mesure aussi une
+    passe de draft tokens d'une *même* séquence après le prompt, comme la vérification d'un
+    brouillon du décodage spéculatif : c'est la seule mesure qui dise ce qu'une passe de
+    plusieurs tokens coûte par rapport à autant de passes d'un token (chantier Vitesse,
+    2026-12-09).  Avec "metal", les étapes de
     génération tournent sur le GPU du Mac (cpu_runtime::set_gpu()), sa vérification étant
     faite avant les mesures (cpu_runtime::check_gpu()).
 */
@@ -35,7 +39,7 @@ int main(int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::printf("usage: bench_runtime model.gguf [threads] [prompt_tokens] [steps] [parallel] [f16|q8] [metal]\n");
+        std::printf("usage: bench_runtime model.gguf [threads] [prompt_tokens] [steps] [parallel] [f16|q8] [metal] [draft]\n");
         return 2;
     }
     const int threads = argc > 2 ? std::atoi(argv[2]) : static_cast<int>(std::thread::hardware_concurrency());
@@ -44,9 +48,10 @@ int main(int argc, char** argv)
     const long parallel = argc > 5 ? std::atol(argv[5]) : 4;
     const kv_format format = argc > 6 && std::string(argv[6]) == "q8" ? kv_format::q8 : kv_format::f16;
     const bool metal = argc > 7 && std::string(argv[7]) == "metal";
-    if (prompt < 1 || steps < 1 || parallel < 0)
+    const long draft = argc > 8 ? std::atol(argv[8]) : 0;
+    if (prompt < 1 || steps < 1 || parallel < 0 || draft < 0)
     {
-        std::printf("bench_runtime: prompt_tokens and steps must be at least 1, parallel at least 0\n");
+        std::printf("bench_runtime: prompt_tokens and steps must be at least 1, parallel and draft at least 0\n");
         return 2;
     }
 
@@ -57,7 +62,7 @@ int main(int argc, char** argv)
     const size_t per_token = 2 * static_cast<size_t>(cfg.n_layers) * static_cast<size_t>(cfg.n_kv_heads)
         * kv_row_bytes(format, cfg.head_dim);
     const size_t budget = std::max<size_t>(size_t(1) << 30, per_token * static_cast<size_t>(prompt + 2 * steps + 64
-        + parallel * (64 + steps) + 1024));
+        + parallel * (64 + steps) + draft * steps + prompt + 1024));
     cpu_runtime rt(file, cfg, pool, budget, 256, format);
     std::printf("%s\n", rt.description().c_str());
     std::unique_ptr<metal_device> gpu;
@@ -108,6 +113,40 @@ int main(int argc, char** argv)
     const double sms = since(t) / steps;
     std::printf("generation: %.2f ms per token, %.1f tokens/s\n", sms, 1000.0 / sms);
     rt.release_sequence(seq);
+
+    /*
+        Une passe de draft tokens d'une *même* séquence, après le même prompt : c'est la forme qu'a la
+        vérification d'un brouillon (décodage spéculatif), où un petit modèle propose draft tokens que le
+        grand vérifie d'un coup.  Le chiffre qui compte est le rapport au temps d'une passe d'un token
+        ci-dessus : s'il est bien inférieur à draft, la passe groupée partage son travail ; s'il en est
+        proche, elle ne partage rien et le décodage spéculatif ne peut presque rien gagner.
+    */
+    if (draft > 1)
+    {
+        const int d = rt.create_sequence();
+        rt.reserve_sequence(d, prompt + draft * steps + 1);
+        b.clear();
+        b.tokens = tokens;
+        b.segments.push_back({ d, 0, prompt });
+        b.logit_rows.push_back(prompt - 1);
+        rt.forward(b, logits);
+        t = clock_type::now();
+        for (long s = 0; s < steps; ++s)
+        {
+            b.clear();
+            for (long k = 0; k < draft; ++k)
+            {
+                b.tokens.push_back(static_cast<int>((s * 31 + k * 7 + 7) % cfg.vocab));
+                b.logit_rows.push_back(k);
+            }
+            b.segments.push_back({ d, 0, draft });
+            rt.forward(b, logits);
+        }
+        const double dms = since(t) / steps;
+        std::printf("draft pass, %ld tokens: %.2f ms per pass, %.2f ms per token, %.2f times a single-token"
+            " step\n", draft, dms, dms / draft, dms / sms);
+        rt.release_sequence(d);
+    }
 
     // Plusieurs séquences qui avancent ensemble, chacune après les premiers tokens du prompt (64 au plus) : un
     // prompt plus court ne doit pas être lu au-delà de sa fin.

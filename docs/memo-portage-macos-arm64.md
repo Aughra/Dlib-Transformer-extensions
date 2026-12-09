@@ -165,6 +165,20 @@ build/macos-gulliver/tests/engine_chat build/macos-gulliver/bin/engines/libgulli
 build/macos-gulliver/tests/bench_runtime build/models/Qwen3VL-2B-Instruct-Q4_K_M.gguf <fils> 64 16 2
 ```
 
+`bench_runtime` prend `model.gguf [fils] [tokens du prompt] [pas] [séquences] [f16|q8] [metal] [brouillon]`.
+Le dernier argument (depuis Gulliver 9.1.5) mesure une **passe de plusieurs tokens d'une même séquence**,
+comme la vérification d'un brouillon du décodage spéculatif, et donne son rapport au temps d'une passe d'un
+token : c'est la seule mesure qui dise si une passe groupée partage son travail. Exemple à long contexte,
+avec le profil des noyaux du GPU :
+
+```sh
+GULLIVER_GPU_PROFILE=20 build/macos-gulliver/tests/bench_runtime modele.gguf 6 16384 41 0 q8 metal 8
+```
+
+Avec `41` pas et un rapport tous les `20`, les deuxième et quatrième rapports sont **purs** (l'un ne
+contient que des passes d'un token, l'autre que des passes de huit) : sans cela le profil mélange le prompt,
+les étapes et les brouillons.
+
 **Noyaux NEON (2026-11-07).** Sur ARM64 avec les instructions de produit scalaire (`__ARM_FEATURE_DOTPROD`, présentes sur toutes les puces Apple), `qk_dot` prend pour Q4_K et Q6_K les noyaux de `engine/qkernels_neon.inc` (`vdotq_s32`). Ils calculent les mêmes sommes entières que les références, exactes quel que soit l'ordre, et finissent chaque bloc par la même expression : résultat identique au bit près (contrôle : 0 différence sur 12 000 produits contre `qk_dot_portable`, longueurs 256, 2 048 et 6 144 ; même réponse octet pour octet à température 0). Le moteur s'annonce `NEON+dotprod`. Mesures alternées le même jour, 8 fils, charge moyenne de 5 à 7 :
 
 | Programme | Essai | Version | Prompt | Génération | 2 séquences |

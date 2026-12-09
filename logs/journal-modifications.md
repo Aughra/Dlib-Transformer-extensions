@@ -1,3 +1,29 @@
+## 2026-12-09 — Gulliver 9.1.5 : mesurer une passe de plusieurs tokens d'une même séquence
+
+- **Quoi** : `tests/bench_runtime` prend un huitième argument, `draft`. Avec `draft > 1`, il lit le prompt
+  dans une séquence dédiée puis fait `steps` passes de `draft` tokens de **cette même** séquence, et affiche
+  le temps par passe, par token, et son **rapport au temps d'une passe d'un token**. Aucun outil ne le
+  faisait : l'ancien mode groupé fait avancer des séquences **parallèles**, qui ont chacune leur cache, et
+  `apprenti_runtime` part de prompts courts où l'attention est négligeable. C'est le préalable au chantier
+  du partage des lectures (mesure 84). **Première mesure**, Qwen3-4B Q4_K_M après 16 384 tokens, GPU,
+  charge 1,7 à 2,1 : une passe de 8 tokens **64,90 ms**, soit **3,11 fois** une passe d'un token (20,85 ms)
+  et 8,11 ms par token. Et dans les profils GPU **purs** (41 pas, un rapport tous les 20 : les deuxième et
+  quatrième rapports ne contiennent qu'un seul régime) : les produits par les poids partagent leur travail,
+  **×1,45** (9,914 → 14,388 ms, et ils passent aux accélérateurs neuronaux, `mv_nax_q4_K`), tandis que
+  l'attention ne partage rien, **×6,00** (7,795 → 46,739 ms) et occupe **73,5 %** de la passe. Le gisement
+  de la mesure 84 est donc confirmé dans le moteur, et son poids est bien plus grand qu'estimé.
+- **Fichiers** : `gulliver/tests/bench_runtime.cpp`, `gulliver/common/version.h`, `gulliver/CMakeLists.txt`,
+  `gulliver/web/openapi.json`, `gulliver/pseudalis/web/openapi.json`, `gulliver/web/changelog.md`,
+  `docs/memo-portage-macos-arm64.md` (usage et astuce des rapports purs), `logs/reprise.md`.
+- **Pourquoi** : la mesure 84 avait chiffré dans la sonde que servir 8 requêtes par lecture coûte 1,87 au
+  lieu de 8, mais rien dans le moteur ne permettait de vérifier ce que coûte vraiment une passe de plusieurs
+  tokens. Mesurer avant de changer le noyau.
+- **Étapes** : plan court (ajout de banc, sans effet sur le moteur) ; banc écrit et compilé ; deux mesures à
+  16 384 tokens (charge relevée) ; mémo mis à jour ; version 9.1.4 → 9.1.5 et section du changelog ; build
+  complet au vert (328 cibles), `test_openapi gulliver` *all checks passed* ; commit et push. Le test
+  complet n'a pas été relancé : le changement ne touche qu'un programme de mesure, aucun code du moteur ni
+  de la page.
+
 ## 2026-12-09 — Mesurer le coût d'une requête de plus à octets constants : le chantier du partage s'ouvre
 
 - **Quoi** : après l'abandon du cache en 4 bits, une dernière mesure dans la sonde, et c'est la seule de la

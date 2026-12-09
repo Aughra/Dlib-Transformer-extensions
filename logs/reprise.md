@@ -4,6 +4,25 @@
 
 ## État actuel
 
+- **2026-12-09 : Gulliver 9.1.5 — le banc manquant, et le gisement confirmé dans le moteur, bien plus gros
+  qu'estimé.** `bench_runtime` prend un huitième argument `draft` : avec `draft > 1`, il fait des passes de
+  `draft` tokens d'une **même** séquence après le prompt et donne leur rapport au temps d'une passe d'un
+  token (l'ancien mode groupé fait avancer des séquences **parallèles**, qui ont chacune leur cache ;
+  `apprenti_runtime` part de prompts courts où l'attention est négligeable). **Mesure**, Qwen3-4B Q4_K_M
+  après 16 384 tokens, GPU, charge 1,7 à 2,1 : une passe de 8 tokens **64,90 ms**, soit **3,11 fois** une
+  passe d'un token (20,85 ms), 8,11 ms par token. Et dans les profils GPU **purs** (41 pas, un rapport tous
+  les 20 : les 2e et 4e rapports ne contiennent qu'un régime) : **les poids partagent, ×1,45** (9,914 →
+  14,388 ms, et ils passent aux accélérateurs, `mv_nax_q4_K`), **l'attention ne partage rien, ×6,00**
+  (7,795 → 46,739 ms) et occupe **73,5 %** de la passe. **Où reprendre** : mesurer, sans écrire de noyau, si
+  le chemin des prompts bat huit lancements du chemin des étapes pour une passe de 8 tokens. Le chemin des
+  prompts a deux noyaux candidats, et le second est le plus prometteur : `attention_mtile` (tuiles, partage
+  les lignes entre les tokens) et surtout **`attention_flat`**, qui tourne sur les **accélérateurs
+  neuronaux** — exactement ce qui fait que les poids, eux, ne coûtent que 1,45 fois. Il faut pour cela un
+  témoin d'environnement sur la bascule `step = T <= metal_device::max_tokens` (`cpu_runtime_metal.cpp`,
+  lignes 468 et 884), **en vérifiant d'abord que les tampons du chemin prompt tolèrent T ≤ 8** (ligne 378 :
+  `T` y est arrondi à 32 au-delà de `max_tokens`). Si la mesure confirme, le chantier est de router les
+  passes de plusieurs tokens vers ce chemin plutôt que d'écrire une tuile dans `attention_dec`.
+
 - **2026-12-09, fin de soirée : le chantier qui s'ouvre — une passe de plusieurs tokens relit le cache une
   fois par token, et le partage coûterait 1,87 au lieu de 8.** Conséquence logique des deux mesures
   précédentes : si le noyau est limité par l'**occupation** et non par les octets, alors en retirer des

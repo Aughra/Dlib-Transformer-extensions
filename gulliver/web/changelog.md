@@ -2,6 +2,19 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.1.5
+
+### Mesures
+
+- Le banc du moteur (`tests/bench_runtime`) mesure une **passe de plusieurs tokens d'une même séquence**,
+  comme la vérification d'un brouillon du décodage spéculatif, et donne son rapport au temps d'une passe
+  d'un token. Aucun outil ne le faisait : l'ancien mode groupé fait avancer des séquences **parallèles**,
+  qui ont chacune leur cache. La mesure est le préalable au chantier suivant.
+- Première mesure, Qwen3-4B Q4_K_M après 16 384 tokens, sur le GPU : une passe de 8 tokens prend 64,9 ms,
+  soit **3,11 fois** une passe d'un token (20,85 ms) et 8,11 ms par token. Dans le détail des noyaux, les
+  produits par les poids partagent leur travail (**1,45 fois**, par les accélérateurs neuronaux) mais
+  l'attention ne le partage pas (**6,00 fois**, 46,7 ms) et occupe **73,5 %** de la passe.
+- Aucun changement du moteur ni de la page : le programme de mesure seul.
 ## 9.1.4
 
 ### Performances
