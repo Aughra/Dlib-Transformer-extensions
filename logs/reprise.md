@@ -4,6 +4,29 @@
 
 ## État actuel
 
+- **2026-12-10 : travail arrêté à la demande de l'humain, reprise prévue le mardi 15 ou le mercredi 16
+  décembre 2026** (« je n'ai plus bcp de jetons, on continuera à la réinit de mardi » ; « arrête toi, on
+  continuera mercredi prochain »). **Ne rien ouvrir d'ici là.**
+  **Une décision l'attend, à ne pas trancher soi-même** : la dernière étape du morceau 9 (brancher le
+  prompt que le service sait désormais assembler). Trois chemins lui ont été soumis, il n'a pas
+  répondu :
+    - **A** (conseillé) une route qui rend la liste de messages déjà ajustée, la page gardant la boucle
+      de l'agent, l'annulation et l'affichage : quelques lignes de la page, risque faible, et le code
+      porté se met à servir ;
+    - **B** la route de chat assemble et ajuste elle-même depuis la base : chantier fini d'un coup, mais
+      cela touche la génération, le cœur de son usage ;
+    - **C** on s'arrête là, et alors retirer les 1 155 lignes de `host/prompt.cpp`, plutôt que de garder
+      deux calculs jumeaux que rien n'oblige à rester d'accord.
+  **Pourquoi la question lui est posée** : il a demandé le 2026-12-10 d'où venaient « ces étapes et ce
+  morceau 9 ». Réponse établie : le **chantier** est de lui (2026-11-27, « vider JS du browser »), le
+  **découpage en neuf morceaux** est de l'agent (inventaire du 2026-11-28), et les **étapes du morceau
+  9** aussi (`logs/plan-prompt-service.md`, 2026-12-10). Sa consigne du 2026-11-17 (« tu continues tout
+  le projet sans t'arrêter ») reste en vigueur mais **n'a pas été reconfirmée** pour la suite : il a
+  répondu « arrête toi » à la question de la façon de travailler. **Lui redemander à la reprise.**
+  **Son service tourne** : agent `fr.fork.gulliver.service` installé, service relancé par lui, 200 en
+  local sur 8444, `gulliver.tortuetech.com` à 302 (plus de 502) ; ses modèles rechargés au démarrage.
+  Rien à faire pour qu'il s'en serve d'ici là.
+
 - **2026-12-10 : le service a un agent qui le lance et le relance (hors version).** L'humain a eu un
   **502** sur `gulliver.tortuetech.com` : le service était arrêté depuis le 2026-12-08 à 3 h 23 — son
   propre arrêt, qu'il a confirmé — et **rien** ne le relançait. `macos/service/install.sh` installe
