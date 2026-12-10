@@ -34,30 +34,30 @@
     3. Garnir sa propre bibliothèque des référentiels **seulement s'il le demande** : le corpus n'a été
        indexé que dans des services d'essai.
 
-- **2026-12-10 : le travail avait été arrêté à sa demande, puis il a redemandé du travail le même jour**
-  (les quatre points de la recherche, ci-dessus). L'arrêt portait sur le chantier du prompt, pas sur tout :
-  reprise du chantier prévue le mardi 15 ou le mercredi 16
-  décembre 2026** (« je n'ai plus bcp de jetons, on continuera à la réinit de mardi » ; « arrête toi, on
-  continuera mercredi prochain »). **Ne pas rouvrir le morceau 9 d’ici là.**
-  **Une décision l'attend, à ne pas trancher soi-même** : la dernière étape du morceau 9 (brancher le
-  prompt que le service sait désormais assembler). Trois chemins lui ont été soumis, il n'a pas
-  répondu :
-    - **A** (conseillé) une route qui rend la liste de messages déjà ajustée, la page gardant la boucle
+- **2026-12-10 : l'arrêt est levé.** L'humain avait demandé d'arrêter et de reprendre le mardi 15 ou le
+  mercredi 16 décembre (« je n'ai plus bcp de jetons » ; « arrête toi, on continuera mercredi prochain »),
+  puis il a redemandé du travail le même jour (les quatre points de la recherche, ci-dessus), et enfin il
+  a dit : « j'enleve l'arret que je t'avais mis ». **Le travail reprend, le morceau 9 compris, sans
+  attendre mercredi.** Sa consigne du 2026-11-17 (« tu continues tout le projet sans t'arrêter ») est donc
+  de nouveau la règle.
+  **La dernière étape du morceau 9** (brancher le prompt que le service sait désormais assembler) : trois
+  chemins lui avaient été soumis, il n'a pas choisi, et l'arrêt levé rend la main à l'agent (règle de
+  CLAUDE.md : trancher soi-même les choix de conception et noter la raison). **Chemin retenu : A**, le
+  moins risqué des trois et celui qui fait servir le code porté.
+    - **A** (retenu) une route qui rend la liste de messages déjà ajustée, la page gardant la boucle
       de l'agent, l'annulation et l'affichage : quelques lignes de la page, risque faible, et le code
       porté se met à servir ;
     - **B** la route de chat assemble et ajuste elle-même depuis la base : chantier fini d'un coup, mais
-      cela touche la génération, le cœur de son usage ;
-    - **C** on s'arrête là, et alors retirer les 1 155 lignes de `host/prompt.cpp`, plutôt que de garder
-      deux calculs jumeaux que rien n'oblige à rester d'accord.
-  **Pourquoi la question lui est posée** : il a demandé le 2026-12-10 d'où venaient « ces étapes et ce
-  morceau 9 ». Réponse établie : le **chantier** est de lui (2026-11-27, « vider JS du browser »), le
-  **découpage en neuf morceaux** est de l'agent (inventaire du 2026-11-28), et les **étapes du morceau
-  9** aussi (`logs/plan-prompt-service.md`, 2026-12-10). Sa consigne du 2026-11-17 (« tu continues tout
-  le projet sans t'arrêter ») reste en vigueur mais **n'a pas été reconfirmée** pour la suite : il a
-  répondu « arrête toi » à la question de la façon de travailler. **Lui redemander à la reprise.**
-  **Son service tourne** : agent `fr.fork.gulliver.service` installé, service relancé par lui, 200 en
-  local sur 8444, `gulliver.tortuetech.com` à 302 (plus de 502) ; ses modèles rechargés au démarrage.
-  Rien à faire pour qu'il s'en serve d'ici là.
+      cela touche la génération, le cœur de son usage — écarté tant que A n'a pas fait la preuve du
+      calcul porté en service réel ;
+    - **C** retirer les 1 155 lignes de `host/prompt.cpp` — écarté : le code est prouvé identique à la
+      page sur 10 824 cas, le jeter serait perdre le travail au moment de l'employer.
+  **D'où viennent ces étapes** (il l'a demandé le 2026-12-10) : le **chantier** est de lui (2026-11-27,
+  « vider JS du browser »), le **découpage en neuf morceaux** est de l'agent (inventaire du 2026-11-28),
+  et les **étapes du morceau 9** aussi (`logs/plan-prompt-service.md`, 2026-12-10).
+  **Son service tourne** : agent `fr.fork.gulliver.service` installé, 200 en local sur 8444,
+  `gulliver.tortuetech.com` à 302 (plus de 502) ; ses modèles rechargés au démarrage. Il cherche
+  maintenant par le sens avec le tri fin (9.3.0).
 
 - **2026-12-10 : le service a un agent qui le lance et le relance (hors version).** L'humain a eu un
   **502** sur `gulliver.tortuetech.com` : le service était arrêté depuis le 2026-12-08 à 3 h 23 — son
