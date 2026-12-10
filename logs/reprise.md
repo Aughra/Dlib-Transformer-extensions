@@ -4,9 +4,41 @@
 
 ## État actuel
 
-- **2026-12-10 : travail arrêté à la demande de l'humain, reprise prévue le mardi 15 ou le mercredi 16
+- **2026-12-10 : la recherche dans les documents cherche désormais par le sens, avec le tri fin (9.3.0).**
+  Travail en cours, à la demande de l'humain (« donc fait tout ca » + quatre points : charger un corpus
+  réel, activer `rag_rerank`, un cross-encoder, Qwen3-Embedding-4B ; « et la bib des docs sera dans
+  `~/ressources-tortuetech/referentiels/<fichier>` »). Plan et ses relectures :
+  `logs/plan-recherche-documents.md`.
+  **Fait** : (1) `rag_rerank` activé sur son service ; (2) le corpus réel téléchargé — douze documents,
+  10,9 Mo, dans `~/ressources-tortuetech/referentiels/` avec son `index.json` (titre, URL, licence,
+  langue, taille, SHA-256) ; (3) le banc `test_rag` étendu (`--corpus`, `--questions`, `--embedder`), car
+  **il existait déjà** et il ne lui manquait que le corpus ; (4) les deux corpus mesurés, et les réglages
+  par défaut changés en conséquence : `rag_engine` de `hybrid` à `dense`, `rag_rerank` de `false` à
+  `true`, dans `settings.h`, dans les réglages conseillés de la page, et appliqués à son service (sans
+  redémarrage).
+  **Les chiffres qui tranchent** (référentiels, 120 questions en français) : `dense` + tri fin donne 0,76
+  de rappel à 6 extraits et 0,60 de rang réciproque, contre 0,55 et 0,26 pour l'ancien défaut. Le tri fin
+  vaut à lui seul +0,24 à +0,32 de rang réciproque, sur les deux corpus : c'était le plus gros gain de la
+  recherche, et il était éteint. `lexical` tombe à 0,37 sur ce corpus, parce qu'une question en français
+  ne partage presque aucun mot avec un document en anglais : c'est sa part dans la fusion qui tirait
+  `hybrid` vers le bas.
+  **À faire, dans cet ordre** :
+    1. **Qwen3-Embedding-4B** : le fichier est **déjà téléchargé et vérifié**
+       (`build/bench/rag/modeles/Qwen3-Embedding-4B-Q8_0.gguf`, 4 279 660 224 octets, sha256
+       `b60ae5ce2dd6a0b77f82cadf21def1f310a3e10cde380ad0081b07a9d416949d`, révision `f4602530` du dépôt
+       `Qwen/Qwen3-Embedding-4B-GGUF`, 2 560 dimensions). Le mesurer contre le 0.6B avec
+       `test_rag --embedder`, sur les deux corpus, en alternance ; ne le garder que s'il gagne.
+    2. **Le cross-encoder** : **Qwen ne publie aucun GGUF de son reranker** (seuls des dépôts tiers en
+       proposent). Convertir les poids officiels avec l'outil de préparation des modèles, ou poser la
+       question à l'humain : un GGUF d'inconnu dans son service est sa décision, pas la mienne.
+    3. Garnir sa propre bibliothèque des référentiels **seulement s'il le demande** : le corpus n'a été
+       indexé que dans des services d'essai.
+
+- **2026-12-10 : le travail avait été arrêté à sa demande, puis il a redemandé du travail le même jour**
+  (les quatre points de la recherche, ci-dessus). L'arrêt portait sur le chantier du prompt, pas sur tout :
+  reprise du chantier prévue le mardi 15 ou le mercredi 16
   décembre 2026** (« je n'ai plus bcp de jetons, on continuera à la réinit de mardi » ; « arrête toi, on
-  continuera mercredi prochain »). **Ne rien ouvrir d'ici là.**
+  continuera mercredi prochain »). **Ne pas rouvrir le morceau 9 d’ici là.**
   **Une décision l'attend, à ne pas trancher soi-même** : la dernière étape du morceau 9 (brancher le
   prompt que le service sait désormais assembler). Trois chemins lui ont été soumis, il n'a pas
   répondu :

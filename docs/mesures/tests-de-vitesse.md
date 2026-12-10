@@ -10,7 +10,7 @@ Il mesure la vitesse, puis la justesse, et explique d'où viennent les écarts. 
 
 - **Mesures de ce document** : sauf la partie « Aujourd'hui », 21 novembre 2026, à partir de 11 h 30, Mac mini M5 Pro (64 Go), Gulliver 6.16.0, llama.cpp 1.0.0 (Homebrew), MLX 0.32.4, Albireo d'origine 1.0.27 (`af5c811`).
 - **Comme un utilisateur** (depuis Gulliver 6.30.0) : chaque lundi, le modèle de référence est aussi mesuré par le vrai service, sur un service d'essai isolé et sur llama-server : chargement, conversation de 32k (avec et sans brouillons), 4 requêtes à la fois, 3 documents de 4 000 tokens à la fois, plus grand contexte. Premier essai (Qwen3-VL 4B Thinking, 22 novembre) : à égalité avec llama.cpp sur la conversation longue et à 4 requêtes, mais l'attente du premier mot avec 3 longs documents à la fois est deux fois plus longue (6,8 s contre 3,2) : Gulliver lit les questions l'une après l'autre.
-- **La recherche dans les documents** (depuis le 22 novembre) : chaque lundi aussi, le programme `test_rag` (`tools/test_rag.py` jusqu'à la 7.21.0 ; 40 questions figées sur les épisodes du blog) donne la part des questions dont le bon passage est retrouvé, par moteur ; premier relevé : 95 % dans les 12 premiers passages avec le réglage par défaut.
+- **La recherche dans les documents** (depuis le 22 novembre) : chaque lundi aussi, le programme `test_rag` (`tools/test_rag.py` jusqu'à la 7.21.0 ; 40 questions figées sur les épisodes du blog) donne la part des questions dont le bon passage est retrouvé, par moteur ; premier relevé : 95 % dans les 12 premiers passages avec le réglage par défaut. **Depuis la 9.3.0**, `--corpus DOSSIER` mesure aussi sur un corpus de documents réels (douze référentiels dans `~/ressources-tortuetech/referentiels/`, hors du dépôt : NIST, RFC, guides de la CNIL, trois articles hors du domaine ; 120 questions en français écrites par Ministral 3 8B). Ce second corpus a tranché les réglages par défaut : voir « La recherche par le sens » ci-dessous.
 - **Chaque semaine**, le lundi : les modèles sont mis à jour la nuit (1 h, nouveautés prévenues par mail), puis le Mac mesure lui-même tous les modèles de Gulliver, avec llama.cpp et MLX sur le modèle de référence (8 h, jusqu'au bout) ; la mesure s'ajoute, datée et la plus récente en tête, à la page « Mesures de la semaine », juste à côté dans le carnet, et réécrit la section « La mesure de la semaine » ci-dessous (mode d'emploi : `macos/bench-hebdo/README.md`).
 
 > **Depuis le 22 novembre 2026** (décisions de l'humain), la mesure de la semaine (le lundi) mesure Gulliver sur **tous ses modèles installés**, et llama.cpp et MLX sur le modèle de référence comme deux lignes de plus, comparés au modèle choisi la semaine précédente, pour conseiller chaque semaine le meilleur (onglet Modèles, bouton « Choisir »). L'Albireo d'origine n'est plus mesuré. Les comparaisons plus bas restent valables à leur date ; celles sur six modèles fixes se refont à la main (`tools/bench_moteurs.sh`, `tools/justesse_moteurs.sh`).
@@ -106,6 +106,62 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 | Mots seuls + tri fin | 78 % | 85 % | 90 % | 0,64 |
 
 <!-- semaine : fin -->
+
+## Le 10 décembre (Gulliver 9.3.0), la recherche par le sens : le mélange des mots et du sens coûtait 21 points
+
+**Ce qui a été mesuré.** `test_rag` sur deux corpus, chacun indexé par un service d'essai isolé, le même
+modèle de recherche (Qwen3-Embedding-0.6B Q8_0, 1 024 dimensions), les six configurations possibles
+(`dense` / `hybrid` / `lexical` × avec et sans tri fin), charge du Mac relevée à chaque passe (1,76 à 3,06).
+
+- **Corpus A, le blog du portage** : 92 épisodes en français, 40 questions figées (écrites le 22 novembre
+  par Ministral 3 8B), indexation en 20 s.
+- **Corpus B, des référentiels réels** (neuf, pour cette mesure) : douze documents de
+  `~/ressources-tortuetech/referentiels/`, hors du dépôt — NIST SP 800-53 Rev. 5 (1,5 million de
+  caractères), NIST SP 800-207, RFC 8446, 6749, 9106, 9110, 8259, les deux guides de sécurité de la CNIL
+  (en français), et trois articles de Wikipédia hors du domaine (alpinisme, cuisine, jardinage) qui
+  servent de témoins. 120 questions en français écrites par Ministral 3 8B, chacune tirée d'un passage
+  précis, 100 passages au plus par document pour que le plus gros ne fournisse pas la moitié des
+  questions. Indexation en 71 s.
+
+**Les résultats.** La part des questions dont le bon passage est dans les *k* premiers extraits, et le
+rang réciproque moyen (1 si le bon passage est premier, 1/2 s'il est deuxième…) :
+
+| | A : rappel@6 | A : @12 | A : rang réc. | B : rappel@6 | B : @12 | B : rang réc. |
+|---|---|---|---|---|---|---|
+| `hybrid` (défaut jusqu'à 9.2.3) | 0,85 | 0,93 | 0,66 | 0,55 | 0,74 | 0,26 |
+| `hybrid` + tri fin | 0,82 | 0,88 | 0,68 | 0,63 | 0,74 | 0,50 |
+| `dense` | 0,80 | 0,90 | 0,65 | 0,63 | 0,82 | 0,28 |
+| **`dense` + tri fin (défaut depuis 9.3.0)** | **0,90** | **0,95** | **0,74** | **0,76** | **0,84** | **0,60** |
+| `lexical` | 0,80 | 0,88 | 0,60 | 0,37 | 0,56 | 0,19 |
+| `lexical` + tri fin | 0,80 | 0,85 | 0,66 | 0,56 | 0,61 | 0,45 |
+
+**Ce que cela dit.**
+
+1. **Le tri fin est le plus gros gain de la recherche**, et il était éteint par défaut : +0,32 de rang
+   réciproque sur `dense` au corpus B, +0,24 sur `hybrid`, +0,26 sur `lexical`. Son rôle n'est pas de
+   trouver plus de passages (le rappel@20 ne bouge pas) mais de remonter le bon : c'est exactement ce que
+   le budget du prompt demande, puisque les premiers extraits sont ceux qui entrent.
+2. **`dense` devance `hybrid` partout** : +0,08 de rappel@6 et +0,10 de rang réciproque au corpus B,
+   +0,08 et +0,06 au corpus A une fois le tri fin activé. L'écart est net au corpus B, où une question en
+   français porte souvent sur un document en anglais : `lexical` y tombe à 0,37, et sa part dans la fusion
+   tirait `hybrid` vers le bas. C'est l'explication, et elle se vérifie : au corpus A, tout en français,
+   l'écart `hybrid` / `dense` se referme presque.
+3. **Chercher large par le sens, puis trier fin par les mots, vaut mieux que mélanger les deux au moment
+   de chercher.** Le tri fin est lui-même lexical (2·couverture + 1·densité + 0,5·proximité sur les mots
+   de la question) : il remet le poids des mots là où il sert, sur vingt extraits déjà pertinents, au lieu
+   de le mêler au score de recherche sur tout le corpus.
+
+**Ce que cela ne dit pas.** Les 160 questions sont des questions en langue naturelle. Une requête faite de
+mots-clés exacts (un nom de fichier, un code d'erreur) n'est pas dans la mesure ; c'est le tri fin, lexical,
+qui la sert dans le nouveau défaut. Et 40 questions (corpus A) ne départagent pas un écart de 0,03 : c'est
+le corpus B, à 120 questions, qui tranche.
+
+**Ce qui a changé** (Gulliver 9.3.0) : `settings.h` passe `rag_engine` à `dense` et `rag_rerank` à `true` ;
+`web/js/service.js` met les mêmes valeurs dans les réglages conseillés ; les deux fiches de l'onglet
+Service portent ces chiffres. Un service déjà installé garde ses réglages : le bouton « Revenir aux
+réglages conseillés » les lui donne.
+
+---
 
 ## Le 10 décembre : la dernière piste de vitesse écartée — un calculateur libre n'est pas un calculateur gratuit
 

@@ -2,6 +2,43 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.3.0
+
+### Accès et documents
+
+- **La recherche dans les documents change de réglages par défaut**, sur mesure : elle cherche désormais
+  **par le sens** (et non plus par les mots et le sens mêlés), et son **tri fin est activé**. Ces deux
+  valeurs sont aussi celles que le bouton « Revenir aux réglages conseillés » remet. Un service déjà
+  installé garde les réglages qu'il a : le changement se prend par ce bouton, ou dans l'onglet Service.
+- La mesure, faite le 10 décembre 2026 sur deux corpus, est sans ambiguïté. Sur douze référentiels réels
+  (NIST, RFC, guides de la CNIL, trois articles hors du domaine) et 120 questions en français :
+
+  | Recherche | Bon passage dans les 6 premiers | dans les 12 | Rang réciproque |
+  |---|---|---|---|
+  | Mots et sens (ancien défaut) | 55 % | 74 % | 0,26 |
+  | Mots et sens + tri fin | 63 % | 74 % | 0,50 |
+  | Sens seul | 63 % | 82 % | 0,28 |
+  | **Sens seul + tri fin (nouveau défaut)** | **76 %** | **84 %** | **0,60** |
+  | Mots seuls | 37 % | 56 % | 0,19 |
+
+- Deux raisons à cet écart. D'abord, la recherche par les mots ne franchit pas la barrière des langues :
+  une question en français sur un document en anglais ne partage presque aucun mot avec lui, et le mélange
+  des deux méthodes tirait la bonne réponse vers le bas. Ensuite, le tri fin, lui, travaille sur les
+  extraits déjà trouvés : il y remet le poids des mots de la question, là où il est utile. Chercher large
+  par le sens, puis trier fin par les mots, vaut mieux que mélanger les deux au moment de chercher.
+- Le même classement se retrouve sur le second corpus (les 92 épisodes du blog du portage, 40 questions,
+  tout en français) : sens seul avec tri fin y donne 90 % dans les 6 premiers extraits, contre 82 % pour
+  l'ancien défaut.
+
+### Interne
+
+- Le banc de la recherche (`test_rag`) sait mesurer sur **un corpus de documents réels** à la place du
+  blog : `--corpus DOSSIER` lit tous les fichiers que la bibliothèque sait lire, PDF compris, par la même
+  extraction que le service ; `--questions N` ouvre le nombre de questions écrites ; `--embedder` mesure
+  un autre modèle d'embedding que celui livré. Les chiffres du corpus du blog sont inchangés au millième.
+
+---
+
 ## 9.2.3
 
 ### Interne

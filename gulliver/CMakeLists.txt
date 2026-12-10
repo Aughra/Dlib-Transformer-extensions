@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 9.2.3 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 9.3.0 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -355,9 +355,12 @@ if (GULLIVER_PROGRAMS)
    target_compile_options(bench_service PRIVATE ${GULLIVER_WARNINGS})
    # La justesse de la recherche dans les documents, sur un service d'essai (7.22.0, à la place de tools/test_rag.py) ;
    # la mesure du lundi s'en sert, d'où sa place dans bin/.
-   add_executable(test_rag tools/test_rag.cpp host/crypto.cpp host/tls_client.cpp host/tls_gate.cpp)
+   # Depuis 9.3.0, --corpus lit des documents réels avec le même extract_text() que le service (d'où doc_extract,
+   # son lecteur de PDF par PDFKit, et le ZIP des .docx).
+   add_executable(test_rag tools/test_rag.cpp host/crypto.cpp host/tls_client.cpp host/tls_gate.cpp
+      host/doc_extract.cpp host/doc_extract_pdf.cpp)
    gulliver_uses_swift(test_rag)
-   target_link_libraries(test_rag PRIVATE gulliver_common gulliver_httplib)
+   target_link_libraries(test_rag PRIVATE gulliver_common gulliver_httplib ZLIB::ZLIB icucore "-framework PDFKit" "-framework Quartz" "-framework CoreFoundation")
    target_compile_options(test_rag PRIVATE ${GULLIVER_WARNINGS})
    # Le surveillant du Mac, lancé en continu par launchd (7.24.0, à la place de tools/surveillant.py) ; dans bin/, il
    # est parmi les programmes protégés.

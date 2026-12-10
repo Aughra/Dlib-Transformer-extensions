@@ -1,3 +1,62 @@
+## 2026-12-10 — Mesurer la recherche sur un corpus réel, et en tirer les réglages (9.3.0)
+
+- **Quoi** : trois choses, dans l'ordre où elles se sont imposées.
+  1. **Un corpus de documents réels**, dans `~/ressources-tortuetech/referentiels/` (hors du dépôt, le
+     dossier que l'humain a choisi) : douze documents, 10,9 Mo, avec un `index.json` qui donne pour chacun
+     le titre, l'URL, la licence, la langue, la taille et le SHA-256. Sept sur la cybersécurité (NIST SP
+     800-53 Rev. 5 et 800-207, RFC 8446, 6749, 9106, les deux guides de la CNIL en français), deux
+     techniques (RFC 9110, 8259) et trois témoins hors du domaine en français (articles de Wikipédia sur
+     l'alpinisme, la cuisine et le jardinage), pour voir si la recherche sait les écarter.
+  2. **Le banc de la recherche sait mesurer sur un corpus de fichiers** : `test_rag --corpus DOSSIER` lit
+     tous les fichiers que la bibliothèque sait lire, PDF compris, par le même `extract_text()` que
+     l'ingestion du service ; `--questions N` ouvre le nombre de questions que `--generate` écrit ;
+     `--embedder FICHIER.gguf` mesure un autre modèle d'embedding que celui livré.
+  3. **Les réglages par défaut de la recherche changent, sur mesure** : `rag_engine` passe de `hybrid` à
+     `dense`, et `rag_rerank` de `false` à `true`, dans `settings.h` comme dans les réglages conseillés de
+     la page. Appliqué aussi au service de l'humain (`PUT /gulliver/v1/settings`, sans redémarrage).
+- **Fichiers** : `gulliver/tools/test_rag.cpp` (+170 lignes : `files_corpus`, `flatten`, `chunks`,
+  `doc_name`, les trois options), `gulliver/CMakeLists.txt` (le banc est lié à `doc_extract` et
+  `doc_extract_pdf`, donc à ZLIB, PDFKit et Quartz), `gulliver/host/settings.h`,
+  `gulliver/web/js/service.js` (réglages conseillés), `gulliver/web/js/service_documents.js` (les deux
+  fiches, avec les chiffres), `gulliver/common/version.h` + `gulliver/CMakeLists.txt` + les deux
+  `openapi.json` (9.3.0), `gulliver/web/changelog.md`, `docs/mesures/tests-de-vitesse.md` (nouvelle
+  section du 10 décembre), `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`,
+  `docs/securite-anssi-pa-119.md` (R5), `CLAUDE.md`, `logs/plan-recherche-documents.md`, `logs/reprise.md`.
+- **Pourquoi** : l'humain a demandé les quatre points (charger un corpus réel, activer `rag_rerank`, un
+  cross-encoder, Qwen3-Embedding-4B). Le plan prévoyait d'écrire un banc de mesure ; il existait déjà
+  (`tools/test_rag.cpp`, 729 lignes, rappel et rang réciproque sur six configurations). Il ne manquait que
+  le corpus réel. Et sans mesure, activer `rag_rerank` était un acte de foi : la mesure a montré que
+  c'était le bon choix, mais pour une raison bien plus forte que prévu, et qu'un autre réglage, non
+  demandé, pesait davantage encore.
+- **Les chiffres**, deux corpus, même modèle de recherche (Qwen3-Embedding-0.6B Q8_0), six configurations :
+
+  | | blog, rappel@6 | blog, rang réc. | référentiels, rappel@6 | référentiels, rang réc. |
+  |---|---|---|---|---|
+  | `hybrid` (ancien défaut) | 0,85 | 0,66 | 0,55 | 0,26 |
+  | `hybrid` + tri fin | 0,82 | 0,68 | 0,63 | 0,50 |
+  | `dense` | 0,80 | 0,65 | 0,63 | 0,28 |
+  | **`dense` + tri fin (nouveau défaut)** | **0,90** | **0,74** | **0,76** | **0,60** |
+  | `lexical` | 0,80 | 0,60 | 0,37 | 0,19 |
+
+  Le tri fin vaut de +0,24 à +0,32 de rang réciproque : c'était le plus gros gain de la recherche, et il
+  était éteint. `dense` devance `hybrid` partout, et de loin sur les référentiels, parce qu'une question
+  en français ne partage presque aucun mot avec un document en anglais : `lexical` y tombe à 0,37, et sa
+  part dans la fusion tirait `hybrid` vers le bas. Chercher large par le sens puis trier fin par les mots
+  vaut mieux que mélanger les deux au moment de chercher — et le tri fin étant lui-même lexical, les
+  requêtes faites de mots exacts restent servies.
+- **Étapes** : dossier créé et corpus téléchargé fichier par fichier, chacun vérifié au-delà de son code
+  HTTP (`%PDF-` en tête, taille plausible, pas de HTML déguisé) ; `index.json` écrit ; le banc étendu puis
+  compilé ; `--tirage` passé trois fois pour corriger le découpage (les PDF ne rendaient aucun passage,
+  les extraits contenaient des fins de ligne, un document fournissait la moitié du pool) ; 120 questions
+  écrites par Ministral 3 8B ; les deux mesures ; non-régression du corpus du blog vérifiée **identique au
+  millième** ; version 9.3.0 ; tout le projet recompilé ; test de la page 164 contrôles 0 échec ; banc et
+  test complet relancés ; réglage appliqué au service de l'humain.
+- **Ce qui n'a pas marché, et qu'il faut savoir** : quatre sources françaises ne se téléchargent pas par
+  `curl` — EUR-Lex répond 202 avec 0 octet (protection anti-robot), l'ANSSI rend un faux PDF de 212 octets
+  en HTML, et deux chemins de la CNIL étaient obsolètes (404). Le guide de la CNIL a été trouvé à sa
+  nouvelle adresse. Et Qwen ne publie aucun GGUF de son reranker : l'étape du cross-encoder devra soit
+  convertir les poids officiels, soit s'en remettre à un dépôt tiers, ce qui est une décision de l'humain.
+
 ## 2026-12-10 — Faire lancer et relancer le service par un agent launchd
 
 - **Quoi** : `macos/service/install.sh` installe l'agent `fr.fork.gulliver.service`, qui lance le service

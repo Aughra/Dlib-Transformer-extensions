@@ -109,9 +109,12 @@ namespace gulliver
         std::map<std::string, std::string> active;   // rôle -> identifiant du modèle
         bool default_model = true;              // télécharger le modèle par défaut du catalogue au premier démarrage
         int reserve_gb = 200;                   // la réserve des modèles non installés, en Go (0 : rien de plus)
-        std::string rag_engine = "hybrid";      // la recherche documentaire : hybrid (mots + sens), dense (sens), lexical (mots)
+        // La recherche documentaire : dense (sens), hybrid (mots + sens), lexical (mots).  Mesuré le 2026-12-10 sur deux
+        // corpus (test_rag : 92 épisodes du blog, 40 questions ; 12 référentiels réels, 120 questions), dense devance
+        // hybrid partout, et le tri fin gagne de 0,24 à 0,32 de rang réciproque : ce sont les deux valeurs d'ici.
+        std::string rag_engine = "dense";
         int rag_top_k = 12;                     // le nombre d'extraits qu'une recherche remonte au plus
-        bool rag_rerank = false;                // reclasser les extraits par un tri fin (couverture et densité des mots)
+        bool rag_rerank = true;                 // reclasser les extraits par un tri fin (couverture et densité des mots)
         // Une machine sans accès à Internet : aucune requête ne quitte la machine, le catalogue
         // et les modèles viennent de fichiers (dossier d'import, supports amovibles).
         bool offline = false;

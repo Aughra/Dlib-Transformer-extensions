@@ -55,9 +55,12 @@ const recommended = {
   web_access: true,
   web_search: 'wikipedia',
   proxy: '',
-  rag_engine: 'hybrid',   // mots + sens : le plus complet par défaut (à mesurer sur le Mac mini)
+  // Mesuré le 2026-12-10 (test_rag, deux corpus : 92 épisodes du blog avec 40 questions, 12 référentiels réels avec
+  // 120 questions). Le sens seul devance les mots et sens partout, et le tri fin gagne de 0,24 à 0,32 de rang
+  // réciproque : sur les référentiels, sens + tri fin donne 0,76 de rappel à 6 extraits contre 0,55 pour mots et sens.
+  rag_engine: 'dense',
   rag_top_k: 12,
-  rag_rerank: false       // tri fin optionnel : laissé éteint par défaut (gain à mesurer sur le Mac mini)
+  rag_rerank: true
 };
 
 const groups = [

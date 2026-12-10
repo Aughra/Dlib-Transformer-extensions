@@ -5,10 +5,19 @@
     fork pour macOS, 2026-11-22).
 
         build/macos-gulliver/bin/test_rag [--json sortie.json] [--generate] [--models DOSSIER] [--tirage]
+                                         [--corpus DOSSIER] [--questions N] [--embedder FICHIER.gguf]
 
     Le corpus : les épisodes du blog du portage (blog/NN-*.md).  Les questions (tools/rag_questions.json) ont été
     écrites une fois par Ministral 3 8B à partir de passages tirés au hasard (--generate), puis figées : le test est le
     même chaque semaine.  Chaque question garde son épisode et un extrait du passage qui y répond.
+
+    --corpus DOSSIER (9.3.0) mesure sur un corpus de documents réels à la place du blog : tous les fichiers du dossier
+    que la bibliothèque sait lire (pdf, txt, md, csv, html, docx ; les .json du dossier sont les siens), chacun passé
+    par le même extract_text() que l'ingestion du service.  Ses questions vivent dans ce dossier
+    (DOSSIER/rag_questions.json), pour que les deux corpus se mesurent sans se mélanger.  --questions N ouvre le
+    nombre de questions que --generate écrit (40 par défaut, celui du jeu figé du blog) : un écart de rappel plus
+    petit que 1/N n'est pas mesurable.  --embedder FICHIER.gguf mesure un autre modèle d'embedding que celui que
+    Gulliver installe (pris dans --models, comme le sien) : c'est ainsi que se compare un modèle à un autre.
 
     Par le vrai service, mais un service d'essai isolé (port 18495, ses propres données dans build/rag-test, hors
     ligne, effacées à la fin), jamais celui de l'utilisateur : il reçoit par sa bibliothèque un clone (cp -c :
@@ -48,6 +57,7 @@
 #include "faux_smtp.h"
 #include "../common/json.h"
 #include "../common/platform.h"
+#include "../host/doc_extract.h"
 
 extern char** environ;
 
@@ -56,10 +66,17 @@ using gulliver::json;
 namespace
 {
     const int port = 18495;
-    const char* const embedder_file = "qwen3-embedding-0.6b.gguf";
+    // --embedder FICHIER (9.3.0) : le modèle d'embedding à mesurer, pris dans --models.  Par défaut celui que Gulliver
+    // installe (Qwen3-Embedding-0.6B) ; en donner un autre mesure ce que le changement de modèle fait gagner.
+    std::string embedder_file = "qwen3-embedding-0.6b.gguf";
     const char* const writer_file = "ministral-3-8b.gguf";
     // --vecteur-service (7.29.0) : la question part sans son vecteur, que le service calcule lui-même.
     bool vector_by_service = false;
+    // --corpus DOSSIER (9.3.0) : un corpus de documents réels à la place des épisodes du blog.  Les fichiers du
+    // dossier sont lus par extract_text() comme le service le ferait, et leurs questions vivent dans leur propre
+    // fichier, pour que les deux corpus se mesurent sans se mélanger.
+    std::string corpus_dir;
+    int question_count = 40;
     std::string root, work, home, service_program, questions_path;
     pid_t service_pid = -1;
     std::string token;
@@ -390,8 +407,94 @@ namespace
         std::string doc, name, text;
     };
 
+    // Les blancs d'un texte de --corpus, remis à plat : toute suite de blancs devient une seule espace, fins de ligne
+    // comprises.  Les documents réels ne sont pas écrits comme un épisode de blog (un paragraphe par ligne) : une RFC
+    // va à la ligne à 72 colonnes, et PDFKit rend une ligne par ligne vue.  Sans cette remise à plat, l'extrait qui
+    // reconnaît un passage contiendrait des fins de ligne et ne se retrouverait jamais dans ce que le service rend.
+    // Les frontières de paragraphe ne manquent pas : chunks() découpe à la fin des phrases, pas aux lignes vides.
+    // C'est ce texte-là qui est indexé, donc les deux côtés de la mesure voient le même : la remise à plat est en
+    // amont de la recherche, et ne la mesure pas.
+    std::string flatten(const std::string& text_utf8)
+    {
+        const std::u32string text = decode(text_utf8);
+        std::u32string out;
+        out.reserve(text.size());
+        for (size_t i = 0; i < text.size();)
+        {
+            if (!space(text[i])) { out += text[i++]; continue; }
+            while (i < text.size() && space(text[i])) ++i;
+            if (!out.empty()) out += U' ';
+        }
+        return encode(strip(out));
+    }
+
+    // Le nom du document : re.sub(r"[^a-z0-9-]", "-", nom.lower()) : un tiret par caractère écarté.
+    std::string doc_name(const std::string& stem)
+    {
+        std::string doc;
+        for (const char32_t c : decode(stem))
+        {
+            const char32_t l = (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c;
+            doc += ((l >= 'a' && l <= 'z') || (l >= '0' && l <= '9') || l == '-') ? static_cast<char>(l) : '-';
+        }
+        return doc;
+    }
+
+    // Le corpus de --corpus : les fichiers du dossier que la bibliothèque de Gulliver sait lire, chacun passé par le
+    // même extract_text() que l'ingestion du service (le PDF par PDFKit).  Les .json sont écartés, bien que la
+    // bibliothèque les lise : dans un dossier de corpus, ce sont ses propres fichiers (index.json, rag_questions.json).
+    std::vector<episode> files_corpus(const std::string& dir)
+    {
+        static const char* const kinds[] = { ".pdf", ".txt", ".md", ".csv", ".html", ".docx" };
+        std::vector<std::string> names;
+        if (DIR* d = opendir(dir.c_str()))
+        {
+            while (dirent* e = readdir(d))
+            {
+                const std::string n = e->d_name;
+                if (n.empty() || n[0] == '.') continue;
+                for (const char* k : kinds)
+                {
+                    const size_t len = std::strlen(k);
+                    if (n.size() > len && n.compare(n.size() - len, len, k) == 0) { names.push_back(n); break; }
+                }
+            }
+            closedir(d);
+        }
+        std::sort(names.begin(), names.end());
+        std::vector<episode> out;
+        for (const std::string& n : names)
+        {
+            std::string bytes;
+            if (!gulliver::read_file(gulliver::join_path(dir, n), bytes, 512u << 20))
+                throw std::runtime_error("cannot read " + n);
+            episode e;
+            e.name = n;
+            e.doc = doc_name(n.substr(0, n.rfind('.')));
+            try
+            {
+                e.text = gulliver::extract_text(n, bytes);
+            }
+            catch (const std::exception& x)
+            {
+                std::fprintf(stderr, "test_rag: %s écarté (%s)\n", n.c_str(), x.what());
+                continue;
+            }
+            if (e.text.size() < 2000)
+            {
+                std::fprintf(stderr, "test_rag: %s écarté (texte trop court : %zu octets)\n", n.c_str(), e.text.size());
+                continue;
+            }
+            e.text = flatten(e.text);
+            out.push_back(e);
+        }
+        if (out.empty()) throw std::runtime_error("aucun document lisible dans " + dir);
+        return out;
+    }
+
     std::vector<episode> corpus()
     {
+        if (!corpus_dir.empty()) return files_corpus(corpus_dir);
         const std::string dir = gulliver::join_path(root, "blog");
         std::vector<std::string> names;
         if (DIR* d = opendir(dir.c_str()))
@@ -411,21 +514,53 @@ namespace
         {
             episode e;
             e.name = n;
-            // re.sub(r"[^a-z0-9-]", "-", name[:-3].lower()) : un tiret par caractère écarté.
-            for (const char32_t c : decode(n.substr(0, n.size() - 3)))
-            {
-                const char32_t l = (c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c;
-                e.doc += ((l >= 'a' && l <= 'z') || (l >= '0' && l <= '9') || l == '-') ? static_cast<char>(l) : '-';
-            }
+            e.doc = doc_name(n.substr(0, n.size() - 3));
             if (!gulliver::read_file(gulliver::join_path(dir, n), e.text, 16u << 20)) throw std::runtime_error("cannot read " + n);
             out.push_back(e);
         }
         return out;
     }
 
+    // Les passages d'un document de --corpus : le texte entier, découpé en morceaux de 400 à 1 200 caractères, à la
+    // fin d'une phrase quand il y en a une (à défaut, entre deux mots).  Un document réel ne se découpe pas comme un
+    // épisode de blog : PDFKit rend une ligne par ligne vue, donc ses blocs sont trop courts pour être des passages,
+    // et un paragraphe de RFC remis à plat peut dépasser 1 200 caractères.  Un morceau n'est gardé que s'il est fait
+    // de prose : au moins 60 mots et plus de la moitié de lettres — de quoi écarter les tableaux de valeurs de test
+    // et les grammaires ABNF, dont on ne saurait tirer aucune question.
+    std::vector<std::u32string> chunks(const std::string& text_utf8)
+    {
+        const std::u32string text = decode(text_utf8);
+        std::vector<std::u32string> keep;
+        size_t from = 0;
+        while (from + 400 <= text.size())
+        {
+            const size_t limit = std::min(from + 1200, text.size());
+            size_t cut = std::u32string::npos;
+            for (size_t i = limit; i > from + 400; --i)
+                if (space(text[i - 1]) && i >= 2 && (text[i - 2] == U'.' || text[i - 2] == U'?' || text[i - 2] == U'!'))
+                { cut = i; break; }
+            if (cut == std::u32string::npos)
+                for (size_t i = limit; i > from + 400; --i)
+                    if (space(text[i - 1])) { cut = i; break; }
+            if (cut == std::u32string::npos) cut = limit;
+            const std::u32string p = strip(text.substr(from, cut - from));
+            from = cut;
+            size_t words = 0, letters = 0;
+            for (size_t i = 0; i < p.size(); ++i)
+            {
+                if (space(p[i])) { if (i && !space(p[i - 1])) ++words; continue; }
+                // Les lettres : l'alphabet latin, et tout ce qui est au-delà de l'ASCII (lettres accentuées comprises).
+                if ((p[i] >= U'a' && p[i] <= U'z') || (p[i] >= U'A' && p[i] <= U'Z') || p[i] >= 0x80) ++letters;
+            }
+            if (p.size() >= 400 && words >= 60 && letters * 2 > p.size()) keep.push_back(p);
+        }
+        return keep;
+    }
+
     // Les paragraphes de prose d'un épisode (ni titres, ni tableaux, ni code), de 400 à 1 200 caractères.
     std::vector<std::u32string> paragraphs(const std::string& text_utf8)
     {
+        if (!corpus_dir.empty()) return chunks(text_utf8);
         std::u32string text = decode(text_utf8);
         // re.sub(r"```.*?```", "", flags=re.S)
         for (size_t a; (a = text.find(U"```")) != std::u32string::npos;)
@@ -486,14 +621,28 @@ namespace
     {
         std::vector<item> pool;
         for (const episode& e : corpus())
-            for (const std::u32string& p : paragraphs(e.text)) pool.push_back({e.doc, e.name, p});
+        {
+            const std::vector<std::u32string> all = paragraphs(e.text);
+            // Un corpus de documents réels est très inégal : le NIST SP 800-53 (1,5 million de caractères) rend à lui
+            // seul plus de la moitié des passages des douze documents, et les questions ne porteraient presque que sur
+            // lui.  Chaque document n'en donne donc que 100 au plus, pris à pas régulier pour couvrir tout le document
+            // et non son début.  Le blog, lui, prend tout : ses épisodes sont de taille comparable.
+            const size_t cap = 100;
+            if (!corpus_dir.empty() && all.size() > cap)
+            {
+                for (size_t k = 0; k < cap; ++k) pool.push_back({e.doc, e.name, all[k * all.size() / cap]});
+                continue;
+            }
+            for (const std::u32string& p : all) pool.push_back({e.doc, e.name, p});
+        }
         python_random rng(seed);
         rng.shuffle(pool);
         return pool;
     }
 
-    // Les questions : n paragraphes tirés au hasard, une question écrite par le modèle pour chacun.
-    json generate(int n = 40, uint32_t seed = 7)
+    // Les questions : n paragraphes tirés au hasard (--questions, 40 par défaut : le jeu figé du blog en compte 40),
+    // une question écrite par le modèle pour chacun.
+    json generate(int n, uint32_t seed = 7)
     {
         const std::vector<item> pool = drawn_pool(seed);
         json out = json::array();
@@ -671,7 +820,7 @@ int main(int argc, char** argv)
     const std::string bin = gulliver::parent_path(gulliver::executable_path());    // build/macos-gulliver/bin
     root = gulliver::parent_path(gulliver::parent_path(gulliver::parent_path(bin)));
     std::string models_dir = gulliver::join_path(root, "build/gulliver-home/models"), json_path;
-    bool generating = false;
+    bool generating = false, tirage = false;
     for (int i = 1; i < argc; ++i)
     {
         const std::string a = argv[i];
@@ -679,22 +828,49 @@ int main(int argc, char** argv)
         else if (a == "--json" && i + 1 < argc) json_path = argv[++i];
         else if (a == "--generate") generating = true;
         else if (a == "--vecteur-service") vector_by_service = true;
-        else if (a == "--tirage")
-        {
-            // Les passages que tirerait --generate, dans l'ordre, sans service (pour vérifier le tirage).
-            for (const auto& it : drawn_pool(7)) std::printf("%s|%s\n", it.name.c_str(), snippet(it.p).c_str());
-            return 0;
-        }
+        else if (a == "--corpus" && i + 1 < argc) corpus_dir = argv[++i];
+        else if (a == "--embedder" && i + 1 < argc) embedder_file = argv[++i];
+        else if (a == "--questions" && i + 1 < argc) question_count = std::atoi(argv[++i]);
+        else if (a == "--tirage") tirage = true;
         else
         {
-            std::fprintf(stderr, "usage: test_rag [--json OUT] [--generate] [--models DIR] [--tirage] [--vecteur-service]\n");
+            std::fprintf(stderr, "usage: test_rag [--json OUT] [--generate] [--models DIR] [--tirage] "
+                "[--vecteur-service] [--corpus DOSSIER] [--questions N] [--embedder FICHIER.gguf]\n");
             return 2;
         }
+    }
+    if (question_count < 1 || question_count > 1000)
+    {
+        std::fprintf(stderr, "test_rag: --questions attend un nombre de 1 à 1000\n");
+        return 2;
+    }
+    if (tirage)
+    {
+        // Les passages que tirerait --generate, dans l'ordre, sans service (pour vérifier le tirage).  D'abord, par
+        // document, ce que l'extraction et le découpage ont rendu : un document sans passage ne peut porter aucune
+        // question, et c'est le premier contrôle d'un corpus neuf.
+        try
+        {
+            for (const episode& e : corpus())
+                std::printf("# %-52s %9zu caractères, %4zu passages\n", e.name.c_str(), decode(e.text).size(),
+                    paragraphs(e.text).size());
+            for (const auto& it : drawn_pool(7)) std::printf("%s|%s\n", it.name.c_str(), snippet(it.p).c_str());
+        }
+        catch (const std::exception& e)
+        {
+            std::fprintf(stderr, "test_rag: %s\n", e.what());
+            return 1;
+        }
+        return 0;
     }
     work = gulliver::join_path(root, "build/rag-test");
     home = gulliver::join_path(work, "home");
     service_program = gulliver::join_path(bin, "gulliver-service");
-    questions_path = gulliver::join_path(root, "gulliver/tools/rag_questions.json");
+    // Chaque corpus garde ses questions : celles du blog sont figées dans le dépôt, celles d'un corpus de fichiers
+    // vont à côté de ses documents, sous le nom que le dossier porte.
+    questions_path = corpus_dir.empty()
+        ? gulliver::join_path(root, "gulliver/tools/rag_questions.json")
+        : gulliver::join_path(corpus_dir, "rag_questions.json");
     generating = generating || !gulliver::file_exists(questions_path);
     json out;
     try
@@ -702,7 +878,7 @@ int main(int argc, char** argv)
         start_service(models_dir, generating ? std::vector<std::string>{embedder_file, writer_file}
                                              : std::vector<std::string>{embedder_file});
         json questions;
-        if (generating) questions = generate();
+        if (generating) questions = generate(question_count);
         else
         {
             std::string text;

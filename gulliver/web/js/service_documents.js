@@ -14,18 +14,21 @@ import { box, arrow, text, schema } from './service_commun.js';
 export const items = {
   rag_engine: {
     title: 'Comment chercher dans les documents',
-    control: { kind: 'choice', options: [['hybrid', 'Mots et sens'], ['dense', 'Sens seul'], ['lexical', 'Mots seuls']] },
+    control: { kind: 'choice', options: [['dense', 'Sens seul'], ['hybrid', 'Mots et sens'], ['lexical', 'Mots seuls']] },
     restart: false,
     effect: 'La façon dont le service choisit les extraits d’un document pour répondre : par les mots, par le sens, ou les deux.',
     principle: 'Chaque document est coupé en passages. « Mots » compare les mots de la question à ceux des passages (BM25) ; « sens » compare des vecteurs qui résument l’idée (il faut un modèle d’embedding) ; « mots et sens » fond les deux.',
-    pros: ['« Mots et sens » trouve large : les bons mots comme les bonnes idées.',
+    pros: ['« Sens seul » retrouve une idée même quand les mots diffèrent, et même d’une langue à l’autre : c’est le plus juste des trois à la mesure.',
       '« Mots seuls » n’a besoin d’aucun modèle d’embedding et vise juste sur du technique exact (noms de fichiers, codes d’erreur, IP).',
-      '« Sens seul » retrouve une idée même quand les mots diffèrent.'],
+      '« Mots et sens » ne dépend pas que du modèle d’embedding : sur un corpus d’une seule langue, les mots rattrapent ce que le sens manque.'],
     cons: ['« Sens » et « mots et sens » exigent un modèle d’embedding chargé et des passages vectorisés.',
       '« Mots seuls » manque une reformulation qui ne partage aucun mot avec le document.'],
     normal: "Quand tu poses une question sur tes documents, le service en remonte les passages les plus utiles. Il peut " +
       "les choisir par les mots communs, par le sens (plus malin, mais il faut un modèle qui transforme le texte en " +
-      "vecteurs), ou mélanger les deux. Le mélange est le plus sûr ; « mots seuls » marche partout, même sans modèle " +
+      "vecteurs), ou mélanger les deux. Mesuré sur le Mac le 10 décembre 2026, « sens seul » gagne : sur douze " +
+      "référentiels réels et 120 questions, il remonte le bon passage dans les six premiers extraits 76 fois sur 100, " +
+      "contre 55 pour le mélange — les documents en anglais répondent mal à une question en français quand on compte " +
+      "les mots. « Mots seuls » marche partout, même sans modèle " +
       "d’embedding, et excelle sur les termes techniques exacts.",
     owl: "La recherche est portée en C++ dans host/rag_engine.{h,cpp} : rag_chunk découpe (fidèle à chunk() de la page), " +
       "rag_terms tokenise (latin : accents retirés, mots vides écartés), BM25 pour les mots, cosinus des vecteurs pour " +
@@ -60,18 +63,23 @@ export const items = {
     restart: false,
     effect: 'Reclasse les extraits trouvés par un second tri, plus fin, avant de les joindre à la question.',
     principle: 'La recherche remonte les extraits par passages. Le reranker les reclasse sur l’extrait entier : il récompense celui qui couvre le plus de mots de la question, le plus densément et le plus serré.',
-    pros: ['Le meilleur extrait remonte souvent en tête.', 'Sans modèle en plus : aucun coût de chargement, aucune attente.'],
-    cons: ['Gain modeste : c’est un tri par les mots, pas un modèle qui « comprend » la question.', 'Un tout petit temps de calcul en plus par recherche.'],
+    pros: ['Le meilleur extrait remonte en tête : mesuré le 2026-12-10, le rang réciproque passe de 0,28 à 0,60 sur les référentiels réels, et de 0,65 à 0,74 sur le blog.',
+      'Sans modèle en plus : aucun coût de chargement, aucune attente.'],
+    cons: ['C’est un tri par les mots, pas un modèle qui « comprend » la question : il affine l’ordre de ce que la recherche a déjà trouvé, il ne trouve rien de plus au-delà du vingtième extrait.',
+      'Un tout petit temps de calcul en plus par recherche.'],
     normal: "Après avoir trouvé les extraits, le service peut les reclasser une seconde fois pour mettre devant celui qui " +
-      "répond le mieux à l’ensemble des mots de ta question. C’est léger et sans modèle supplémentaire ; laisse-le activé si " +
-      "les meilleurs extraits ne sont pas toujours en tête, désactivé sinon.",
+      "répond le mieux à l’ensemble des mots de ta question. C’est léger, sans modèle supplémentaire, et la mesure du " +
+      "10 décembre 2026 lui donne le plus gros gain de tous les réglages de la recherche : laisse-le activé. Il était " +
+      "éteint par défaut jusqu’à la version 9.3.0, faute de mesure " +
+      "— c’est réparé.",
     owl: "rerank_excerpts (host/rag_engine.cpp) reclasse les extraits assemblés : score = 2·couverture + 1·densité + " +
       "0,5·proximité, sur rag_terms(question). Tri stable (garde l’ordre de fusion à égalité). Réglage rag_rerank " +
-      "(options.rerank de rag_search_options), appliqué par les trois moteurs après assemble(). Ce n’est pas un cross-encoder " +
-      "neuronal (remis au Mac mini).",
+      "(options.rerank de rag_search_options), appliqué par les trois moteurs après assemble(), vrai par défaut depuis 9.3.0. " +
+      "Ce n’est pas un cross-encoder " +
+      "neuronal (à l’étude : voir logs/plan-recherche-documents.md).",
     marmot: "Quand l’assistant a trouvé des bouts de tes documents, ce réglage les range une deuxième fois pour mettre en " +
       "premier celui qui colle le mieux à TOUTE ta question, pas juste à un mot.",
-    bee: "Sans lui, le meilleur extrait peut arriver deuxième ou troisième. Avec lui, il remonte ; mais ne lui demande pas de " +
+    bee: "Sans lui, le meilleur extrait arrive souvent troisième ou quatrième — la mesure le voit. Avec lui, il remonte ; mais ne lui demande pas de " +
       "deviner le sens — il compte les mots, finement, rien de plus."
   }
 };
