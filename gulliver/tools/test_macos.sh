@@ -657,6 +657,40 @@ relay_guard() {
   echo "web $web, lan $lan, test $test, mac $mac"
 }
 
+# Le résumé d'une longue discussion par le modèle de fond (9.2.0) : un résumé non vide pour des échanges
+# réels, et les corps mauvais refusés.  Le texte du résumé dépend du modèle : seules sa présence et les
+# refus sont vérifiés.
+summary_route() {
+  local body reply parts text code out=""
+  body=$(perl -MJSON::PP -e 'print encode_json({
+    messages => [
+      { role => "user", content => "Le service tourne sur un Mac mini M5 Pro, 64 Go de mémoire." },
+      { role => "assistant", steps => [{ content => "Noté : Mac mini M5 Pro, 64 Go." }] },
+      { role => "user", content => "Son port est 8443, et la base s\x27appelle gulliver.db." },
+      { role => "assistant", steps => [{ content => "Port 8443, base gulliver.db." }] },
+      { role => "user", content => "Et ensuite ?" }
+    ],
+    from => 0, to => 4, previous => "", room => 4096, scale => 0.3, context => 4096,
+    write_rate => 20, conversation => "essai-resume"
+  })') || return 1
+  reply=$(curl -sk --max-time 600 -H "Content-Type: application/json" -d "$body" \
+    "https://localhost:$PORT/gulliver/v1/summary") || return 1
+  text=$(printf '%s' "$reply" | perl -MJSON::PP -e 'local $/; my $j = eval { decode_json(<STDIN>) } || {};
+    print $j->{summary} // ""')
+  parts=$(printf '%s' "$reply" | perl -MJSON::PP -e 'local $/; my $j = eval { decode_json(<STDIN>) } || {};
+    print $j->{parts} // 0')
+  if [ -z "$text" ] || [ "$parts" -lt 1 ]; then echo "no summary: $reply"; return 1; fi
+  out="summary of $parts part(s), ${#text} characters"
+  # Des bornes hors des échanges, puis une place nulle : refusées avant tout appel au modèle.
+  local one='{"messages": [{"role": "user", "content": "x"}], "from": 0, "scale": 0.3, "context": 4096'
+  for bad in "$one, \"to\": 9, \"room\": 4096}" "$one, \"to\": 1, \"room\": 0}"; do
+    code=$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" \
+      -d "$bad" "https://localhost:$PORT/gulliver/v1/summary") || return 1
+    if [ "$code" != 400 ]; then echo "body accepted ($code): $bad"; return 1; fi
+  done
+  echo "$out, bad bounds and room 400"
+}
+
 # Le service, hors ligne, dans un dossier de données à lui.
 SERVICE=$BUILD/bin/gulliver-service
 if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
@@ -714,6 +748,7 @@ if [ -x "$SERVICE" ] && [ -f "$MODEL" ]; then
     BODY="$BODY \"messages\": [{\"role\": \"user\", \"content\": \"$QUESTION\"}]}"
     step "service chat" "Paris" curl -sk --max-time 300 https://localhost:$PORT/v1/chat/completions \
       -H "Content-Type: application/json" -d "$BODY"
+    step "service summary" "summary of .* part.*bad bounds and room 400" summary_route
     step "offline reserve" "local restoration and missing reserve reported" offline_reserve_test
     # Hors ligne, une recherche Hugging Face jamais gardée sur le Mac ne sort pas : 404 hub_not_cached.
     step "hub search kept on the Mac" '"code":"hub_not_cached"' curl -sk --max-time 5 \

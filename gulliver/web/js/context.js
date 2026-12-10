@@ -14,7 +14,7 @@ import { imageIds } from './files.js';
 import { imageDocument, knowledgeMode } from './indexing.js';
 import { projectById } from './lists.js';
 import { state } from './state.js';
-import { backgroundContext, backgroundRates, backgroundText, loadedModel, readsImages } from './status.js';
+import { backgroundContext, backgroundRates, loadedModel, readsImages } from './status.js';
 
 /*
     Les contenus des documents dans le contexte, délimités par des balises (spotlighting, R34 du guide ANSSI-PA-119) :
@@ -74,10 +74,6 @@ const passageTokens = 330;
 */
 export const keptShare = 0.3;
 export const compactShare = 0.5;
-// Le résumé des échanges qui ont quitté le contexte prend au plus cette part de la place, dans la limite de
-// summarySeconds d'écriture par le modèle d'arrière-plan.
-const summaryShare = 0.15;
-const summarySeconds = 60;
 /*
     Le nombre maximal d'images que contient le contexte d'une discussion, de celles de son projet qu'une question reçoit
     avec leurs descriptions, les plus pertinentes d'abord, et de celles que contient un projet.  Une requête du service
@@ -506,31 +502,6 @@ export function keepStart(text, max) {
   return head.slice(0, end).trim() + ' \u2026';
 }
 
-// Les échanges en texte brut, pour leur résumé : les questions avec leurs images nommées
-// ("[Image: name]") et les noms de leurs documents, les réponses sans leur raisonnement, les
-// résultats des outils en bref.
-function transcriptOf(messages) {
-  const lines = [];
-  for (const m of messages) {
-    if (m.role === 'user') {
-      const docs = (m.attachments || []).map((a) => a.name);
-      const pictures = (m.images || []).map((img) => '[Image: ' + img.name + ']');
-      lines.push('User: ' + (pictures.length ? pictures.join(' ') + '\n' : '') + (m.content || '')
-        + (docs.length ? '\n(documents: ' + docs.join(', ') + ')' : ''));
-      continue;
-    }
-    const parts = [];
-    for (const s of m.steps || []) {
-      for (const tc of s.toolCalls || []) {
-        parts.push('[' + tc.name + ' ' + (tc.arguments || '') + ': ' + keepStart(tc.result || '', 600) + ']');
-      }
-      if (s.content) parts.push(s.content);
-    }
-    if (parts.length) lines.push('Assistant: ' + parts.join('\n'));
-  }
-  return lines.join('\n\n');
-}
-
 /*
     Les lignes d'un texte écrit par un modèle qui a bouclé, comparées sans tenir compte de la casse et des espaces : une
     ligne de 24 caractères ou plus qui revient trois fois ou plus garde seulement sa première place, et une suite de
@@ -567,59 +538,23 @@ export function distinctLines(text) {
   return out.join('\n').trim();
 }
 
-function summaryInstructions(words) {
-  return 'You keep the memory of a long discussion between a user and an assistant. Rewrite the previous summary, '
-    + 'when there is one, together with the new exchanges, into a single summary that the assistant will read in '
-    + 'place of these exchanges. Keep, in the order they came: the facts, figures, names, decisions and '
-    + 'conclusions; the requests, preferences and constraints of the user; the code, commands and values that may '
-    + 'be needed again, in short; the documents and the images by their names; the questions left open. Leave out '
-    + 'greetings, repetitions and reasoning. Write in the language of the latest exchanges, as a compact list of '
-    + 'points, in at most ' + words + ' words.';
-}
-
-// Un résumé écrit par le modèle d'arrière-plan à partir du précédent et d'une transcription.
-async function summarize(c, previous, transcript, limit, signal) {
-  const r = await backgroundText(summaryInstructions(Math.floor(limit * 0.6)),
-    (previous ? '<previous_summary>\n' + previous + '\n</previous_summary>\n\n' : '')
-      + '<exchanges>\n' + transcript + '\n</exchanges>', limit, signal);
-  // Un résumé qui répète ses lignes, écrit par un modèle qui a bouclé, garde chacune d'elles une seule fois.
-  const text = distinctLines(r.text);
-  const finish = r.finish;
-  if (!text) throw new Error('empty summary');
-  // Un résumé arrêté par sa longueur se termine par sa dernière phrase entière.
-  return finish === 'length' ? keepStart(text, text.length - 1) : text;
-}
-
 /*
-    Compresse les échanges [from, to) d'une discussion dans son résumé : le modèle d'arrière-plan
-    réécrit le résumé avec eux, par parties qui tiennent dans son contexte, les plus anciennes
-    d'abord.  Renvoie {summary, to}, qu'applyCompaction donne à la discussion, qui commence alors à
-    to, son résumé donné avec sa première question.  Un résumé qui a grandi au-delà de sa part de
-    la place perd ses points les plus anciens.
+    Compresse les échanges [from, to) d'une discussion dans son résumé : le service les confie au
+    modèle d'arrière-plan, qui réécrit le résumé avec eux, par parties qui tiennent dans son contexte,
+    les plus anciennes d'abord (9.2.0, morceau 8 de l'inventaire du JavaScript ; la page le faisait
+    elle-même).  Renvoie {summary, to}, qu'applyCompaction donne à la discussion, qui commence alors à
+    to, son résumé donné avec sa première question.  Un résumé qui a grandi au-delà de sa part de la
+    place perd ses points les plus anciens, non ici mais à l'assemblage du contexte (keepEnd,
+    apiMessages).
 */
 export async function compact(c, from, to, room, scale, signal) {
-  const most = Math.max(384, Math.min(1536, Math.floor(summarySeconds * backgroundRates().write)));
-  const limit = Math.max(128, Math.min(most, Math.floor(summaryShare * room)));
-  // Les parties tiennent dans le contexte du modèle d'arrière-plan, qui écrit le résumé.
-  room = Math.min(room, backgroundContext() - 64);
-  let summary = (c.summary && c.summary.text) || '';
-  // Les caractères d'échanges par partie : la place, moins le résumé, ses consignes et le résumé à
-  // écrire.
-  const chars = (n) => Math.floor(n / Math.max(scale, 1e-6));
-  let i = from;
-  while (i < to) {
-    const available = Math.max(chars(Math.floor(room / 4)), chars(room - limit - 400) - summary.length);
-    let j = i;
-    let length = 0;
-    while (j < to) {
-      const piece = transcriptOf([c.messages[j]]).length + 2;
-      if (j > i && length + piece > available) break;
-      length += piece;
-      ++j;
-    }
-    summary = await summarize(c, summary, keepEnd(transcriptOf(c.messages.slice(i, j)), available), limit, signal);
-    i = j;
-  }
+  const r = await api.postJSON('/gulliver/v1/summary', {
+    messages: c.messages.slice(from, to), from: 0, to: to - from,
+    previous: (c.summary && c.summary.text) || '', room, scale,
+    context: backgroundContext(), write_rate: backgroundRates().write, conversation: c.id || ''
+  }, signal);
+  const summary = r.summary || '';
+  if (!summary) throw new Error('empty summary');
   // Le résumé reste tel qu'il est écrit : sa longueur est bornée par les tokens de sa requête.
   return { summary: { text: summary, upTo: to, updated: Date.now() }, to,
     last: c.messages[to - 1] && c.messages[to - 1].id };

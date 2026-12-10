@@ -1,3 +1,46 @@
+## 2026-12-10 — Porter au service le résumé des longues discussions (9.2.0)
+
+- **Quoi** : nouvelle route `POST /gulliver/v1/summary`, qui reçoit les échanges à résumer et renvoie le
+  résumé que le modèle de fond écrit, partie par partie ; la page ne fait plus que la demander. Elle prend
+  `{messages, from, to, previous, room, scale, context, write_rate, conversation?}` et rend
+  `{summary, parts}` ; `most`, `limit` et le rabat de la place suivent l'ordre de `compact` de la page.
+  `background_chat` gagne un paramètre de sortie facultatif pour la raison d'arrêt du modèle, dont la route
+  se sert pour couper à la dernière phrase entière un résumé arrêté par sa longueur. Un seul résumé à la
+  fois par discussion (409 `summary_busy`), et la route s'arrête quand le client part. Côté page, `compact`
+  appelle la route ; `summarize`, `summaryInstructions`, `transcriptOf`, `summaryShare` et `summarySeconds`
+  partent de `context.js`, et `backgroundText`, sans appelant, de `status.js` ; `keepEnd`, `keepStart` et
+  `distinctLines` restent, d'autres parties de la page s'en servant. Morceau 8 de l'inventaire du
+  JavaScript terminé.
+- **Fichiers** : `gulliver/host/server.cpp`, `gulliver/web/js/context.js`, `gulliver/web/js/status.js`,
+  `gulliver/web/openapi.json`, `cloudflare/lib/routes.js`, `gulliver/tools/test_macos.sh`,
+  `gulliver/tools/page_test/scenarios/actions.json`, `gulliver/common/version.h`,
+  `gulliver/web/changelog.md`, `docs/manuel-gulliver.md`, `docs/inventaire-javascript.md`,
+  `docs/differences-mac-windows.md`, `blog/92-le-secretaire-qui-prend-les-notes.md`, `blog/README.md`,
+  `logs/plan-resume-service.md`, `logs/reprise.md`.
+- **Pourquoi** : le résumé était le dernier gros calcul de modèle que le navigateur orchestrait. Sur un
+  téléphone, découper des échanges et nettoyer un résumé coûtait à l'appareil ; et la page n'a pas à savoir
+  comment on parle au modèle de fond.
+- **Étapes** : plan relu trois fois puis révisé après l'étape 1 (quatre points corrigés : le service ne
+  connaît pas mieux le débit et le contexte du modèle de fond, la raison d'arrêt manquait à
+  `background_chat`, la passerelle devait classer la route, le verrou porte sur la discussion et non sur le
+  profil) ; route écrite et compilée ; essai de bout en bout sur un service d'essai isolé avec un
+  Qwen3.5 0,8B, un modèle importé et approuvé : résumé non vide en une partie, découpage en trois parties
+  sur 16 messages avec une place de 900 tokens, 409 sur un deuxième appel concurrent, 400 sur des bornes
+  hors des échanges, un `to` nul, une place nulle et des `messages` qui ne sont pas un tableau, et coupe à
+  la dernière phrase entière vérifiée sur un résumé arrêté par sa longueur (marque « … » de `keep_start`) ;
+  étape ajoutée au test complet (`service summary`) et au scénario `actions` de la page ;
+  `node --test cloudflare/test/` (7 au vert), `page_test.sh` (35 scénarios d'actions, aucune erreur de
+  page), `test_openapi`, `test_summary`, `test_titles` au vert ; version 9.2.0, notes de version, manuel,
+  inventaire du JavaScript et tableau des différences mis à jour. Le document ANSSI-PA-119 est relu sans
+  changement : aucune donnée nouvelle ne circule (le texte des échanges allait déjà au moteur), et la route
+  ne lit ni n'écrit rien du service. Épisode 92 du blog écrit avec l'étape : il raconte le morceau 8 en
+  entier (titres, mémoire, résumés), le partage « la page décide, le service exécute », et les quatre
+  corrections trouvées en codant. Un défaut trouvé en relecture et corrigé avant le commit : la route prenait
+  une référence sur `body["messages"]` avant de lire `from`, `to` et les autres, or `json::operator[]` ajoute
+  une clé absente et peut invalider cette référence (avertissement que porte déjà la route `markdown`) ;
+  toutes les valeurs scalaires sont lues d'abord. Les essais ne l'auraient pas vu : ils envoyaient tous les
+  champs.
+
 ## 2026-12-10 — Porter au service la transcription, le nettoyage des lignes et le découpage du résumé (9.1.10)
 
 - **Quoi** : première étape du dernier gros morceau du chantier « Vider le JavaScript du navigateur »

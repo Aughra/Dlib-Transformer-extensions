@@ -72,6 +72,7 @@
 #include "markdown.h"
 #include "content_guard.h"
 #include "spotlight.h"
+#include "summary.h"
 #include "titles.h"
 #include "memory.h"
 #include "text_search.h"
@@ -1719,8 +1720,12 @@ namespace gulliver
             std::string message;
         };
 
+        /*
+            finish, quand il est donné, reçoit la raison d'arrêt du modèle ("stop", "length"…) : la page
+            s'en sert pour couper un résumé arrêté par sa longueur à sa dernière phrase entière.
+        */
         bool background_chat(service& svc, const json& messages, int max_tokens, double temperature, std::string& text,
-            background_failure& failure, const std::function<bool()>& stop = {})
+            background_failure& failure, const std::function<bool()>& stop = {}, std::string* finish = nullptr)
         {
             json body = json::object();
             body["model"] = "gulliver-background";
@@ -1792,6 +1797,7 @@ namespace gulliver
             }
             svc.record_usage(static_cast<long>(done["usage"]["prompt_tokens"].as_int(0)),
                 static_cast<long>(done["usage"]["completion_tokens"].as_int(0)));
+            if (finish) *finish = done["finish_reason"].as_string();
             text = js_trim(out);
             return true;
         }
@@ -2763,6 +2769,135 @@ namespace gulliver
             }
             json o = json::object();
             o["title"] = title;
+            send_json(res, 200, o);
+        });
+        /*
+            Le résumé d'une longue discussion, écrit par le modèle de fond (9.2.0, morceau 8 de l'inventaire du
+            JavaScript ; compact et summarize de web/js/context.js, retirés de la page) :
+            {messages, from, to, previous, room, scale, context, write_rate, conversation?} -> {summary, parts}.
+            Les échanges [from, to) sont réécrits dans le résumé previous, par parties qui tiennent dans le
+            contexte du modèle de fond, les plus anciennes d'abord ; la transcription, le découpage, la consigne
+            et le nettoyage sont ceux de la page (host/summary.h).  room, scale, context et write_rate viennent
+            de la page, qui tient le contexte de travail et le débit du modèle de fond (comme memory/update prend
+            context et read_rate).  Un résumé vide est une erreur, comme dans la page.  La route s'arrête quand
+            le client part, et deux onglets ouverts sur la même discussion n'en lancent pas deux à la fois.
+        */
+        srv.Post("/gulliver/v1/summary", [s](const httplib::Request& req, httplib::Response& res) {
+            json body;
+            if (!parse_body(req, res, body)) return;
+            if (req.body.size() > 4 * 1024 * 1024)
+            {
+                send_error(res, 413, "invalid_request_error", "the exchanges must be 4 MiB at most", "", "messages");
+                return;
+            }
+            /*
+                Toutes les valeurs du corps sont lues d'abord : body["…"] sur une clé absente l'ajoute, ce qui
+                invaliderait une référence prise avant sur un autre champ du même objet (voir la route markdown).
+                La référence sur messages n'est donc prise qu'après.
+            */
+            const long from = static_cast<long>(body["from"].as_double(0));
+            const long to = static_cast<long>(body["to"].as_double(0));
+            const long room = static_cast<long>(body["room"].as_double(0));
+            const double scale = body["scale"].as_double(0);
+            const long context = static_cast<long>(body["context"].as_double(0));
+            // Sans débit donné, celui que la page prend par défaut (writeRate de web/js/context.js).
+            const double write_rate = body["write_rate"].as_double(10);
+            const std::string previous = body["previous"].as_string();
+            const std::string conversation = body["conversation"].as_string();
+            if (!body["messages"].is_array() || body["messages"].size() > 4096)
+            {
+                send_error(res, 400, "invalid_request_error", "messages must be an array of 4096 messages at most",
+                    "invalid_value", "messages");
+                return;
+            }
+            const json& messages = body["messages"];
+            const long count = static_cast<long>(messages.size());
+            if (from < 0 || to <= from || to > count)
+            {
+                send_error(res, 400, "invalid_request_error", "from and to must bound the exchanges to summarize",
+                    "invalid_value", "to");
+                return;
+            }
+            if (room <= 0 || scale <= 0 || context <= 128 || write_rate < 0)
+            {
+                send_error(res, 400, "invalid_request_error",
+                    "room, scale and context must be positive, and write_rate zero or more", "invalid_value", "room");
+                return;
+            }
+            // Un seul résumé à la fois par discussion : deux onglets ouverts sur elle ne la compactent pas deux fois.
+            static std::mutex busy_lock;
+            static std::set<std::string> busy;
+            if (!conversation.empty())
+            {
+                std::lock_guard<std::mutex> lock(busy_lock);
+                if (!busy.insert(conversation).second)
+                {
+                    send_error(res, 409, "invalid_request_error", "this conversation is being summarized",
+                        "summary_busy");
+                    return;
+                }
+            }
+            struct release_busy
+            {
+                std::string id;
+                ~release_busy()
+                {
+                    if (id.empty()) return;
+                    std::lock_guard<std::mutex> lock(busy_lock);
+                    busy.erase(id);
+                }
+            } release{ conversation };
+            // most, limit et le rabat de room dans l'ordre de la page : limit se mesure sur la place demandée,
+            // et non sur celle que le contexte du modèle de fond laisse.
+            const long most = std::max(384L,
+                std::min(1536L, static_cast<long>(std::floor(summary_seconds * write_rate))));
+            const long limit = std::max(128L,
+                std::min(most, static_cast<long>(std::floor(summary_share * static_cast<double>(room)))));
+            const long place = std::min(room, context - 64);
+            const std::function<bool()> stop = [&req]() { return client_left(req); };
+            std::string summary = previous;
+            long parts = 0;
+            for (long i = from; i < to;)
+            {
+                const summary_part part = next_summary_part(messages, i, to, place, limit, scale, summary);
+                if (part.to <= i)
+                {
+                    send_error(res, 500, "api_error", "the exchanges could not be divided", "summary_failed");
+                    return;
+                }
+                json request = json::array();
+                json system = json::object(), user = json::object();
+                system["role"] = "system";
+                system["content"] = summary_instructions(static_cast<long>(std::floor(limit * 0.6)));
+                user["role"] = "user";
+                user["content"] = (summary.empty() ? std::string()
+                                                   : "<previous_summary>\n" + summary + "\n</previous_summary>\n\n")
+                    + "<exchanges>\n" + part.transcript + "\n</exchanges>";
+                request.push_back(system);
+                request.push_back(user);
+                std::string answer, finish;
+                background_failure failure;
+                if (!background_chat(*s, request, static_cast<int>(limit), -1, answer, failure, stop, &finish))
+                {
+                    send_background_failure(res, failure);
+                    return;
+                }
+                // Un résumé qui répète ses lignes, écrit par un modèle qui a bouclé, garde chacune d'elles une fois.
+                std::string text = distinct_lines(answer);
+                if (text.empty())
+                {
+                    send_error(res, 500, "api_error", "the background model wrote an empty summary", "empty_summary");
+                    return;
+                }
+                // Un résumé arrêté par sa longueur se termine par sa dernière phrase entière.
+                if (finish == "length") text = keep_start(text, js_length(text) - 1);
+                summary = text;
+                i = part.to;
+                ++parts;
+            }
+            json o = json::object();
+            o["summary"] = summary;
+            o["parts"] = static_cast<long long>(parts);
             send_json(res, 200, o);
         });
         srv.Post("/gulliver/v1/markdown", [](const httplib::Request& req, httplib::Response& res) {

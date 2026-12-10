@@ -2,6 +2,30 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.2.0
+
+### Accès et documents
+
+- Le résumé d'une longue discussion est désormais écrit par le service, et non plus par le navigateur. Quand
+  une discussion dépasse la place du modèle, ses échanges les plus anciens la quittent et un résumé les
+  remplace : le service reçoit ces échanges, les confie au modèle de fond par parties qui tiennent dans son
+  contexte, et renvoie le résumé. La page garde la décision du moment où compacter, et affiche le résultat
+  comme avant ; l'utilisateur ne voit aucune différence, sauf sur un téléphone ou une tablette, où le travail
+  de découpage et de nettoyage ne se fait plus sur l'appareil.
+- Nouvelle route `POST /gulliver/v1/summary`. Elle ne lit ni n'écrit aucune donnée du service : les échanges
+  à résumer sont dans sa requête. Un seul résumé tourne à la fois sur une discussion donnée, et la route
+  s'arrête dès que le client part.
+
+### Interne
+
+- Près de cent lignes de JavaScript quittent la page (`web/js/context.js`, `web/js/status.js`) : la
+  transcription des échanges, la consigne du résumé, le découpage en parties et l'appel au modèle. Elles
+  rejoignent le service (`host/summary.cpp`, déjà vérifié identique à la page en 9.1.10). Le morceau 8 de
+  l'inventaire du JavaScript est terminé : titres (7.35.0), mémoire (7.36.0) et résumés passent tous au
+  service.
+
+---
+
 ## 9.1.10
 
 ### Interne

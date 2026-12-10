@@ -8,7 +8,7 @@ Première étape du chantier « Vider le JavaScript du navigateur » de la [feui
 
 | Module | Ce qu'il calcule ou décide |
 |---|---|
-| `context.js` | Tout ce que voit le modèle : échappement des balises des documents (`asData`, `asAttr`, R34 du guide de l'ANSSI), prompt système (`systemPrompt`), messages (`userContent`, `apiMessages`), budgets estimés à 3,6 caractères par token (`estimateTokens`), résumé des longues discussions (`compact`, `summarize`) |
+| `context.js` | Tout ce que voit le modèle : échappement des balises des documents (`asData`, `asAttr`, R34 du guide de l'ANSSI), prompt système (`systemPrompt`), messages (`userContent`, `apiMessages`), budgets estimés à 3,6 caractères par token (`estimateTokens`), résumé des longues discussions demandé au service (`compact`, 9.2.0) |
 | `generation.js` | Quels échanges sortent du contexte (`fitContext`, `shortenOldest`) ; la boucle des outils de l'agent (`runTurn`) |
 | `composer.js` | Préparation de la question (`prepareQuestion`), bloc `<excerpts>`, fusion de la recherche du service avec un BM25 de la page (`searchDocumentsOf`) |
 | `documents.js` | Un BM25 complet (`terms`, `bm25Scores`, `passages`, `searchPassages`), en double de `host/rag_engine.cpp` |
@@ -42,7 +42,7 @@ D'abord la sécurité et les données, du plus petit au plus gros :
 | 5 | ~~Le vecteur de la question calculé par le service (`rag.js`)~~ fait en 7.29.0, avec les filtres skip et exclude | Le service a déjà `embed_texts` | Petit |
 | 6 | ~~Le BM25 de la page retiré (`documents.js`)~~ fait en 7.30.0 (`/texts/search`, identique à la page sur 29 recherches) | En double du service | Petit à moyen |
 | 7 | ~~Le bloc `<excerpts>` rendu par le service~~ fait en 7.31.0 (`block` de `/profile/search`, `host/spotlight.cpp`, identique à la page sur 1 555 cas) | Premier pas vers l'assemblage du contexte côté service | Petit à moyen |
-| 8 | Mémoire de l'utilisateur, résumés et titres comme tâches du service : **titres faits en 7.35.0** (`/gulliver/v1/title`, `host/titles.mm`, identique à la page sur 3 890 cas) ; **mémoire faite en 7.36.0** (`/profile/memory/update`, `host/memory.mm`, identique à la page sur 4 541 cas, 737 faits acceptés comparés un à un ; la page garde les phrases de la mémoire pour ses réglages) ; restent les résumés | Orchestration de modèles aujourd'hui dans la page | Gros |
+| 8 | Mémoire de l'utilisateur, résumés et titres comme tâches du service : **titres faits en 7.35.0** (`/gulliver/v1/title`, `host/titles.mm`, identique à la page sur 3 890 cas) ; **mémoire faite en 7.36.0** (`/profile/memory/update`, `host/memory.mm`, identique à la page sur 4 541 cas, 737 faits acceptés comparés un à un ; la page garde les phrases de la mémoire pour ses réglages) ; **résumés faits en 9.2.0** (`/gulliver/v1/summary`, `host/summary.cpp` et `host/summary.swift`, identique à la page sur 1 824 cas ; la page garde la décision du moment où compacter, et `distinctLines`, dont l'indexation se sert) : **morceau fini** | Orchestration de modèles aujourd'hui dans la page | Gros |
 | 9 | Le prompt entier assemblé par le service | Le cœur du chantier | Gros |
 
 Restent dans la page : l'interpréteur JavaScript (le cadre isolé du navigateur est sa protection ; le service n'a pas d'interpréteur), et ce qui n'est que de l'affichage.

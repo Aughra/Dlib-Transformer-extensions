@@ -2,7 +2,7 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Interface locale d'Gulliver Community Edition",
-  "version": "9.1.10",
+  "version": "9.2.0",
   "description": "L'interface du service Gulliver, servie sur https://localhost (port 8443 sauf changement dans l'onglet « Service » de l'application web) et, une fois l'accès réseau activé, en HTTP simple sur chaque adresse du Mac, à son port réseau (8444 par défaut). Les routes sous /v1 suivent l'interface d'OpenAI, pour que ses bibliothèques clientes fonctionnent avec base_url https://localhost:8443/v1 et n'importe quelle clé d'API. Les fonctions gulliver-general, gulliver-code et gulliver-security désignent les modèles activés pour chaque fonction, gulliver-background le modèle livré avec Gulliver, que l'application web utilise pour son travail en arrière-plan, et gulliver-embedding le modèle d'embedding de la recherche dans les documents.\n\nUne version personnelle pour macOS. Les données d'un profil demandent sa session (en-tête X-Gulliver-Session, ouverte par /gulliver/v1/login puis /gulliver/v1/login/code). Les actions qui changent le service (modèles, réglages, redémarrage, mesures, journal) sont libres depuis le Mac lui-même ; depuis le port réseau, elles demandent la session de l'administrateur (401 session_required, 403 admin_required) ; par la passerelle de Cloudflare, elles sont refusées. Les autres routes (discussion, état, catalogue) sont ouvertes.\n\nLes requêtes portent des corps JSON de 64 Mo et 524 288 valeurs au plus, avec leur longueur : un corps sans longueur est refusé avec 411, un plus long avec 413, un autre type avec 415. GET, HEAD, DELETE et OPTIONS ne prennent pas de corps (400). Tant que les corps JSON lus en même temps occupent les valeurs de leur budget, une route qui en lit un répond 503 avec le code busy et un Retry-After de 2 secondes. Une réponse en cours d'écriture dont le modèle n'a plus de mémoire pour ses clés et valeurs se termine par le code d'erreur out_of_memory.\n\nAvant toute route, le serveur refuse, en texte simple, un corps de plus de 8 Mo pendant que quatre corps de cette taille sont en cours de lecture (503, avec un en-tête Retry-After).",
   "license": {
    "name": "Boost Software License 1.0",
@@ -1473,6 +1473,110 @@
      },
      "400": {
       "description": "Une question vide ou trop longue"
+     },
+     "503": {
+      "description": "Le service démarre, le modèle se charge ou le moteur est occupé ; réessayer après Retry-After"
+     }
+    }
+   }
+  },
+  "/gulliver/v1/summary": {
+   "post": {
+    "tags": [
+     "Service"
+    ],
+    "summary": "Le résumé d'une longue discussion, écrit par le modèle de fond",
+    "description": "Les échanges [from, to) sont réécrits dans le résumé précédent, pour que la discussion reparte de to avec lui (9.2.0 ; la page le faisait elle-même). Le modèle de fond les lit par parties qui tiennent dans son contexte, les plus anciennes d'abord, et réécrit le résumé à chacune ; un résumé qui répète ses lignes garde chacune d'elles une fois, et un résumé arrêté par sa longueur se termine par sa dernière phrase entière. La route ne lit ni n'écrit aucune donnée du service : la discussion est dans son corps. Elle s'arrête quand le client part. 503 pendant que le service démarre ou que le modèle se charge, avec Retry-After.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "messages",
+         "from",
+         "to",
+         "room",
+         "scale",
+         "context"
+        ],
+        "properties": {
+         "messages": {
+          "type": "array",
+          "description": "Les messages de la discussion, tels que la page les tient (4 096 messages et 4 Mio au plus).",
+          "items": {
+           "type": "object"
+          }
+         },
+         "from": {
+          "type": "integer",
+          "description": "Le premier message à résumer."
+         },
+         "to": {
+          "type": "integer",
+          "description": "Le message après le dernier à résumer."
+         },
+         "previous": {
+          "type": "string",
+          "description": "Le résumé déjà écrit, que le modèle réécrit avec les nouveaux échanges."
+         },
+         "room": {
+          "type": "integer",
+          "description": "La place de la discussion, en tokens : elle borne le résumé à sa part (15 %)."
+         },
+         "scale": {
+          "type": "number",
+          "description": "Les tokens par caractère qu'estime la page, pour couper les parties."
+         },
+         "context": {
+          "type": "integer",
+          "description": "Le contexte de travail du modèle de fond, en tokens : les parties y tiennent."
+         },
+         "write_rate": {
+          "type": "number",
+          "description": "Le débit d'écriture du modèle de fond, en tokens par seconde : le résumé vaut une minute de son écriture, entre 384 et 1 536 tokens. Absent, 10 par défaut, comme dans la page."
+         },
+         "conversation": {
+          "type": "string",
+          "description": "La discussion résumée, pour qu'un seul résumé tourne à la fois sur elle (409 sinon)."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Le résumé",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "summary": {
+           "type": "string"
+          },
+          "parts": {
+           "type": "integer",
+           "description": "Le nombre de parties qu'il a fallu."
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Des messages absents ou trop nombreux, des bornes ou une place hors de propos"
+     },
+     "409": {
+      "description": "Un résumé de cette discussion est déjà en cours"
+     },
+     "413": {
+      "description": "Les échanges dépassent 4 Mio"
+     },
+     "500": {
+      "description": "Le modèle de fond a écrit un résumé vide"
      },
      "503": {
       "description": "Le service démarre, le modèle se charge ou le moteur est occupé ; réessayer après Retry-After"

@@ -88,6 +88,12 @@
   "expect": "LES RÉGLAGES|LE MAC|CETTE DISCUSSION|EN SAVOIR PLUS true 2 true"
  },
  {
+  "name": "summary written by the service",
+  "eval": "const b={messages:[{role:'user',content:'Le service tourne sur un Mac mini M5 Pro, 64 Go de mémoire.'},{role:'assistant',steps:[{content:'Noté : Mac mini M5 Pro, 64 Go.'}]},{role:'user',content:'Son port est 8443.'},{role:'assistant',steps:[{content:'Port 8443.'}]}],from:0,to:4,previous:'',room:4096,scale:0.3,context:4096,write_rate:20,conversation:'essai'};const r=await fetch('/gulliver/v1/summary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}); const j=await r.json();return r.status+' '+((j.summary||'').length>0)+' '+(j.parts>=1)",
+  "expect": "200 true true",
+  "timeout": 180000
+ },
+ {
   "name": "title written by the service",
   "eval": "const q='Peux-tu m\\'expliquer comment fonctionne une pompe à chaleur ?'; const r=await fetch('/gulliver/v1/title',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})}); const j=await r.json(); const t=j.title||''; return r.status+' '+(t.length>0&&t.length<=70)+' '+(t!==q)+' '+!/[.!?]$/.test(t)",
   "expect": "200 true true true",

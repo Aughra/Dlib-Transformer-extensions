@@ -4,6 +4,30 @@
 
 ## État actuel
 
+- **2026-12-10 : le résumé des longues discussions passe au service (9.2.0) — le morceau 8 de l'inventaire
+  du JavaScript est fini.** I8 écartée, la feuille de route demandait un sujet neuf ; le chantier « vider le
+  JavaScript du navigateur » avait encore un morceau commencé, dont il ne restait que les résumés (titres en
+  7.35.0, mémoire en 7.36.0). Il est terminé. **Étape 1 (9.1.10)** : transcription, nettoyage des lignes
+  répétées, consigne et découpage portés en C++ et Swift (`host/summary.cpp`, `host/summary.swift`),
+  **identiques à la page sur 1 824 cas** bâtis sur 11 discussions réelles, avec un seul écart voulu (une
+  image sans nom n'écrit plus « undefined »). **Étape 2 (9.2.0)** : la route
+  `POST /gulliver/v1/summary`, qui reçoit les échanges et rend le résumé que le modèle de fond écrit, partie
+  par partie. **Étape 3** : `compact` de la page n'est plus qu'un appel à cette route ; `summarize`,
+  `summaryInstructions`, `transcriptOf`, `summaryShare`, `summarySeconds` et `backgroundText` partent.
+  **Quatre corrections au plan, trouvées en codant** : le service ne connaît pas mieux que la page le débit
+  et le contexte du modèle de fond (ils viennent du statut qu'elle a reçu, avec ses arrondis), donc elle les
+  envoie, comme `memory/update` le fait déjà ; `background_chat` jetait la raison d'arrêt du modèle, dont la
+  page se sert pour couper un résumé trop long à sa dernière phrase entière ; la passerelle Cloudflare doit
+  classer toute route nouvelle, sinon son test échoue ; et le verrou porte sur la discussion, non sur le
+  profil, la route n'en demandant pas. **Vérifié sur le Mac** : service d'essai isolé avec un Qwen3.5 0,8B —
+  résumé non vide, découpage en trois parties sur 16 messages, 409 sur un deuxième appel concurrent, 400 sur
+  quatre corps mauvais, et la coupe à la dernière phrase entière observée sur un résumé arrêté par sa
+  longueur ; étapes ajoutées au test complet et au scénario `actions` de la page.
+  **Où reprendre** : **un sujet neuf**, dans l'ordre de la feuille de route — la **partie 3, phase B** (QLoRA
+  sur un 4B ou un 8B, qui demande d'abord de porter la phase A dans Gulliver), la **partie 4** (Temper dans
+  Gulliver, environ 10 900 lignes), ou ce que l'humain désignera. Le morceau 9 de l'inventaire du JavaScript
+  (tout le prompt assemblé par le service) reste ouvert, et il est gros.
+
 - **2026-12-10 : I8 écartée — écrite, mesurée, retirée ; il ne reste plus aucune piste de vitesse nommée à
   plus de 2 %.** La feuille de route désignait I8 comme la suite (l'apprenti écrivant le brouillon du tour
   suivant pendant que le GPU vérifie le tour courant), et l'instruction de reprise demande de continuer sans

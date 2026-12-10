@@ -97,5 +97,6 @@ Chaque sujet est proposé par l'humain. Le premier jet vient de l'humain, et rel
 89. [Les quatre portes qui donnaient sur le même mur](89-les-quatre-portes-qui-donnaient-sur-le-meme-mur.md)
 90. [Lire par-dessus l'épaule du voisin](90-lire-par-dessus-l-epaule-du-voisin.md)
 91. [Un calculateur libre n'est pas un calculateur gratuit](91-le-calculateur-libre-nest-pas-gratuit.md)
+92. [Le secrétaire qui prend les notes](92-le-secretaire-qui-prend-les-notes.md)
 
 Pseudalis a eu son propre carnet, clos à son épisode 8, quand il a été fusionné dans Gulliver : [le blog de Pseudalis](pseudalis/README.md).

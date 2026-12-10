@@ -278,11 +278,6 @@ export function backgroundReadsImages() {
   return modelInputs((s && s.background) || roleModel('general')).includes('image');
 }
 
-// Le texte que le modèle d'arrière-plan écrit pour une consigne et un message.
-export function backgroundText(system, user, maxTokens, signal) {
-  return backgroundChat([{ role: 'system', content: system }, { role: 'user', content: user }], maxTokens, signal);
-}
-
 /*
     Le temps que peut prendre une requête du modèle d'arrière-plan : au-delà, la requête se termine par une
     TimeoutError, ce qui libère le travail qui attend derrière elle (les descriptions des images, la question suivante

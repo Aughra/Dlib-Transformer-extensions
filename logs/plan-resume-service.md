@@ -145,3 +145,48 @@ en cours, et une route qui ne s'arrête pas laisserait le modèle de fond travai
 *Ajouté* la ligne du guide de l'ANSSI à l'étape 4, parce que le texte des échanges change de chemin.
 *Ajouté* la section « ce que je n'écrirai pas », pour que le refus de lancer les résumés depuis le service
 soit un choix écrit : il toucherait aux données de l'humain sans demande.
+
+---
+
+## Révision après l'étape 1 (2026-12-10)
+
+La lecture de `background_chat`, de `memory/update` et du test de la passerelle corrige quatre points de
+l'étape 2.
+
+**Retiré** — « le service calcule `most` et `limit` comme la page (le débit et le contexte du modèle de fond,
+qu'il connaît mieux qu'elle) ». Il ne les connaît pas mieux : `backgroundRates().write` et
+`backgroundContext()` de `web/js/status.js` sont tirés du statut que la page a reçu
+(`loadedModel(id).generation_tokens_per_second`), avec les arrondis et les bornes de `web/js/context.js`
+(`workingContext`, `writeRate`). Les retrouver côté service serait une deuxième source de vérité pour la
+même grandeur. Et le précédent existe : `POST /gulliver/v1/profile/memory/update` prend `context` et
+`read_rate` dans son corps, parce que la page les tient. La route du résumé prend donc `context` et
+`write_rate` de la même façon, et calcule `most`, `limit` et le rabat de `room` avec eux, exactement comme
+`compact`.
+
+**Ajouté** — `background_chat` jette la raison d'arrêt. Elle est pourtant dans l'événement final
+(`engine.cpp:3267`, `done["finish_reason"]`), et la page s'en sert :
+`finish === 'length' ? keepStart(text, text.length - 1) : text`. Sans elle, un résumé arrêté par sa
+longueur garderait sa dernière phrase coupée au milieu — une différence visible, sur les discussions les
+plus longues justement. `background_chat` gagne donc un paramètre de sortie facultatif
+(`std::string* finish = nullptr`), rempli depuis `done["finish_reason"]` ; les deux appels existants
+(titre, mémoire) ne le passent pas et ne changent pas.
+
+**Ajouté** — le classement de la route dans `cloudflare/lib/routes.js`. `cloudflare/test/routes.test.mjs`
+(« chaque route de l'interface du service est classée ») parcourt `web/openapi.json` et échoue sur toute
+route qui n'est ni permise ni dans sa liste de refus. Le résumé rejoint le groupe « calcul », avec le titre
+et `markdown` : la discussion en ligne compacte ses longues discussions comme celle du Mac, et la route ne
+lit ni n'écrit aucune donnée du service. `node --test cloudflare/test/` dans la même sous-étape.
+
+**Changé** — le verrou. Il ne peut pas porter sur le profil : la route n'en demande pas, comme celle du
+titre, parce qu'elle ne lit rien de la base — tout ce qu'elle résume est dans son corps. Il porte donc sur
+`conversation`, une chaîne facultative du corps : deux onglets ouverts sur la même discussion ne lancent pas
+deux résumés concurrents. Sans `conversation`, pas de verrou ; c'est une protection contre l'accident, pas
+contre un client hostile, et c'est bien son rôle (le moteur a déjà `engine_busy`, et la page a `exclusive`).
+
+**Trouvé en relecture, après l'étape 3** — un défaut que le plan n'avait pas vu, et qui n'aurait pas échoué
+aux essais. `json::operator[]` **ajoute** une clé absente : une référence prise sur un champ du corps peut
+donc être invalidée par la lecture d'un champ suivant qui manque. La route de `markdown` porte déjà cet
+avertissement dans un commentaire. Le premier jet prenait `const json& messages = body["messages"]` puis
+lisait `from`, `to`, `room`… : un corps sans `from` suffisait à rendre la référence pendante. Toutes les
+valeurs scalaires sont désormais lues d'abord, la référence prise après, et le commentaire renvoie à la
+route de `markdown`. Les essais ne l'auraient pas vu : ils envoyaient toujours tous les champs.
