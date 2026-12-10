@@ -1,3 +1,26 @@
+## 2026-12-10 — Écarter Qwen3-Embedding-4B, que la mesure ne départage pas
+
+- **Quoi** : le troisième point du conseil (passer au modèle de recherche 4B) est **écarté**, sur mesure.
+  Aucun changement de code ni de version : seules les mesures, le journal et la reprise changent.
+- **Fichiers** : `docs/mesures/tests-de-vitesse.md` (nouvelle section), `logs/reprise.md`,
+  `logs/journal-modifications.md`.
+- **Pourquoi** : six passes de `test_rag` (deux tours alternés sur les référentiels, puis une passe par
+  corpus), identiques au millième d'un tour à l'autre. Dans la configuration de la 9.3.0 (`dense` + tri
+  fin), le 4B donne 0,79 de rappel à 6 extraits sur les référentiels contre 0,76 au 0.6B (quatre questions
+  sur 120), mais 0,85 sur le blog contre 0,90 (deux questions sur 40 perdues). Pour 6,7 fois la taille du
+  fichier et de la mémoire occupée en permanence, et 4,5 fois le temps d'indexation (311 s contre 70 s,
+  toute la bibliothèque se réindexant quand le modèle de recherche change). Rien n'établit un gain, le
+  coût est certain : la règle du projet dit de ne pas le garder.
+- **Ce que la mesure apprend d'autre** : avec le 4B, sur le blog, `hybrid` seul devance `dense` + tri fin
+  (0,88 contre 0,85), et `hybrid` + tri fin s'effondre à 0,75 — l'inverse de ce que le même corpus donne
+  avec le 0.6B. Des inversions de cette taille sur 40 questions disent que **le corpus du blog ne
+  départage pas** des écarts de cet ordre (une question y vaut 0,025). Les réglages de la 9.3.0 ont été
+  tranchés par le corpus des référentiels, à 120 questions ; c'est lui qu'il faudra étendre avant de juger
+  une amélioration fine.
+- **Étapes** : le GGUF téléchargé depuis le dépôt officiel et vérifié (taille et SHA-256 relevés) ; option
+  `--embedder` ajoutée au banc en 9.3.0 ; six passes avec la charge relevée ; le fichier de 4,28 Go retiré
+  de `build/` après la mesure, son URL, sa révision et son empreinte notées pour le reprendre.
+
 ## 2026-12-10 — Mesurer la recherche sur un corpus réel, et en tirer les réglages (9.3.0)
 
 - **Quoi** : trois choses, dans l'ordre où elles se sont imposées.

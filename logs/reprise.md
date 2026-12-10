@@ -26,18 +26,32 @@
   recherche, et il était éteint. `lexical` tombe à 0,37 sur ce corpus, parce qu'une question en français
   ne partage presque aucun mot avec un document en anglais : c'est sa part dans la fusion qui tirait
   `hybrid` vers le bas.
+  **Qwen3-Embedding-4B : mesuré, puis écarté** (six passes, deux tours identiques au millième). Dans la
+  configuration de la 9.3.0, il gagne quatre questions sur 120 au corpus des référentiels (0,79 contre
+  0,76 de rappel@6) et en perd deux sur 40 au blog (0,85 contre 0,90), pour 6,7 fois la taille et 4,5 fois
+  le temps d'indexation (311 s contre 70 s). Rien n'établit un gain, le coût est certain. Le fichier a été
+  retiré de `build/` ; pour le reprendre : révision `f4602530db1d980e16da9d7d3a70294cf5c190be` du dépôt
+  `Qwen/Qwen3-Embedding-4B-GGUF`, sha256
+  `b60ae5ce2dd6a0b77f82cadf21def1f310a3e10cde380ad0081b07a9d416949d`, 2 560 dimensions.
+  **Et la leçon qui vaut plus** : avec le 4B sur le blog, `hybrid` seul devance `dense` + tri fin, et
+  `hybrid` + tri fin s'effondre — l'inverse du même corpus avec le 0.6B. **Le corpus du blog, à
+  40 questions, ne départage pas** des écarts de cet ordre ; c'est le corpus des référentiels qui tranche,
+  et c'est lui qu'il faut étendre avant de juger une amélioration fine.
   **À faire, dans cet ordre** :
-    1. **Qwen3-Embedding-4B** : le fichier est **déjà téléchargé et vérifié**
-       (`build/bench/rag/modeles/Qwen3-Embedding-4B-Q8_0.gguf`, 4 279 660 224 octets, sha256
-       `b60ae5ce2dd6a0b77f82cadf21def1f310a3e10cde380ad0081b07a9d416949d`, révision `f4602530` du dépôt
-       `Qwen/Qwen3-Embedding-4B-GGUF`, 2 560 dimensions). Le mesurer contre le 0.6B avec
-       `test_rag --embedder`, sur les deux corpus, en alternance ; ne le garder que s'il gagne.
-    2. **Le cross-encoder** : **Qwen ne publie aucun GGUF de son reranker** (seuls des dépôts tiers en
+    1. **Le cross-encoder** : **Qwen ne publie aucun GGUF de son reranker** (seuls des dépôts tiers en
        proposent). Convertir les poids officiels avec l'outil de préparation des modèles, ou poser la
-       question à l'humain : un GGUF d'inconnu dans son service est sa décision, pas la mienne.
-    3. Garnir sa propre bibliothèque des référentiels **seulement s'il le demande** : le corpus n'a été
+       question à l'humain : un GGUF d'inconnu dans son service est sa décision, pas la mienne. Coût
+       estimé, à mesurer avant de décider : 20 extraits × ~450 tokens ≈ 9 000 tokens à lire par question,
+       soit **1 à 2 s ajoutées** avant chaque réponse qui fouille la bibliothèque (Gulliver lit
+       1 810 tokens/s sur un 4B ; un 0,6B va plus vite), plus un troisième modèle en mémoire.
+    2. **L'étape 4 du morceau 9** (chemin A), dont le plan est écrit et relu trois fois :
+       `logs/plan-prompt-service.md`.
+    3. **Une entrée pour l'auteur de l'original** : son unique mode de recherche est `hybrid` sans tri
+       fin, celui que la mesure a rétrogradé (0,55 contre 0,76 de rappel@6 sur le corpus réel). Ni
+       `rag_engine` ni `rag_rerank` n'existent chez lui, et sa recherche tourne dans le navigateur
+       (`web/js/rag.js`). La mesure lui est utile : à écrire dans `docs/notes-pour-l-auteur.md`.
+    4. Garnir sa propre bibliothèque des référentiels **seulement s'il le demande** : le corpus n'a été
        indexé que dans des services d'essai.
-
 - **2026-12-10 : l'arrêt est levé.** L'humain avait demandé d'arrêter et de reprendre le mardi 15 ou le
   mercredi 16 décembre (« je n'ai plus bcp de jetons » ; « arrête toi, on continuera mercredi prochain »),
   puis il a redemandé du travail le même jour (les quatre points de la recherche, ci-dessus), et enfin il

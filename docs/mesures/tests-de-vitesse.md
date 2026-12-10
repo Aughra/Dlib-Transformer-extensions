@@ -107,6 +107,45 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 10 décembre, Qwen3-Embedding-4B écarté : il gagne sur un corpus, perd sur l'autre, pour 6,7 fois la taille
+
+**Ce qui a été mesuré.** Six passes de `test_rag`, deux tours alternés sur le corpus des référentiels puis
+une passe sur chaque corpus, même dossier de modèles (`build/bench/rag/modeles/`), charge relevée à chaque
+passe (1,46 à 4,06). Le 4B : `Qwen3-Embedding-4B-Q8_0.gguf`, 4 279 660 224 octets, 2 560 dimensions,
+révision `f4602530` du dépôt officiel `Qwen/Qwen3-Embedding-4B-GGUF`.
+
+**Les deux tours sont identiques au millième** pour chaque modèle : la mesure est reproductible, et les
+écarts ci-dessous ne viennent pas du bruit de mesure.
+
+Dans la configuration retenue en 9.3.0 (`dense` + tri fin) :
+
+| | référentiels (120 questions) | | blog (40 questions) | | indexation | taille |
+|---|---|---|---|---|---|---|
+| | rappel@6 | rang réc. | rappel@6 | rang réc. | | |
+| **Qwen3-Embedding-0.6B** (en place) | 0,76 | 0,60 | **0,90** | **0,74** | **70 s** | **639 Mo** |
+| Qwen3-Embedding-4B | **0,79** | **0,65** | 0,85 | 0,70 | 311 s | 4 280 Mo |
+
+**Décision : écarté.** Le 4B gagne quatre questions sur 120 au corpus des référentiels et en perd deux
+sur 40 au blog. Rien n'établit un gain, et le coût est certain : 6,7 fois la taille du fichier et de la
+mémoire qu'il occupe en permanence, 4,5 fois le temps d'indexation (et toute la bibliothèque se réindexe
+quand le modèle de recherche change). La règle du projet s'applique telle quelle : une optimisation n'est
+gardée que si elle gagne dans ces conditions.
+
+**Ce que la mesure apprend d'autre, et qui vaut plus que le 4B lui-même.** Avec le 4B, sur le blog,
+`hybrid` seul (0,88 ; rang réciproque 0,72) devance `dense` + tri fin (0,85 ; 0,70), et `hybrid` + tri fin
+s'effondre à 0,75 — l'inverse de ce que le même corpus donne avec le 0.6B. Des inversions de cette taille
+sur 40 questions disent une chose : **le corpus du blog ne départage pas des écarts de cet ordre**. Une
+question y vaut 0,025. C'est le corpus des référentiels, à 120 questions, qui a tranché les réglages de la
+9.3.0, et c'est lui qu'il faudra étendre (plus de questions, plus de documents) avant de juger une
+amélioration qui ne se voit pas à l'œil nu.
+
+**Reproductible sans le fichier** : le GGUF de 4,28 Go a été retiré de `build/` après la mesure. Pour le
+reprendre : révision `f4602530db1d980e16da9d7d3a70294cf5c190be` du dépôt `Qwen/Qwen3-Embedding-4B-GGUF`,
+sha256 `b60ae5ce2dd6a0b77f82cadf21def1f310a3e10cde380ad0081b07a9d416949d`, puis
+`test_rag --models <dossier> --embedder Qwen3-Embedding-4B-Q8_0.gguf`.
+
+---
+
 ## Le 10 décembre (Gulliver 9.3.0), la recherche par le sens : le mélange des mots et du sens coûtait 21 points
 
 **Ce qui a été mesuré.** `test_rag` sur deux corpus, chacun indexé par un service d'essai isolé, le même
