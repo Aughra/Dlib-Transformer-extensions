@@ -5,9 +5,13 @@
 ## État actuel
 
 - **2026-12-10 : la recherche dans les documents cherche désormais par le sens, avec le tri fin (9.3.0).**
-  Travail en cours, à la demande de l'humain (« donc fait tout ca » + quatre points : charger un corpus
-  réel, activer `rag_rerank`, un cross-encoder, Qwen3-Embedding-4B ; « et la bib des docs sera dans
-  `~/ressources-tortuetech/referentiels/<fichier>` »). Plan et ses relectures :
+  Travail en cours. **Qui a demandé quoi** : les quatre points (charger un corpus réel, activer
+  `rag_rerank`, un cross-encoder, Qwen3-Embedding-4B) sont **un conseil de l'agent**, réponse à sa
+  question « avec la puissance du mac, tu me conseillerais quoi comme embeding ? » ; l'humain l'a recollé
+  en écrivant « donc fait tout ca », donc il l'a approuvé. De lui seul : cette approbation, et l'endroit
+  du corpus (« la bib des docs sera dans `~/ressources-tortuetech/referentiels/<fichier>` »). **Ne pas
+  écrire que le tri fin ou le reste est « sa demande »** : il l'a demandé le 2026-12-10 (« je t'ai fait
+  activer tri fin ? »), et la confusion avait été faite trois fois. Plan et ses relectures :
   `logs/plan-recherche-documents.md`.
   **Fait** : (1) `rag_rerank` activé sur son service ; (2) le corpus réel téléchargé — douze documents,
   10,9 Mo, dans `~/ressources-tortuetech/referentiels/` avec son `index.json` (titre, URL, licence,

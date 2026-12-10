@@ -22,12 +22,18 @@
   `openapi.json` (9.3.0), `gulliver/web/changelog.md`, `docs/mesures/tests-de-vitesse.md` (nouvelle
   section du 10 décembre), `docs/manuel-gulliver.md`, `docs/differences-mac-windows.md`,
   `docs/securite-anssi-pa-119.md` (R5), `CLAUDE.md`, `logs/plan-recherche-documents.md`, `logs/reprise.md`.
-- **Pourquoi** : l'humain a demandé les quatre points (charger un corpus réel, activer `rag_rerank`, un
-  cross-encoder, Qwen3-Embedding-4B). Le plan prévoyait d'écrire un banc de mesure ; il existait déjà
-  (`tools/test_rag.cpp`, 729 lignes, rappel et rang réciproque sur six configurations). Il ne manquait que
-  le corpus réel. Et sans mesure, activer `rag_rerank` était un acte de foi : la mesure a montré que
-  c'était le bon choix, mais pour une raison bien plus forte que prévu, et qu'un autre réglage, non
-  demandé, pesait davantage encore.
+- **Pourquoi** : les quatre points (charger un corpus réel, activer `rag_rerank`, un cross-encoder,
+  Qwen3-Embedding-4B) sont **un conseil de l'agent**, écrit en réponse à sa question « avec la puissance
+  du mac, tu me conseillerais quoi comme embeding ? » ; l'humain l'a recollé tel quel en écrivant « donc
+  fait tout ca », donc il l'a **approuvé et demandé d'exécuter**. Ce qui vient de lui, et de lui seul :
+  l'approbation, et l'endroit du corpus (« la bib des docs sera dans
+  `~/ressources-tortuetech/referentiels/<fichier>` »). La distinction compte : elle a été confondue trois
+  fois le 2026-12-10 dans ce journal, cette reprise et une réponse (« le tri fin que tu m'as fait
+  activer »), comme le 2026-12-03 sur « renomme ». Le plan prévoyait d'écrire un banc de mesure ; il
+  existait déjà (`tools/test_rag.cpp`, 729 lignes, rappel et rang réciproque sur six configurations). Il
+  ne manquait que le corpus réel. Et sans mesure, conseiller d'activer `rag_rerank` était un acte de foi :
+  la mesure a montré que c'était le bon choix, mais pour une raison bien plus forte que prévu, et qu'un
+  autre réglage, que personne n'avait proposé, pesait davantage encore.
 - **Les chiffres**, deux corpus, même modèle de recherche (Qwen3-Embedding-0.6B Q8_0), six configurations :
 
   | | blog, rappel@6 | blog, rang réc. | référentiels, rappel@6 | référentiels, rang réc. |

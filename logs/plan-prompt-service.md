@@ -590,3 +590,118 @@ Ce que la mise en œuvre a appris, et que le plan n'avait pas vu :
    visitées (1 422 cas coupent la dernière question, 1 943 un résultat de l'avant-dernière étape, 294 les
    deux), la boucle des étapes s'enclenche 1 821 fois, et 3 266 cas ne rendent rien, ce que la fonction
    dit en rendant faux.
+
+---
+
+## Étape 4 — brancher : une route qui rend la liste déjà ajustée (chemin A)
+
+Décidé par l'agent le 2026-12-10, l'humain ayant levé son arrêt sans trancher entre A, B et C. A est
+retenu : il fait servir les 1 155 lignes prouvées identiques à la page, sans toucher à la génération.
+
+### Ce que l'étape fait, et ce qu'elle laisse à la page
+
+`fitContext` (web/js/generation.js, 95 lignes) fait deux choses très différentes, et c'est la clé du
+découpage :
+
+1. **Du calcul pur** : construire la liste, la peser, en déduire l'échelle, dire où la conversation
+   pourrait recommencer, raccourcir les textes les plus anciens. Tout cela est déjà porté (étapes 1 à 3).
+2. **Des effets** : demander au modèle d'écrire un résumé (`compact`), écrire dans la base
+   (`applyCompaction`, `c.contextStart`), réindexer les documents sortis du contexte
+   (`indexLeftDocuments`), attendre une compression lancée par un autre onglet (`compactions`,
+   `generations`), annuler (`signal`), afficher (`onCompact`), et relancer la recherche de documents
+   quand la question ne tient pas (`knowledgeSearch`).
+
+**La route ne fait que le 1, et nomme le 2.** Quand plus aucune coupe de texte ne suffit et qu'un
+déplacement du début rendrait la place, elle ne compresse pas : elle rend `next_start`, et la page décide.
+C'est la page qui garde la boucle de l'agent, l'annulation, l'affichage et la base — rien de ce qui
+pourrait abîmer une discussion ne passe au service dans cette étape.
+
+### Fichier par fichier, dans cet ordre
+
+1. **`gulliver/host/prompt.h` et `prompt.cpp`** — une fonction d'orchestration, `fit_context`, et ses
+   deux structures :
+   - `struct fit_request` : `conversation`, `system` (déjà calculé par l'appelant ou par
+     `system_prompt`), `media`, `tools`, `model`, `reserve`, `kept` (les coupes à reprendre), `images`
+     (les mesures connues), `spare` (le quart de place libéré aux étapes de l'agent).
+   - `struct fit_result` : `messages`, `tokens`, `context`, `cuts`, `trimmed`, `overflow`, `next_start`.
+   - `fit_context(const fit_request&, const std::function<json(const json& list)>& count)` : la boucle de
+     douze essais, avec le compteur en paramètre — pour que la fonction reste testable sans moteur.
+     Elle rend `next_start > contextStart` **sans rien faire d'autre** dès qu'une coupe de textes ne
+     suffit plus, et `overflow` quand même `shorten_oldest` ne peut plus rien.
+2. **`gulliver/host/server.cpp`** — la route `POST /gulliver/v1/prompt` : elle lit le corps, appelle
+   `fit_context` avec un compteur qui passe par `engine().query({op:"count", …})` (ce que fait déjà
+   `/gulliver/v1/count`), et rend le résultat. Demande la session du profil, comme les autres routes
+   `/profile/`. **Nom retenu** : `/gulliver/v1/profile/prompt`, puisqu'elle travaille sur une
+   conversation d'un profil.
+3. **`gulliver/web/openapi.json`** — la route décrite (entrée, sortie, codes), sans quoi `test_openapi`
+   échoue.
+4. **`gulliver/tests/test_prompt.cpp`** — les contrôles de `fit_context` avec un compteur bouchon : une
+   conversation qui tient (rien n'est coupé), une qui tient après coupes, une qui demande un déplacement
+   du début (`next_start` rendu, aucun effet), une qui déborde (`overflow`), et la borne des douze essais.
+5. **`gulliver/web/js/generation.js`** — `fitContext` appelle la route et garde ses effets : au retour,
+   si `next_start` est donné, elle fait ce qu'elle faisait déjà (compresser ou tronquer), puis rappelle la
+   route. Le calcul local reste **en place** jusqu'à ce que la route soit prouvée, puis part dans un
+   second commit.
+
+### Ce qui se vérifie, et comment
+
+- **Le harnais de comparaison existe** (`compare_ajust.mjs`, `page_ajust.mjs`) : il exécute les fonctions
+  de la page extraites par script et les compare au C++. L'étendre à `fitContext` demande de boucher
+  `api.count` des deux côtés avec le **même** compteur factice (tokens = f(caractères)), ce qui est
+  possible puisque le compteur est déjà un paramètre de `fit_context`.
+- Critère vérifiable : sur les mêmes conversations que l'étape 3 (10 824 cas), la liste rendue et les
+  quatre drapeaux sont identiques entre la page et le service, compteur factice identique.
+- Puis, en service réel : une discussion longue menée à la main dans la page, avec le journal du service,
+  doit donner le même nombre de tokens qu'avant le changement.
+- `build/macos-gulliver/tests/test_prompt`, `test_openapi`, le test de la page, le test complet.
+
+### Ce qui pourrait casser ailleurs
+
+- **La route reçoit une conversation entière** : une discussion de 32 000 tokens avec ses images fait un
+  corps de plusieurs mégaoctets, à chaque étape de l'agent. Il faut mesurer ce que coûte ce transport
+  avant de retirer le calcul de la page, et si c'est trop, prendre la conversation **par son id** dans la
+  base du profil plutôt que dans le corps (le service l'a : `/gulliver/v1/profile/conversations/{id}`).
+- Les images : la page mesure les images manquantes (`measureImages`) avant le premier essai. La route ne
+  doit pas le faire elle-même à cette étape (c'est un appel au moteur, donc un effet) : elle reçoit les
+  mesures et, s'il en manque, les nomme dans sa réponse.
+
+### Première relecture
+
+**Retiré** — l'idée de faire calculer le message système par la route. `system_prompt` est porté, mais son
+entrée (`caps`, `settings`, `stopped`, `closing`) vient de l'état de la page au moment de l'étape, et
+l'agent le recalcule à chaque étape avec `closing` qui change. La route le reçoit tout fait : une entrée
+de plus, zéro ambiguïté, et un écart de moins à chercher si la comparaison échoue.
+
+**Ajouté** — le compteur en paramètre de `fit_context`. Sans lui, la fonction ne se teste qu'avec un
+moteur chargé et un modèle, c'est-à-dire pas du tout dans `test_prompt`. C'est la décision qui rend
+l'étape vérifiable, et elle vaut d'être écrite avant le code.
+
+### Deuxième relecture
+
+**Changé** — l'ordre des fichiers 4 et 5. Le plan branchait la page avant d'avoir les contrôles. Les
+contrôles passent devant : une route qui rend une liste fausse ne se voit pas tout de suite dans la page
+(la réponse sort quand même, juste avec un prompt mal coupé), et c'est précisément le genre de défaut qui
+se découvre trois jours plus tard sur une discussion de l'humain.
+
+**Ajouté** — la question du transport, et sa réponse de repli (prendre la conversation par son id). Le
+plan l'avait en risque sans dire quoi faire ; maintenant il le dit, et ce repli est déjà possible puisque
+le service stocke les conversations depuis le bloc A du chantier.
+
+### Troisième relecture
+
+**Retiré** — « le calcul local reste en place jusqu'à ce que la route soit prouvée, puis part dans un
+second commit » comme si c'était une évidence. Ce n'en est pas une : garder les deux calculs, c'est
+garder deux vérités qui peuvent diverger au prochain changement de la page. **Décision** : le calcul
+local part dans le **même** commit que le branchement, et ce qui le remplace est la route ; le filet
+n'est pas le code mort, c'est la comparaison sur 10 824 cas et le test complet. Un code mort gardé « au
+cas où » est ce que l'inventaire du 2026-11-28 a trouvé partout.
+
+**Changé** — le critère de la mesure en service réel. « Le même nombre de tokens qu'avant » n'est pas
+mesurable à la main sans note d'avant : il faut **relever d'abord** le compte de tokens d'une discussion
+longue avec le calcul de la page, puis le refaire après. Le relevé d'avant se fait donc **avant** de
+toucher à `generation.js`, et il est noté dans l'avancement.
+
+**Ajouté** — ce que l'étape ne fera pas, pour qu'on ne le cherche pas : la compression, l'indexation des
+documents sortis, l'attente d'une compression d'un autre onglet et la relance de la recherche de
+documents restent dans la page. Si un jour elles passent au service, ce sera le chemin B, et il demandera
+son propre plan.
