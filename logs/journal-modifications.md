@@ -1,3 +1,32 @@
+## 2026-12-10 — Donner la mesure de la recherche à l'auteur de l'original (entrée 39)
+
+- **Quoi** : une entrée pour l'auteur de l'original, puisque la mesure du jour porte sur un choix de
+  conception de **son** code. Son `web/js/rag.js` (lignes 488 à 506) fusionne les mots (BM25) et le sens
+  (cosinus) par rang réciproque, et c'est son **seul** mode : ni `rag_engine`, ni `rag_rerank`, ni aucun
+  reranker n'existent chez lui (le seul `"rerank"` du dépôt est, dans `host/relay.cpp:1106`, un type de
+  modèle que son relais écarte). Or ce mode est celui que la mesure place dernier sur un corpus
+  multilingue (0,55 de rappel à 6 extraits contre 0,76), et un second tri gratuit, sans modèle, vaut de
+  0,24 à 0,32 de rang réciproque.
+- **Fichiers** : `docs/notes-pour-l-auteur.md` (entrée 39 en partie « Remarques », ligne au tableau du
+  résumé).
+- **Pourquoi** : la règle du fork veut que ce que le portage révèle sur le code de l'original lui soit
+  rendu, dans la même sous-étape. Ce n'est pas un bug, donc c'est une remarque : elle donne la méthode,
+  les deux corpus, les six configurations, et comment refaire la mesure chez lui (une vingtaine de lignes
+  à écrire pour le second tri).
+- **Honnêteté de l'entrée** : elle dit ce qui n'est pas vérifié, et elle donne la précaution de méthode
+  apprise aujourd'hui — sur 40 questions, le classement s'inverse en changeant de modèle d'embedding, donc
+  les conclusions reposent sur le corpus de 120 questions, le petit ne servant qu'à vérifier qu'elles ne
+  s'inversent pas. Ni chemin privé ni adresse (vérifié).
+- **Étapes** : lignes exactes relevées dans la branche `original` (`git show original:…`), absence de
+  `rag_engine` et `rag_rerank` vérifiée par `git grep` sur tout son dépôt, entrée et ligne du résumé
+  écrites, encodage et absence de données privées contrôlés.
+- **Au passage** : `git fetch upstream` a avancé la branche `original` de `ead5d856` à `1ef71913`, trois
+  commits. Le seul qui touche le fork de près : **Albireo 1.1.5 sert Qwen4 35B A3B** sur le processeur, à
+  partir d'un GGUF en trois parties (jointes ou séparées), avec son format de discussion et son entrée au
+  catalogue ; côté dlib, les embeddings par couche et la porte de l'expert partagé. Notre moteur ne lit
+  pas cette architecture, et un GGUF en plusieurs parties n'est pas un cas que la bibliothèque du Mac
+  traite. Les deux autres commits concernent Albireo-Training (0.9.0 et 0.10.0), sans rapport.
+
 ## 2026-12-10 — Écarter Qwen3-Embedding-4B, que la mesure ne départage pas
 
 - **Quoi** : le troisième point du conseil (passer au modèle de recherche 4B) est **écarté**, sur mesure.

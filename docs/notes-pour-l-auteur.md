@@ -51,6 +51,7 @@ La dernière partie donne les vitesses mesurées sur le Mac, avant et après les
 | 36 | Remarque, banc de sécurité | `gulliver/bench/probe_runner.cpp`, `probe_detectors.cpp` (fork seulement) | Le banc de sondes du fork n'envoyait pas le document piégé de 7 sondes sur 32, et comptait « cela n'existe pas » comme une invention (corrigé dans le fork, Gulliver 7.21.0). | Sans objet pour l'original (banc propre au fork) |
 | 37 | Remarque, document | `docs/buffer-level-residency.pdf`, section 10 | La section 10 (« Code availability ») renvoie au mode de vérification « referred to in section 8 » ; il est décrit à la fin de la section 9 (« Limitations »). Non corrigé : le PDF est le vôtre ; la traduction française du fork garde le renvoi tel qu’imprimé. | **Les deux** (document commun) |
 | 38 | Bug, toutes plateformes | `dlib/base64/base64_kernel_1.cpp:46, 140` | La table de décodage du base64 a 255 cases : décoder un texte qui contient l'octet `0xFF` lit la mémoire une case après sa fin (corrigé dans le fork). | **Aussi sous Windows**, déduit du code |
+| 39 | Remarque, recherche documentaire | `web/js/rag.js:445-506` | La fusion des mots et du sens est le seul mode, et c'est celui que la mesure place dernier sur un corpus multilingue (0,55 de rappel contre 0,76) ; un second tri des extraits assemblés, gratuit et sans modèle, vaut de 0,24 à 0,32 de rang réciproque et manque. | Aussi sous Windows (déduit : code du navigateur, commun) |
 | Registre | dlib | `dlib/dlib`, `dlib/examples` | Tout ce que le fork change dans dlib, fichier par fichier (partie 5). | Voir chaque ligne |
 | 22 | Remarque, exactitude | `gulliver/engine/cpu_runtime.cpp:479` | En 8 bits, les clés sont tournées avant l'arrondi, pas les valeurs ; un modèle peut alors perdre un détail lu longtemps avant (corrigé dans le fork). | **Aussi sous Windows** (code commun ; constaté avec un modèle que l'original ne lit pas) |
 
@@ -797,6 +798,74 @@ Mode économie actif (`pmset -g` affiche `lowpowermode 1`), le moteur tournait e
 - **Correction** : aucune dans le fork, le document est le vôtre. Suggestion **non vérifiée** dans votre source : remplacer « section 8 » par « section 9 ». La traduction française du fork (`docs/buffer-level-residency-fr.md`) garde le renvoi tel qu’il est imprimé.
 - **Vérifié** : le texte des deux PDF, lu par PDFKit, et la table des sections (1. Introduction à 11. Conclusion).
 - **Mac ou Windows** : les deux, c’est un document.
+
+### 39. Le seul mode de recherche d'Albireo est celui que la mesure place dernier, et un second tri gratuit lui manque
+
+**Ce n'est pas un bug** : c'est une mesure, faite par le fork sur deux corpus, qui informe un choix de
+conception de votre recherche documentaire. Elle vous est donnée telle quelle, avec sa méthode, pour que
+vous la refassiez si elle vous intéresse.
+
+**Ce que fait l'original.** `web/js/rag.js` (lignes 488 à 506) fusionne deux classements par rang
+réciproque : les mots (BM25, lignes 445 à 468) et le sens (cosinus des vecteurs, lignes 470 à 487). Cette
+fusion est le **seul** mode : ni le choix d'un mode, ni un second tri des extraits une fois assemblés
+n'existent dans le code (aucune occurrence de `rag_engine`, de `rag_rerank` ni d'un *reranker* ; le seul
+`"rerank"` du dépôt est, dans `host/relay.cpp:1106`, un type de modèle que le relais écarte).
+
+**Ce que la mesure donne.** Deux corpus, le même modèle de recherche (Qwen3-Embedding-0.6B Q8_0), six
+configurations, deux tours identiques au millième. Les questions sont en langue naturelle, chacune tirée
+d'un passage précis, et une question est trouvée quand un des extraits rendus contient ce passage.
+
+| | Blog, 92 documents, 40 questions (tout en français) | | Référentiels, 12 documents, 120 questions en français (documents surtout en anglais) | |
+|---|---|---|---|---|
+| | rappel@6 | rang réciproque | rappel@6 | rang réciproque |
+| Mots et sens fusionnés (**votre mode**) | 0,85 | 0,66 | 0,55 | 0,26 |
+| Mots et sens + second tri | 0,82 | 0,68 | 0,63 | 0,50 |
+| Sens seul | 0,80 | 0,65 | 0,63 | 0,28 |
+| **Sens seul + second tri** | **0,90** | **0,74** | **0,76** | **0,60** |
+| Mots seuls | 0,80 | 0,60 | 0,37 | 0,19 |
+
+**Deux choses à en retenir.**
+
+1. **Le second tri est gratuit et vaut beaucoup.** Il ne cherche rien de plus : il reclasse les extraits
+   déjà assemblés sur l'extrait entier (couverture des mots de la question, densité, proximité), sans
+   modèle et en quelques microsecondes. Il fait gagner de 0,24 à 0,32 de rang réciproque selon le mode.
+   Comme ce sont les premiers extraits qui entrent dans le budget du prompt, c'est exactement ce qui
+   décide de ce que le modèle lit.
+2. **La part lexicale de la fusion coûte dès que la question et le document ne sont pas dans la même
+   langue.** Une question en français sur une RFC en anglais ne partage presque aucun mot avec elle :
+   les mots seuls tombent à 0,37 de rappel, et leur présence dans la fusion fait passer le mode fusionné
+   sous le sens seul (0,55 contre 0,63). Sur le corpus tout en français, l'écart se referme presque, ce
+   qui confirme l'explication. Chercher large par le sens, **puis** trier fin par les mots, vaut mieux que
+   mélanger les deux au moment de chercher.
+
+**Reproduire.** Le fork a porté votre recherche en C++ (`gulliver/host/rag_engine.cpp`, fidèle à
+`rag.js`) et son banc est `gulliver/tools/test_rag.cpp` : il monte un service d'essai isolé, indexe un
+corpus, puis mesure les six configurations. Avec les épisodes du blog du fork :
+`test_rag`. Avec un dossier de documents quelconques : `test_rag --corpus DOSSIER --generate
+--questions 120`. Chez vous, la même mesure se fait dans le navigateur, en appelant `search()` de
+`rag.js` avec et sans le second tri — qu'il faudrait d'abord écrire ; c'est une vingtaine de lignes
+(tri stable sur un score de couverture, densité et proximité des termes de la question).
+
+**Le fork.** `rag_engine` (trois modes) et `rag_rerank` (le second tri) sont des réglages ajoutés par le
+fork, dans l'onglet Service, avec leurs fiches. Depuis Gulliver 9.3.0, leurs valeurs par défaut sont
+`dense` et `true`, c'est-à-dire la dernière ligne du tableau. Commit du fork :
+[ff45b2e](https://github.com/Aughra/Dlib-Transformer-extensions/commit/ff45b2e).
+
+**Vérifié / non vérifié.** Vérifié sur le Mac : les chiffres ci-dessus, deux tours identiques au
+millième, charge de la machine relevée à chaque passe. Non vérifié : le même classement sur un corpus
+d'une autre nature que les deux essayés (le second corpus, à 120 questions, départage ; le premier, à
+40 questions, non — voir la remarque sur les inversions ci-dessous). Non vérifié sous Windows, faute de
+machine.
+
+**Une précaution de méthode, apprise à nos frais.** Sur le corpus de 40 questions, en changeant de modèle
+d'embedding, le classement s'est **inversé** (le mode fusionné repassant devant le sens seul). Une
+question y vaut 0,025 : 40 questions ne départagent pas des écarts de 0,03 à 0,05. Les conclusions
+ci-dessus reposent sur le corpus de 120 questions, et le corpus de 40 ne sert qu'à vérifier qu'elles ne
+s'inversent pas.
+
+**Mac ou Windows** : aussi sous Windows. La recherche de `rag.js` tourne dans le navigateur, elle est la
+même sur toutes les plateformes, et rien dans la mesure ne dépend du système — seul le modèle de
+recherche et le corpus comptent.
 
 ## 4. Vitesse sur le Mac : temps d'origine, changements, nouveaux temps
 
