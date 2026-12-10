@@ -16,9 +16,14 @@
   **Deux erreurs à ne pas reprendre d'un diagnostic d'une autre session** : il n'y a **aucun** décalage de
   port (`lan = true`, `lan_port = 8444`, l'ingress du tunnel est juste), et le `gulliver-service` vu sur
   18491 était le **service d'essai d'un test en cours**, non un composant du service.
-  **Reste à faire** : installer l'agent réel. Il faut arrêter le service quelques secondes, et l'humain
-  s'en servait au même moment (modèles changés à 08:35:55) ; le moment lui est laissé.
-  Commande : `bash macos/service/install.sh` (le script refuse si le service tourne encore).
+  **Agent installé le 2026-12-10**, sur demande de l'humain : le service est arrêté par `SIGTERM`,
+  l'agent chargé, le service relancé par lui, et `gulliver.tortuetech.com` rend de nouveau **302** vers
+  Cloudflare Access au lieu de **502**. Commandes et essais : `macos/service/README.md`.
+  **Un point à savoir pour la suite** : le journal du service **ne garde pas l'adresse du client**.
+  Quand des modèles ont été approuvés et changés depuis la page, on a pu établir qu'un
+  **administrateur** l'avait fait, mais pas qui ni d'où ; l'humain ne s'en souvenait pas, et a refusé
+  qu'on ajoute l'origine des requêtes au journal. L'accès réseau est par ailleurs **sans mot de passe**
+  (avertissement du service au démarrage), et l'administration est libre depuis le Mac lui-même.
 
 - **2026-12-10 : étape 3 du morceau 9 faite — les décisions de l'ajustement passent au service (9.2.3).**
   `host/prompt.cpp` porte `js_json_length`, `image_tokens`, `weigh`, `token_scale`, `estimated_tokens`,

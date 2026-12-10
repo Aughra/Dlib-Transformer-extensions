@@ -37,9 +37,18 @@
     `kill -KILL` → relancé sous un autre numéro en moins de 75 s ; port déjà pris → une relance par
     minute, 60 s après le démarrage précédent, les trois essais internes du service dedans. Agent d'essai
     retiré ensuite.
-  - L'agent réel n'est **pas encore installé** : le journal montrait que l'humain se servait de Gulliver
-    au même moment (modèles changés à 08:35:55), et l'installation demande d'arrêter le service quelques
-    secondes. Le moment lui est laissé.
+  - **Agent installé**, sur demande de l'humain : service arrêté par `SIGTERM`, agent chargé, service
+    relancé par lui (PID neuf, écoute sur 8444 et 18443, 200 en local), et `gulliver.tortuetech.com`
+    rend de nouveau **302** vers Cloudflare Access au lieu de **502**. Les modèles que l'humain avait
+    choisis sont rechargés au démarrage.
+  - **Une affirmation sans preuve, retirée** : j'avais écrit ici que l'humain se servait de Gulliver au
+    moment de l'installation, parce que des modèles avaient été approuvés et changés quelques minutes
+    plus tôt. Ce que le journal du service établit, c'est qu'un **administrateur** l'a fait depuis la
+    page (route d'approbation, `require_manager`, empreintes relues et signées dans la Secure Enclave)
+    — pas **qui**, ni d'où : le journal ne garde pas l'adresse du client. L'humain ne s'en souvenait
+    pas, et a refusé d'ajouter l'origine des requêtes au journal. **Leçon** : ne jamais écrire dans le
+    dépôt, sur ce que fait l'humain, ce qu'on n'a pas vérifié ; « ce n'est pas moi » n'établit pas
+    « c'est lui ».
 
 ---
 
