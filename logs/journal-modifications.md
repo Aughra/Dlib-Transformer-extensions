@@ -1,3 +1,48 @@
+## 2026-12-10 — Faire lancer et relancer le service par un agent launchd
+
+- **Quoi** : `macos/service/install.sh` installe l'agent `fr.fork.gulliver.service`, qui lance le service
+  Gulliver à l'ouverture de session et le relance quand il s'arrête **mal** (plantage, processus tué,
+  démarrage manqué), sans jamais annuler un arrêt **voulu**. Aucun changement du programme : la version de
+  Gulliver ne bouge pas (un plist et un script d'installation ne sont ni le service, ni la page, ni le
+  moteur).
+- **Fichiers** : `macos/service/install.sh` et `macos/service/README.md` (neufs),
+  `docs/memo-portage-macos-arm64.md`, `CLAUDE.md`, `logs/plan-agent-service.md`, `logs/reprise.md`.
+- **Pourquoi** : l'humain a eu un **502** sur `gulliver.tortuetech.com`. Le tunnel Cloudflare arrivait bien
+  au Mac, mais plus personne n'écoutait sur le port de l'accès réseau (8444) : le service était arrêté
+  depuis le 2026-12-08 à 3 h 23 — un arrêt qu'il avait lui-même demandé. Rien ne relançait le service, et
+  aucun des trois agents existants (`bench-hebdo`, `modeles-semaine`, `surveillance`) ne s'en occupait.
+- **Étapes** :
+  - **Diagnostic** avant toute action : personne sur 8444, journal du service arrêté net au 2026-12-08
+    03:23:15, **aucun** rapport de plantage, **aucune** intervention du surveillant, Mac non redémarré
+    depuis le 19 novembre, et aucun script de test qui tue les services par leur nom (tous visent le PID
+    de leur propre service d'essai). L'humain a ensuite confirmé l'arrêt volontaire.
+  - **Deux erreurs du diagnostic d'une autre session, corrigées** : il n'y a aucun décalage de port
+    (`lan = true`, `lan_port = 8444` : l'ingress du tunnel est juste) ; et le processus vu sur 18491
+    n'était pas « un autre composant de Gulliver » mais le service d'essai du test en cours.
+  - **Le plan d'abord**, relu trois fois (`logs/plan-agent-service.md`) : la 1ʳᵉ passe a ajouté l'effet sur
+    la mémoire au démarrage de session et changé `ProcessType` de `Background` (qui plafonne la priorité,
+    mauvais pour un moteur) à `Standard` ; la 2ᵉ a retiré la ligne prévue dans le manuel (écrit pour
+    l'usage, non pour l'installation) et noté que la version ne bouge pas ; la 3ᵉ a **inversé l'ordre des
+    essais** (l'arrêt voulu d'abord, parce que c'est le cas qui fait du tort s'il est faux) et ajouté le
+    troisième essai, le démarrage manqué.
+  - **La conception tient à une ligne** : `KeepAlive` / `SuccessfulExit false`. Le service sort avec le
+    code 0 sur `SIGTERM`, `SIGINT` et `SIGHUP`, avec 1 après trois démarrages manqués, et un redémarrage
+    demandé depuis la page ne passe pas par launchd (`execv` sur lui-même) : launchd relance donc
+    exactement ce qu'il faut, et rien d'autre.
+  - **Deux fautes du premier jet, corrigées** : un commentaire de style C (`/* … */`) dans un script shell,
+    que `bash -n` ne signale pas mais que le shell aurait exécuté ; et un appel à `python3` pour lire les
+    réglages, contraire à la règle « aucun nouvel outil en Python » — `plutil` lit le JSON sur macOS.
+  - **Éprouvé sur un agent d'essai** (`fr.fork.gulliver.service-essai`, dossier de données et port à
+    part, pour ne pas toucher au service en service) : `kill -TERM` → rien ne revient après 95 s ;
+    `kill -KILL` → relancé sous un autre numéro en moins de 75 s ; port déjà pris → une relance par
+    minute, 60 s après le démarrage précédent, les trois essais internes du service dedans. Agent d'essai
+    retiré ensuite.
+  - L'agent réel n'est **pas encore installé** : le journal montrait que l'humain se servait de Gulliver
+    au même moment (modèles changés à 08:35:55), et l'installation demande d'arrêter le service quelques
+    secondes. Le moment lui est laissé.
+
+---
+
 ## 2026-12-10 — Porter au service les décisions de l'ajustement (9.2.3)
 
 - **Quoi** : étape 3 du morceau 9 du chantier « vider le JavaScript du navigateur ». Le service sait

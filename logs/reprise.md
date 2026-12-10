@@ -4,6 +4,22 @@
 
 ## État actuel
 
+- **2026-12-10 : le service a un agent qui le lance et le relance (hors version).** L'humain a eu un
+  **502** sur `gulliver.tortuetech.com` : le service était arrêté depuis le 2026-12-08 à 3 h 23 — son
+  propre arrêt, qu'il a confirmé — et **rien** ne le relançait. `macos/service/install.sh` installe
+  l'agent `fr.fork.gulliver.service` : lancé à l'ouverture de session, relancé s'il s'arrête **mal**
+  (plantage, processus tué, démarrage manqué), un arrêt **voulu** respecté. Toute la conception tient à
+  `KeepAlive` / `SuccessfulExit false`, parce que le service sort avec le code 0 sur `SIGTERM` et avec 1
+  après trois démarrages manqués, et qu'un redémarrage demandé depuis la page ne passe pas par launchd.
+  Éprouvé sur un agent d'essai à part (`TERM` → rien ne revient après 95 s ; `KILL` → relancé en moins de
+  75 s ; port pris → une relance par minute).
+  **Deux erreurs à ne pas reprendre d'un diagnostic d'une autre session** : il n'y a **aucun** décalage de
+  port (`lan = true`, `lan_port = 8444`, l'ingress du tunnel est juste), et le `gulliver-service` vu sur
+  18491 était le **service d'essai d'un test en cours**, non un composant du service.
+  **Reste à faire** : installer l'agent réel. Il faut arrêter le service quelques secondes, et l'humain
+  s'en servait au même moment (modèles changés à 08:35:55) ; le moment lui est laissé.
+  Commande : `bash macos/service/install.sh` (le script refuse si le service tourne encore).
+
 - **2026-12-10 : étape 3 du morceau 9 faite — les décisions de l'ajustement passent au service (9.2.3).**
   `host/prompt.cpp` porte `js_json_length`, `image_tokens`, `weigh`, `token_scale`, `estimated_tokens`,
   `kept_tokens`, `next_start` et `shorten_oldest`, **identiques à la page sur 10 824 cas** (4 000 poids,

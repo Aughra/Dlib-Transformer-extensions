@@ -64,6 +64,16 @@ echo '{"port": 18443}' > build/gulliver-home/settings.json
 GULLIVER_HOME=$PWD/build/gulliver-home build/macos-gulliver/bin/gulliver-service --console
 ```
 
+**Le lancer tout seul, et le faire relancer** (2026-12-10). Le service n'est relancé par rien quand il
+s'arrête : jusqu'à ce jour, un arrêt laissait `gulliver.tortuetech.com` répondre **502** (le tunnel
+Cloudflare arrive au Mac, mais plus personne n'écoute sur le port de l'accès réseau) jusqu'à un
+relancement à la main. `bash macos/service/install.sh` installe un agent launchd
+(`fr.fork.gulliver.service`) qui le lance à l'ouverture de session et le relance **s'il s'arrête mal**
+(plantage, processus tué, démarrage manqué), sans jamais annuler un arrêt **voulu** : le service sort avec
+le code 0 sur `SIGTERM`, et `KeepAlive` / `SuccessfulExit false` dit à launchd de laisser cette sortie
+tranquille. Pour un arrêt durable, retirer l'agent (`--retirer`) : `RunAtLoad` le relancerait à la
+prochaine ouverture de session. Détails, commandes et essais dans `macos/service/README.md`.
+
 Puis ouvrir `https://localhost:18443/` (certificat d'une autorité locale créée au premier démarrage, `build/gulliver-home/certificates/gulliver-authority.crt` : le navigateur l'avertit tant qu'on ne lui fait pas confiance). Au premier démarrage, s'il n'est pas `offline`, il télécharge son modèle par défaut (Qwen3-VL 4B Thinking Q4_K_M, 2,3 Go, et son projecteur d'images, 433 Mo) et son modèle de recherche (Qwen3 Embedding 0.6B Q8_0, 610 Mo) depuis Hugging Face, le catalogue depuis GitHub.
 
 **Lecture à voix haute retirée (2026-11-11, version 3.0.0).** À la demande de l'humain (« ça alourdit le programme et ne sert pas ») : plus de route `/v1/audio/speech` ni `/gulliver/v1/speech/voices` (404), plus de programme `gulliver-speech`, de bibliothèque SVOX Pico (`dlib/dlib/external/svox_pico`, 76 fichiers, supprimée) ni de dossier `bin/speech` ; plus de bouton de lecture dans la page. Le test complet passe à 17 étapes (les trois de la voix remplacées par une qui vérifie le 404).
