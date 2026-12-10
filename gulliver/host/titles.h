@@ -23,6 +23,8 @@ namespace gulliver
     std::string clean_title(const std::string& text);
     bool poor_title(const std::string& title, const std::string& question);
     std::string keep_start(const std::string& text, size_t max);
+    // La fin d'un texte, reprise à un début de phrase et précédée de « … » (keepEnd de web/js/context.js).
+    std::string keep_end(const std::string& text, size_t max);
     // La trim de JavaScript : les espaces et fins de ligne au sens d'ECMAScript, aux deux bouts.
     std::string js_trim(const std::string& text);
     // La longueur d'un texte en JavaScript, en unités UTF-16.

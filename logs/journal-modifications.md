@@ -1,3 +1,36 @@
+## 2026-12-10 — Porter au service la transcription, le nettoyage des lignes et le découpage du résumé (9.1.10)
+
+- **Quoi** : première étape du dernier gros morceau du chantier « Vider le JavaScript du navigateur »
+  (morceau 8 de `docs/inventaire-javascript.md`, demande de l'humain du 2026-11-27) : le **résumé des longues
+  discussions**, qui restait dans le navigateur après les titres (7.35.0) et la mémoire (7.36.0). Cette étape
+  porte les **fonctions pures** et prouve qu'elles sont identiques, avant toute route : `keep_end` (jumelle de
+  `keepEnd`, à côté de `keep_start` qui était déjà là), `transcript_of`, `distinct_lines`,
+  `summary_instructions` et `next_summary_part` (la boucle de découpage de `compact`). Les règles de texte
+  sont en Swift, par `NSString` et `NSRegularExpression`, comme celles des titres : c'est la seule façon de
+  couper aux mêmes places que le navigateur sur un emoji ou une lettre accentuée.
+- **Identique à la page sur 1 824 cas** (44 textes, 196 transcriptions, 1 584 découpages), construits à partir
+  des **11 discussions réelles** du Mac et de cas tordus (emoji à plusieurs points de code, blocs de code,
+  lignes vides en suite, majuscules, noms absents ou nuls). La comparaison exécute les fonctions **extraites du
+  fichier de la page** (`web/js/context.js`), et non une copie.
+- **Un seul écart, voulu et consigné** : une image ou un document **sans nom** donne une chaîne vide, là où
+  JavaScript écrit le mot « undefined » (`[Image: undefined]`). La page ne produit jamais ce cas — les noms
+  viennent du fichier choisi — et donner ce mot à lire au modèle serait un défaut, non un comportement à
+  garder. Le choix est figé par un contrôle de `test_summary` et expliqué dans `host/summary.cpp`.
+- **Une erreur de conception du plan, trouvée en codant** : le plan prévoyait une fonction qui rendrait
+  **toutes** les parties d'un coup, testable sans modèle. C'est impossible : la place qui reste pour chaque
+  partie dépend de la longueur du résumé **tel que le modèle vient de l'écrire**. La fonction rend donc une
+  partie à la fois, ce qui reste testable sans modèle et suit la page de plus près.
+- **Fichiers** : `gulliver/host/summary.{h,cpp,swift}` (neufs) ; `gulliver/host/titles.{h,cpp,swift}`
+  (`keep_end`) ; `gulliver/tests/test_summary.cpp` (neuf, 9 contrôles, plus le mode « cas JSON » des tests
+  précédents) ; `gulliver/tests/test_titles.cpp` (deux contrôles de `keep_end`) ; `gulliver/CMakeLists.txt` ;
+  `gulliver/tools/test_macos.sh` (étape « summary ») ; `gulliver/common/version.h`, `gulliver/web/changelog.md`,
+  `docs/manuel-gulliver.md` (9.1.10) ; `logs/plan-resume-service.md` (neuf : le plan, trois relectures).
+- **Étapes** : construction complète sans erreur ni avertissement ; `test_summary`, `test_titles` et
+  `test_memory` au vert ; `test_openapi` au vert ; comparaison avec la page passée.
+- **Pourquoi** : le chantier de la vitesse étant clos et I8 écartée, la feuille de route n'a plus de piste de
+  vitesse ; ce chantier-ci est une demande explicite de l'humain, en cours, avec son ordre déjà écrit.
+- **Reste** : la route `/gulliver/v1/summary` (étape 2) et l'appel depuis la page (étape 3).
+
 ## 2026-12-10 — Écarter I8 : le pari de la spéculation en pipeline est à 22 %, et la mise n'est pas gratuite
 
 - **Quoi** : la feuille de route ne gardait plus qu'une piste à gisement mesuré, I8 (faire écrire à l'apprenti

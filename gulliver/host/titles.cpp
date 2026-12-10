@@ -15,6 +15,7 @@ extern "C"
     char* gulliver_js_trim(const char* text, long size, long* out);
     long gulliver_js_length(const char* text, long size);
     char* gulliver_keep_start(const char* text, long size, long max, long* out);
+    char* gulliver_keep_end(const char* text, long size, long max, long* out);
     char* gulliver_clean_title(const char* text, long size, long* out);
     bool gulliver_poor_title(const char* title, long title_size, const char* question, long question_size);
 }
@@ -39,6 +40,13 @@ namespace gulliver
     {
         long n = 0;
         char* p = gulliver_keep_start(text.data(), static_cast<long>(text.size()), static_cast<long>(max), &n);
+        return take(p, n);
+    }
+
+    std::string keep_end(const std::string& text, size_t max)
+    {
+        long n = 0;
+        char* p = gulliver_keep_end(text.data(), static_cast<long>(text.size()), static_cast<long>(max), &n);
         return take(p, n);
     }
 

@@ -40,16 +40,19 @@ int main(int argc, char** argv)
             return 2;
         }
         json out = json::object(), clean = json::array(), poor = json::array(), keep = json::array(),
-            messages = json::array();
+            tail = json::array(), messages = json::array();
         for (const auto& t : cases["clean"].elements()) clean.push_back(clean_title(t.as_string()));
         for (const auto& p : cases["poor"].elements()) poor.push_back(poor_title(p[0].as_string(), p[1].as_string()));
         for (const auto& k : cases["keep"].elements())
             keep.push_back(keep_start(k[0].as_string(), static_cast<size_t>(k[1].as_int(0))));
+        for (const auto& k : cases["tail"].elements())
+            tail.push_back(keep_end(k[0].as_string(), static_cast<size_t>(k[1].as_int(0))));
         for (const auto& m : cases["messages"].elements())
             messages.push_back(title_messages(m[0].as_string(), m[1].as_bool(false)));
         out["clean"] = clean;
         out["poor"] = poor;
         out["keep"] = keep;
+        out["tail"] = tail;
         out["messages"] = messages;
         std::fwrite(out.dump().data(), 1, out.dump().size(), stdout);
         return 0;
@@ -63,6 +66,11 @@ int main(int argc, char** argv)
     check(poor_title("", "Bonjour à toi"), "un titre vide est mauvais");
     check(keep_start("Une phrase. Une autre phrase bien plus longue qui dépasse.", 30) == "Une phrase. Une autre phrase …",
         "le début coupé à un espace quand la première phrase est courte");
+    check(keep_end("Une phrase. Une autre phrase bien plus longue qui dépasse ici.", 30)
+        == "… longue qui dépasse ici.",
+        "la fin reprise au premier début de phrase après la place, précédée de points de suspension");
+    check(keep_end("sansespaceniponctuationdutout", 8) == "… dutout", "sans espace ni ponctuation, coupée net");
+    check(keep_end("court", 30) == "court", "un texte plus court que la place reste entier");
     check(title_messages("Q ?", true).size() == 12, "la demande : consigne, cinq exemples, question");
     if (failures)
     {

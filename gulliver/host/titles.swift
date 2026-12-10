@@ -26,6 +26,30 @@ func keepStart(_ text: NSString, _ max: Int) -> NSString {
     return JS.trim(head.substring(to: Int(end.rounded(.down))) as NSString).appending(" …") as NSString
 }
 
+/*
+    keepEnd de web/js/context.js : la fin d'un texte, au plus max caractères, reprise au début d'une phrase et
+    précédée de « … ».  La recherche part de la position from et prend la première fin de phrase, là où keepStart
+    prend la dernière : les deux expressions sont la même, lues dans l'autre sens.
+*/
+func keepEnd(_ text: NSString, _ max: Int) -> NSString {
+    if text.length <= max { return text }
+    let from = text.length - Swift.max(0, max - 2)
+    var start = -1
+    for m in JS.matches(text, #"[.!?\x{2026}\x{3002}\x{FF01}\x{FF1F}]["'\x{00BB}\x{201D})\]]*[WS]+|\n[WS]*\n"#) {
+        if m.range.location >= from
+        {
+            start = NSMaxRange(m.range)
+            break
+        }
+    }
+    if start < 0 {
+        let space = text.range(of: " ", options: [.literal], range: NSRange(location: from, length: text.length - from))
+        start = space.location == NSNotFound ? 0 : space.location + 1
+    }
+    if start <= 0 || start >= text.length { start = from }
+    return ("… " + text.substring(from: start)) as NSString
+}
+
 // Les mots d'un texte tels que les titres sont comparés (titleWords) : repliés, coupés à leurs cinq premières unités.
 private func titleWords(_ text: NSString) -> [[unichar]] {
     let folded = JS.fold(text)
@@ -85,6 +109,13 @@ public func gulliverKeepStart(_ text: UnsafePointer<CChar>?, _ size: Int, _ max:
     -> UnsafeMutablePointer<CChar>?
 {
     autoreleasepool { JS.give(keepStart(JS.ns(text, size), max), out) }
+}
+
+@_cdecl("gulliver_keep_end")
+public func gulliverKeepEnd(_ text: UnsafePointer<CChar>?, _ size: Int, _ max: Int, _ out: UnsafeMutablePointer<Int>)
+    -> UnsafeMutablePointer<CChar>?
+{
+    autoreleasepool { JS.give(keepEnd(JS.ns(text, size), max), out) }
 }
 
 @_cdecl("gulliver_clean_title")
