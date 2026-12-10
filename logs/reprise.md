@@ -4,6 +4,27 @@
 
 ## État actuel
 
+- **2026-12-10 : le morceau 9 de l'inventaire du JavaScript est ouvert — le message système passe au
+  service (9.2.1).** Le morceau 8 fini, la feuille de route désignait le morceau 9, « le prompt entier
+  assemblé par le service », marqué « le cœur du chantier ». Il se découpe en **trois étapes**, écrites dans
+  `logs/plan-prompt-service.md` : (1) le **message système**, fait ; (2) `userContent` et `apiMessages`, avec
+  le choix des images ; (3) `fitContext`, puis la décision de l'endroit où tout cela s'appelle. **Étape 1
+  faite** : `host/prompt.h` et `host/prompt.cpp` portent `estimate_tokens`, `whole_tokens`,
+  `knowledge_mode`, `day_text` et `system_prompt`, **identiques à la page sur 4 708 cas**, comparés en
+  exécutant les fonctions de la page **extraites** de ses cinq fichiers par un script, jamais retranscrites.
+  Aucune route, aucun changement de la page : le patron des trois morceaux qui ont réussi.
+  **Trois comportements de JavaScript que le plan n'avait pas vus, trouvés par la comparaison** : `Date.UTC`
+  range une année de 0 à 99 dans le vingtième siècle (`0001-01-01` est le mardi 1901-01-01) ; elle reporte
+  un mois ou un jour hors bornes ; et la page écrit le jour de la discussion **ou celui de la machine**, d'où
+  le paramètre `today`, qui garde la règle « le service ne lit jamais l'horloge ici ».
+  **Un garde-fou neuf** : les trois consignes recopiées du navigateur sont comparées à ses fichiers par
+  `test_prompt`, texte entier ; la page ne peut plus changer sa règle des données (R34 du guide ANSSI) sans
+  que le test le dise.
+  **Où reprendre** : **l'étape 2 du morceau 9** — `userContent` et `apiMessages`, avec `sentImages`. Leur
+  difficulté est connue : les **données** des images sont dans le navigateur (Blob, URL de données), mais le
+  **choix** des images qui partent est une fonction pure, et c'est lui qui se porte ; `apiMessages` prend
+  les URL par un rappel (`media`), que le C++ remplacera par la liste des images disponibles.
+
 - **2026-12-10 : le résumé des longues discussions passe au service (9.2.0) — le morceau 8 de l'inventaire
   du JavaScript est fini.** I8 écartée, la feuille de route demandait un sujet neuf ; le chantier « vider le
   JavaScript du navigateur » avait encore un morceau commencé, dont il ne restait que les résumés (titres en

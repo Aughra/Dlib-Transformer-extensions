@@ -1,3 +1,39 @@
+## 2026-12-10 — Porter au service le message système d'une discussion (9.2.1)
+
+- **Quoi** : premier pas du morceau 9 de l'inventaire du JavaScript, le dernier et le plus gros. Le service
+  sait écrire le message système d'une discussion (`host/prompt.h`, `host/prompt.cpp`) : `estimate_tokens`
+  (le budget de la page, 3,6 caractères par token en latin, 0,75 par idéogramme, 2,2 ailleurs, un emoji
+  comptant deux caractères latins comme la paire de substituts que voit JavaScript), `whole_tokens`,
+  `knowledge_mode`, `day_text` et `system_prompt`. Aucune route, aucun changement de la page : les
+  fonctions seules, prouvées identiques, comme l'étape 1 des résumés (9.1.10). Le jour est **toujours une
+  entrée** (paramètre `today`), jamais lu de l'horloge du Mac : la page peut tourner dans un autre fuseau.
+- **Fichiers** : `gulliver/host/prompt.h`, `gulliver/host/prompt.cpp`, `gulliver/tests/test_prompt.cpp`,
+  `gulliver/CMakeLists.txt`, `gulliver/tools/test_macos.sh`, `gulliver/common/version.h`,
+  `gulliver/web/changelog.md`, `docs/manuel-gulliver.md`, `docs/inventaire-javascript.md`,
+  `docs/differences-mac-windows.md`, `logs/plan-prompt-service.md`, `logs/reprise.md`.
+- **Pourquoi** : le message système est la partie du prompt que le moteur relit le moins (elle ne change pas
+  d'une question à la suivante, c'est son but), la seule qui n'a besoin d'aucune image, et celle dont les
+  entrées sont déjà dans la base du service. C'est donc le bon premier pas du morceau 9.
+- **Étapes** : plan long écrit et relu trois fois (`logs/plan-prompt-service.md`, avec le découpage du
+  morceau 9 en trois étapes et ce que chacune vérifie) ; en-tête, code, 42 contrôles codés en dur dont un
+  qui fixe **l'ordre** des parties du message système en les portant toutes à la fois ; comparaison avec les
+  fonctions de la page **extraites** de `context.js`, `indexing.js`, `composer.js`, `tools.js` et `web.js`
+  par un script, jamais retranscrites : **4 708 cas comparés, 0 écart**, dont les 11 discussions de la base
+  d'essai, douze formes de projet, 31 jours (formes fausses et débordements de `Date.UTC` compris) et sept
+  jeux de capacités. Le seul écart est celui de 9.1.10, voulu : un nom absent n'écrit plus « undefined »
+  (350 cas de la grille le portent). Étape `prompt` ajoutée au test complet, qui passe le dossier de la page
+  au test. Version 9.2.1, notes de version, manuel, inventaire, tableau des différences.
+- **Trois comportements de JavaScript trouvés par la comparaison, et reproduits** : (1) `Date.UTC` range une
+  année de 0 à 99 dans le vingtième siècle, si bien que `0001-01-01` est un mardi (le 1901) et non ce que
+  dit le calendrier ; (2) `Date.UTC` reporte un mois ou un jour hors de ses bornes, le mois 00 étant le
+  décembre de l'année d'avant ; (3) la page écrit le jour de la discussion **ou celui de la machine**
+  (`c.day || today()`), d'où le paramètre `today`. Aucun des trois n'avait été prévu par le plan.
+- **Un contrôle contre la divergence future** : les trois consignes recopiées du navigateur (règle des
+  données, consignes d'agent, règle de citation) sont comparées aux fichiers de la page par le test, texte
+  entier, après avoir joint les littéraux que le JavaScript coupe en lignes. Si la page change l'une d'elles,
+  le test échoue tant que le service ne l'a pas suivie. La règle des données porte la recommandation R34 du
+  guide ANSSI-PA-119 : la recopier faux affaiblirait une protection.
+
 ## 2026-12-10 — Porter au service le résumé des longues discussions (9.2.0)
 
 - **Quoi** : nouvelle route `POST /gulliver/v1/summary`, qui reçoit les échanges à résumer et renvoie le

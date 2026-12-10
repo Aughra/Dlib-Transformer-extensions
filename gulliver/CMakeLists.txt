@@ -10,7 +10,7 @@
 
 cmake_minimum_required(VERSION 3.26)
 # Swift (7.39.0) remplace l'Objective-C++ fichier par fichier ; CMake le compile avec Ninja.
-project(gulliver VERSION 9.2.0 LANGUAGES C CXX OBJCXX Swift)
+project(gulliver VERSION 9.2.1 LANGUAGES C CXX OBJCXX Swift)
 set(CMAKE_Swift_LANGUAGE_VERSION 6)
 
 # La version est écrite à quatre endroits qui doivent concorder : project() ci-dessus, les numéros et
@@ -213,7 +213,7 @@ if (GULLIVER_PROGRAMS)
    add_executable(gulliver-service host/pseudalis.cpp host/main.cpp host/service.cpp host/server.cpp host/settings.cpp host/store.cpp
       host/models.cpp host/approval_key.cpp host/engine_host.cpp host/http_fetch.cpp host/crypto.cpp host/accounts.cpp host/mailer.cpp
       host/certificates.cpp host/web_access.cpp host/hub.cpp host/carnet.cpp host/relay.cpp host/pseudonyms.cpp
-      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.cpp host/summary.cpp host/memory.cpp host/tls_gate.cpp
+      host/rag_engine.cpp host/doc_extract.cpp host/doc_extract_pdf.cpp host/pdf_render.cpp host/highlight.cpp host/markdown.cpp host/content_guard.cpp host/text_search.cpp host/spotlight.cpp host/titles.cpp host/summary.cpp host/prompt.cpp host/memory.cpp host/tls_gate.cpp
       host/tls_client.cpp host/thermal.cpp)
    target_include_directories(gulliver-service PRIVATE ${CMAKE_BINARY_DIR}/generated)
    # Le carnet du portage lit les documents du dépôt où le service est construit (host/carnet.h).
@@ -422,6 +422,11 @@ if (GULLIVER_TESTS AND GULLIVER_PROGRAMS)
    target_compile_options(test_titles PRIVATE ${GULLIVER_WARNINGS})
    gulliver_output_dir(test_titles ${CMAKE_BINARY_DIR}/tests)
    # Les règles de texte de la mémoire tenue par le service (7.36.0).
+   add_executable(test_prompt tests/test_prompt.cpp host/prompt.cpp host/spotlight.cpp)
+   target_link_libraries(test_prompt PRIVATE gulliver_common)
+   target_compile_options(test_prompt PRIVATE ${GULLIVER_WARNINGS})
+   gulliver_output_dir(test_prompt ${CMAKE_BINARY_DIR}/tests)
+
    add_executable(test_summary tests/test_summary.cpp host/summary.cpp host/titles.cpp)
    target_link_libraries(test_summary PRIVATE gulliver_common)
    gulliver_uses_swift(test_summary)

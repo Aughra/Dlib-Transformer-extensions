@@ -2,6 +2,26 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.2.1
+
+### Interne
+
+- Le service sait désormais écrire le **message système** d'une discussion : la présentation du projet et
+  de ses documents, le jour, la règle des contenus donnés au modèle, le nom de l'utilisateur, la consigne
+  de l'humain, la mémoire et les consignes des outils. Il sait aussi estimer les tokens d'un texte comme la
+  page les estime, décider si les documents d'un projet sont lus en entier ou par extraits, et nommer le
+  jour de la semaine. Ces calculs se faisaient dans le navigateur ; ils ouvrent le dernier morceau de
+  l'inventaire du JavaScript, celui du prompt entier. Rien ne change encore pour l'utilisateur.
+- Les résultats sont identiques à ceux de la page sur **4 708 cas comparés**, dont les 11 discussions de la
+  base d'essai et douze formes de projet. Le seul écart est le même qu'en 9.1.10, et voulu : un nom absent
+  (un projet, une image ou un document sans nom, cas que la page ne produit pas) n'écrit plus le mot
+  « undefined ».
+- Les trois consignes recopiées du navigateur sont comparées à ses fichiers par le test : si la page change
+  sa règle des données, ses consignes d'agent ou sa règle de citation, le test échoue tant que le service
+  ne l'a pas suivie.
+
+---
+
 ## 9.2.0
 
 ### Accès et documents
