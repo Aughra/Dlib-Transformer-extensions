@@ -3,7 +3,9 @@
 
 #include "prompt.h"
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -356,8 +358,9 @@ namespace gulliver
     }
 
     json api_messages(const json& conversation, const std::string& system, const context_cuts* cuts,
-        const prompt_media& media)
+        const prompt_media& media, prompt_image_map* images_at)
     {
+        if (images_at != nullptr) images_at->clear();
         json out = json::array();
         if (!system.empty())
         {
@@ -372,12 +375,12 @@ namespace gulliver
         */
         const long start = conversation.is_object() && conversation.contains("contextStart")
             ? static_cast<long>(conversation["contextStart"].as_double(0)) : 0;
+        const long base = start > 0 ? start : 0;
         json messages = json::array();
         if (conversation.is_object() && conversation.contains("messages") && conversation["messages"].is_array())
         {
             const auto& all = conversation["messages"].elements();
-            for (size_t i = start > 0 ? static_cast<size_t>(start) : 0; i < all.size(); ++i)
-                messages.push_back(all[i]);
+            for (size_t i = static_cast<size_t>(base); i < all.size(); ++i) messages.push_back(all[i]);
         }
         const bool read = media.read;
         const std::set<std::string> sent = read ? sent_images(messages) : std::set<std::string>();
@@ -401,6 +404,20 @@ namespace gulliver
         }
         if (!summary.empty() && cuts != nullptr && cuts->summary >= 0)
             summary = keep_end(summary, static_cast<size_t>(cuts->summary));
+        /*
+            L'image que porte une partie, relevée par sa position dans la liste rendue : la place de la
+            WeakMap de la page (imageParts), dont l'ajustement se sert pour peser les images.
+        */
+        std::map<size_t, prompt_image> here;
+        const auto note = [&here](size_t at, const json& image) {
+            prompt_image found;
+            found.id = text_of(image, "id");
+            found.width = static_cast<long>(image.is_object() && image.contains("width")
+                ? image["width"].as_double(0) : 0);
+            found.height = static_cast<long>(image.is_object() && image.contains("height")
+                ? image["height"].as_double(0) : 0);
+            here[at] = found;
+        };
         const auto& list = messages.elements();
         for (size_t i = 0; i < list.size(); ++i)
         {
@@ -417,7 +434,11 @@ namespace gulliver
                     std::string url;
                     const bool has = read && sent.count(id + "/" + std::to_string(k)) != 0
                         && url_of(text_of(images[k], "id"), url);
-                    if (has) parts.push_back(image_part(url));
+                    if (has)
+                    {
+                        note(parts.size(), images[k]);
+                        parts.push_back(image_part(url));
+                    }
                     else
                     {
                         if (!named.empty()) named += "\n";
@@ -434,7 +455,10 @@ namespace gulliver
                         std::string url;
                         if (sent.count(id + "/p" + std::to_string(k)) != 0
                             && url_of(text_of(found[k], "id"), url))
+                        {
+                            note(parts.size(), found[k]);
                             parts.push_back(image_part(url));
+                        }
                     }
                 }
                 const std::string text = user_content(m, cuts);
@@ -458,9 +482,14 @@ namespace gulliver
                         parts.push_back(piece);
                     }
                     msg["content"] = parts;
+                    if (images_at != nullptr)
+                        for (const auto& one : here)
+                            (*images_at)[std::to_string(out.size()) + "/" + std::to_string(one.first)]
+                                = one.second;
                 }
                 else
                     msg["content"] = content;
+                here.clear();
                 out.push_back(msg);
                 continue;
             }
@@ -495,7 +524,8 @@ namespace gulliver
                 const std::string reasoning = text_of(step, "reasoning");
                 if (!reasoning.empty()
                     && (cuts == nullptr
-                        || cuts->no_reasoning.count(step_key(static_cast<long>(i), static_cast<long>(k))) == 0))
+                        || cuts->no_reasoning.count(step_key(base + static_cast<long>(i),
+                            static_cast<long>(k))) == 0))
                     msg["reasoning_content"] = reasoning;
                 const json& calls = step.is_object() && step.contains("toolCalls") && step["toolCalls"].is_array()
                     ? step["toolCalls"] : null_array();
@@ -529,8 +559,8 @@ namespace gulliver
                     std::string text = result;
                     if (cuts != nullptr)
                     {
-                        const auto at = cuts->results.find(
-                            call_key(static_cast<long>(i), static_cast<long>(k), static_cast<long>(j)));
+                        const auto at = cuts->results.find(call_key(base + static_cast<long>(i),
+                            static_cast<long>(k), static_cast<long>(j)));
                         if (at != cuts->results.end()) text = keep_start(result, static_cast<size_t>(at->second));
                     }
                     json answer = json::object();
@@ -544,4 +574,331 @@ namespace gulliver
         }
         return out;
     }
+
+    size_t js_json_length(const json& value)
+    {
+        switch (value.type())
+        {
+        case json::kind::null_value: return 4;   // null
+        case json::kind::boolean_value: return value.as_bool(false) ? 4 : 5;
+        case json::kind::number_value:
+        {
+            // Hors du domaine d'api_messages : l'écriture de dump tient lieu de celle de JavaScript.
+            return value.dump().size();
+        }
+        case json::kind::string_value:
+        {
+            const std::string& s = value.as_string();
+            size_t n = 2;  // les deux guillemets
+            size_t i = 0;
+            while (i < s.size())
+            {
+                const unsigned char c = static_cast<unsigned char>(s[i]);
+                if (c < 0x80)
+                {
+                    ++i;
+                    if (c == '"' || c == '\\' || c == 0x08 || c == 0x09 || c == 0x0a || c == 0x0c
+                        || c == 0x0d)
+                        n += 2;
+                    else if (c < 0x20)
+                        n += 6;  // \u00XX
+                    else
+                        n += 1;  // U+007F compris : JavaScript le garde tel quel
+                    continue;
+                }
+                /*
+                    Un caractère hors de l'ASCII : une unité UTF-16, ou deux (une paire de substituts)
+                    au-delà du plan de base.  Un octet isolé qui ne commence aucune suite valable compte
+                    pour une unité, comme le caractère de remplacement qu'il deviendrait.
+                */
+                size_t more = 0;
+                if ((c & 0xe0) == 0xc0) more = 1;
+                else if ((c & 0xf0) == 0xe0) more = 2;
+                else if ((c & 0xf8) == 0xf0) more = 3;
+                if (more == 0 || i + more >= s.size()) { ++i; n += 1; continue; }
+                n += more == 3 ? 2 : 1;
+                i += more + 1;
+            }
+            return n;
+        }
+        case json::kind::array_value:
+        {
+            const auto& list = value.elements();
+            size_t n = 2;  // les deux crochets
+            for (size_t i = 0; i < list.size(); ++i) n += (i > 0 ? 1 : 0) + js_json_length(list[i]);
+            return n;
+        }
+        case json::kind::object_value:
+        {
+            const auto& members = value.items();
+            size_t n = 2;  // les deux accolades
+            for (size_t i = 0; i < members.size(); ++i)
+                n += (i > 0 ? 1 : 0) + js_json_length(json(members[i].first)) + 1
+                    + js_json_length(members[i].second);
+            return n;
+        }
+        }
+        return 0;
+    }
+
+
+    long image_tokens(const prompt_image& image, const std::map<std::string, long>& measured)
+    {
+        const auto at = measured.find(image.id);
+        if (at != measured.end()) return at->second;
+        const long width = image.width != 0 ? image.width : 512;
+        const long height = image.height != 0 ? image.height : 512;
+        const auto squares = [](long side) { return static_cast<long>(std::ceil(side / 32.0)); };
+        return squares(width) * squares(height) + 2;
+    }
+
+    prompt_weight weigh(const json& list, const prompt_image_map* images,
+        const std::map<std::string, long>& measured)
+    {
+        prompt_weight w;
+        const auto& all = list.elements();
+        for (size_t i = 0; i < all.size(); ++i)
+        {
+            const json& m = all[i];
+            const bool parts = m.is_object() && m.contains("content") && m["content"].is_array();
+            if (!parts)
+            {
+                w.chars += static_cast<double>(js_json_length(m));
+                continue;
+            }
+            // Le message sans ses parties, son contenu réduit à un texte vide, garde l'ordre de ses clés.
+            json without = m;
+            without["content"] = "";
+            w.chars += static_cast<double>(js_json_length(without));
+            const auto& pieces = m["content"].elements();
+            for (size_t k = 0; k < pieces.size(); ++k)
+            {
+                const prompt_image* image = nullptr;
+                if (images != nullptr)
+                {
+                    const auto at = images->find(std::to_string(i) + "/" + std::to_string(k));
+                    if (at != images->end()) image = &at->second;
+                }
+                if (image != nullptr) w.tokens += static_cast<double>(image_tokens(*image, measured));
+                else w.chars += static_cast<double>(js_json_length(pieces[k]));
+            }
+        }
+        return w;
+    }
+
+    double token_scale(const prompt_weight& w, double tokens)
+    {
+        return std::max(0.02, (tokens - std::min(w.tokens, 0.9 * tokens)) / std::max(1.0, w.chars));
+    }
+
+    double estimated_tokens(const prompt_weight& w, double scale)
+    {
+        /*
+            Sans cette ligne, le compilateur fusionne la multiplication et l'addition en une seule
+            instruction (fmadd), plus juste mais différente : le résultat s'écartait alors de celui de la
+            page d'un dernier bit, sur 7 cas de 4 000.  JavaScript n'a pas d'opération fusionnée, et c'est
+            l'identité qui compte ici, non la précision.
+        */
+#pragma clang fp contract(off)
+        return w.chars * scale + w.tokens;
+    }
+
+    double kept_tokens(double fixed, double room)
+    {
+        return fixed + kept_share * std::max(0.0, room - fixed);
+    }
+
+    long next_start(const json& conversation, const std::function<double(long start)>& tokens_at,
+        double target)
+    {
+        const json& all = conversation.is_object() && conversation.contains("messages")
+            && conversation["messages"].is_array() ? conversation["messages"] : null_array();
+        const long count = static_cast<long>(all.size());
+        const long from = conversation.is_object() && conversation.contains("contextStart")
+            ? static_cast<long>(conversation["contextStart"].as_double(0)) : 0;
+        // La question qui reçoit une réponse reste : la dernière des messages, ou celle d'avant la
+        // réponse en cours.
+        long last_user = -1;
+        for (long i = 0; i < count; ++i) if (text_of(all[static_cast<size_t>(i)], "role") == "user") last_user = i;
+        std::vector<long> candidates;
+        for (long i = from + 1; i < count; ++i)
+            if (text_of(all[static_cast<size_t>(i)], "role") == "user" && i <= last_user)
+                candidates.push_back(i);
+        if (candidates.empty()) return -1;
+        long next = candidates.back();
+        for (long i : candidates)
+            if (tokens_at(i) <= target) { next = i; break; }
+        return next;
+    }
+
+    namespace
+    {
+        // Où une coupe s'inscrit dans cuts : le résumé, un texte par identifiant, un raisonnement, un résultat.
+        enum class cut_place { summary, text, reasoning, result };
+
+        // Un texte que l'ajustement peut raccourcir, avec sa place dans cuts et sa longueur entière.
+        struct shortenable
+        {
+            cut_place place = cut_place::text;
+            std::string key;
+            long length = 0;
+            bool whole = false;  // un raisonnement part en entier, non raccourci
+        };
+
+        // Ce qu'un texte garde déjà, sa longueur entière faute de coupe (le keptOf de la page).
+        long kept_of(const context_cuts& cuts, const shortenable& x)
+        {
+            switch (x.place)
+            {
+            case cut_place::summary: return cuts.summary < 0 ? x.length : cuts.summary;
+            case cut_place::reasoning: return cuts.no_reasoning.count(x.key) != 0 ? 0 : x.length;
+            case cut_place::result:
+            {
+                const auto at = cuts.results.find(x.key);
+                return at == cuts.results.end() ? x.length : at->second;
+            }
+            default:
+            {
+                const auto at = cuts.texts.find(x.key);
+                return at == cuts.texts.end() ? x.length : at->second;
+            }
+            }
+        }
+
+        // Inscrit dans cuts ce qu'un texte garde désormais.
+        void set_kept(context_cuts& cuts, const shortenable& x, long kept)
+        {
+            switch (x.place)
+            {
+            case cut_place::summary: cuts.summary = kept; break;
+            // La page n'enlève jamais qu'un raisonnement entier : une longueur nulle le dit.
+            case cut_place::reasoning: cuts.no_reasoning.insert(x.key); break;
+            case cut_place::result: cuts.results[x.key] = kept; break;
+            default: cuts.texts[x.key] = kept; break;
+            }
+        }
+    }
+
+    bool shorten_oldest(const json& conversation, context_cuts& cuts, long excess)
+    {
+        const json& all = conversation.is_object() && conversation.contains("messages")
+            && conversation["messages"].is_array() ? conversation["messages"] : null_array();
+        const long start = conversation.is_object() && conversation.contains("contextStart")
+            ? static_cast<long>(conversation["contextStart"].as_double(0)) : 0;
+        const long base = start > 0 ? start : 0;
+        std::vector<json> messages;
+        for (size_t i = static_cast<size_t>(base); i < all.size(); ++i) messages.push_back(all[i]);
+        const long count = static_cast<long>(messages.size());
+        long last_user = -1;
+        for (long i = 0; i < count; ++i) if (text_of(messages[static_cast<size_t>(i)], "role") == "user") last_user = i;
+        // La réponse en cours d'écriture : le dernier message, quand il suit la dernière question.
+        const bool has_answer = count > 0
+            && text_of(messages[static_cast<size_t>(count - 1)], "role") == "assistant"
+            && count - 1 > last_user;
+        const json& answer = has_answer ? messages[static_cast<size_t>(count - 1)] : null_array();
+        /*
+            Une réponse sans liste d'étapes : le service la tolère, là où la page lit answer.steps.length
+            sans s'en garder.  Écart voulu, dans le sens du service, dont le corps vient du réseau.
+        */
+        const json& answer_steps = has_answer && answer.is_object() && answer.contains("steps")
+            && answer["steps"].is_array() ? answer["steps"] : null_array();
+        // La requête contient les étapes de la réponse d'avant la dernière, qui est celle qui est demandée.
+        const long latest = answer_steps.size() > 1 ? static_cast<long>(answer_steps.size()) - 2 : -1;
+        std::vector<shortenable> early, reasoning, results, question, last;
+        if (start > 0 && conversation.is_object() && conversation.contains("summary"))
+        {
+            const std::string text = text_of(conversation["summary"], "text");
+            if (!text.empty())
+                early.push_back({ cut_place::summary, "summary", static_cast<long>(js_length(text)), false });
+        }
+        for (long i = 0; i < count; ++i)
+        {
+            const json& m = messages[static_cast<size_t>(i)];
+            const std::string id = text_of(m, "id");
+            if (text_of(m, "role") == "user")
+            {
+                std::vector<shortenable>& into = i == last_user ? question : early;
+                const json& files = m.is_object() && m.contains("attachments") && m["attachments"].is_array()
+                    ? m["attachments"] : null_array();
+                for (size_t k = 0; k < files.size(); ++k)
+                {
+                    if (text_of(files[k], "mode") == "search") continue;
+                    const std::string text = text_of(files[k], "text");
+                    into.push_back({ cut_place::text, text_of(files[k], "id"),
+                        static_cast<long>(js_length(text)), false });
+                }
+                const std::string text = text_of(m, "content");
+                into.push_back({ cut_place::text, id, static_cast<long>(js_length(text)), false });
+                continue;
+            }
+            const bool is_answer = has_answer && i == count - 1;
+            const json& steps = m.is_object() && m.contains("steps") && m["steps"].is_array()
+                ? m["steps"] : null_array();
+            for (size_t k = 0; k < steps.size(); ++k)
+            {
+                const std::string thought = text_of(steps[k], "reasoning");
+                if (is_answer && !thought.empty())
+                    reasoning.push_back({ cut_place::reasoning, step_key(base + i, static_cast<long>(k)),
+                        static_cast<long>(js_length(thought)), true });
+                const json& calls = steps[k].is_object() && steps[k].contains("toolCalls")
+                    && steps[k]["toolCalls"].is_array() ? steps[k]["toolCalls"] : null_array();
+                for (size_t j = 0; j < calls.size(); ++j)
+                {
+                    if (!calls[j].is_object() || !calls[j].contains("result") || calls[j]["result"].is_null())
+                        continue;
+                    std::vector<shortenable>& into = !is_answer ? early
+                        : static_cast<long>(k) == latest ? last : results;
+                    const std::string text = text_of(calls[j], "result");
+                    into.push_back({ cut_place::result, call_key(base + i, static_cast<long>(k),
+                        static_cast<long>(j)), static_cast<long>(js_length(text)), false });
+                }
+            }
+        }
+        const auto take = [&cuts, &excess](const std::vector<shortenable>& list) {
+            for (const shortenable& x : list)
+            {
+                if (excess <= 0) return;
+                const long length = kept_of(cuts, x);
+                // Un texte garde 200 caractères au moins : les dernières phrases d'une question, le
+                // début d'un résultat.
+                const long n = x.whole ? length : std::min(excess, length - std::min(length, 200L));
+                if (n <= 0) continue;
+                set_kept(cuts, x, length - n);
+                excess -= n;
+            }
+        };
+        take(early);
+        take(reasoning);
+        take(results);
+        if (excess > 0 && has_answer)
+        {
+            const long steps = static_cast<long>(answer_steps.size()) - 1;
+            while (excess > 0 && cuts.steps < steps - 1)
+            {
+                const json& step = answer_steps[static_cast<size_t>(cuts.steps)];
+                const std::string thought = text_of(step, "reasoning");
+                long n = 60 + static_cast<long>(js_length(text_of(step, "content")));
+                if (!thought.empty())
+                    n += kept_of(cuts, { cut_place::reasoning, step_key(base + count - 1, cuts.steps),
+                        static_cast<long>(js_length(thought)), true });
+                const json& calls = step.is_object() && step.contains("toolCalls")
+                    && step["toolCalls"].is_array() ? step["toolCalls"] : null_array();
+                for (size_t j = 0; j < calls.size(); ++j)
+                {
+                    if (!calls[j].is_object() || !calls[j].contains("result") || calls[j]["result"].is_null())
+                        continue;
+                    n += 80 + static_cast<long>(js_length(text_of(calls[j], "arguments")));
+                    n += kept_of(cuts, { cut_place::result,
+                        call_key(base + count - 1, cuts.steps, static_cast<long>(j)),
+                        static_cast<long>(js_length(text_of(calls[j], "result"))), false });
+                }
+                excess -= n;
+                cuts.steps += 1;
+            }
+        }
+        take(question);
+        take(last);
+        return excess <= 0;
+    }
+
 }

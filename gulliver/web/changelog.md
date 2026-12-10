@@ -2,6 +2,29 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.2.3
+
+### Interne
+
+- Le service sait désormais prendre **les décisions de l'ajustement** : peser une liste de messages (les
+  caractères de ses textes, les tokens de ses images), en déduire l'échelle tokens par caractère, dire où
+  une discussion peut recommencer, et choisir quels textes les plus anciens perdent quoi quand la dernière
+  question seule ne tient plus dans la place du modèle. Ces calculs se faisaient dans le navigateur. Rien
+  ne change encore pour l'utilisateur : il reste à décider où tout cela s'appelle.
+- Les résultats sont identiques à ceux de la page sur **10 824 cas comparés**, et les cinq familles de
+  textes que l'ajustement raccourcit sont couvertes : le résumé et les anciens échanges, les raisonnements
+  de la réponse en cours, les résultats de ses outils, la dernière question, et les résultats de sa
+  dernière étape.
+- Le poids d'un message se compte comme JavaScript le compte, en unités UTF-16 et non en octets : un
+  message de 49 unités en occupe 60 une fois écrit en UTF-8, et un budget calculé sur 60 couperait des
+  textes qui tenaient. Une fonction dédiée en donne la longueur exacte, vérifiée sur 5 029 valeurs.
+- Les positions par lesquelles une coupe désigne une étape ou un résultat se comptent désormais depuis le
+  **premier message** de la discussion, non depuis le point où elle commence : l'ajustement essaie
+  plusieurs débuts avec les mêmes coupes, et une position relative aurait alors désigné une autre étape à
+  chaque essai.
+
+---
+
 ## 9.2.2
 
 ### Interne

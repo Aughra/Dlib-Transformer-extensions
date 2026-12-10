@@ -11,13 +11,22 @@
                                         systems: [[discussion, projet, réglages, working, read, set,
                                         stopped, jour de secours]...],
                                         contents: [[question, coupes]...],
-                                        requests: [[discussion, système, coupes, images]...]} -> les résultats en JSON sur la sortie, pour les
+                                        requests: [[discussion, système, coupes, images]...],
+                                        poids: [[discussion, système, coupes, images, mesures,
+                                        tokens]...], kept: [[fixes, place]...],
+                                        next: [[discussion, système, coupes, images, mesures, tokens,
+                                        cible]...],
+                                        ajust: [[discussion, système, coupes, images,
+                                        [excédent...]]...]} -> les résultats en JSON sur la sortie, pour les
                                         comparer aux fonctions de la page (web/js/context.js,
                                         web/js/indexing.js, web/js/composer.js, web/js/tools.js,
                                         web/js/web.js).  set et stopped sont [agent, web, search] ou null.
 */
 
 #include <cstdio>
+#include <cstring>
+#include <cmath>
+#include <vector>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -106,6 +115,42 @@ static prompt_media media_of(const json& v)
     return m;
 }
 
+// Les tokens déjà mesurés des images, par identifiant.
+static std::map<std::string, long> measured_of(const json& v)
+{
+    std::map<std::string, long> out;
+    if (v.is_object()) for (const auto& kv : v.items()) out[kv.first] = static_cast<long>(kv.second.as_double(0));
+    return out;
+}
+
+/*
+    Les bits d'un double, en hexadécimal : la seule écriture qu'on puisse comparer sans ambiguïté à celle
+    de JavaScript, dont les règles d'affichage des nombres ne sont pas celles de printf.
+*/
+static std::string bits_of(double v)
+{
+    unsigned long long bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%016llx", bits);
+    return buf;
+}
+
+// L'état des coupes après un ajustement, pour mesurer quelles listes ont servi.
+static json cuts_dump(const context_cuts& cuts)
+{
+    json out = json::object(), texts = json::object(), results = json::object(), none = json::array();
+    for (const auto& kv : cuts.texts) texts[kv.first] = static_cast<double>(kv.second);
+    for (const auto& kv : cuts.results) results[kv.first] = static_cast<double>(kv.second);
+    for (const auto& k : cuts.no_reasoning) none.push_back(k);
+    out["texts"] = texts;
+    out["results"] = results;
+    out["no_reasoning"] = none;
+    out["summary"] = static_cast<double>(cuts.summary);
+    out["steps"] = static_cast<double>(cuts.steps);
+    return out;
+}
+
 static prompt_tools tools_of(const json& v)
 {
     prompt_tools t;
@@ -183,6 +228,70 @@ int main(int argc, char** argv)
             requests.push_back(api_messages(r[static_cast<size_t>(0)], r[static_cast<size_t>(1)].as_string(),
                 any ? &cuts : nullptr, media_of(r[static_cast<size_t>(3)])));
         }
+        // L'étape 3 : le poids d'une liste, l'échelle, keptTokens, nextStart, shortenOldest.
+        json weights = json::array(), kept = json::array(), starts = json::array(), fits = json::array();
+        for (const auto& c : cases["poids"].elements())
+        {
+            context_cuts cuts;
+            const bool any = cuts_of(c[static_cast<size_t>(2)], cuts);
+            const std::map<std::string, long> known = measured_of(c[static_cast<size_t>(4)]);
+            prompt_image_map pictures;
+            const json list = api_messages(c[static_cast<size_t>(0)],
+                c[static_cast<size_t>(1)].as_string(), any ? &cuts : nullptr,
+                media_of(c[static_cast<size_t>(3)]), &pictures);
+            const prompt_weight w = weigh(list, &pictures, known);
+            const double scale = token_scale(w, c[static_cast<size_t>(5)].as_double(0));
+            json one = json::object();
+            one["chars"] = bits_of(w.chars);
+            one["tokens"] = bits_of(w.tokens);
+            one["scale"] = bits_of(scale);
+            one["of"] = bits_of(estimated_tokens(w, scale));
+            weights.push_back(one);
+        }
+        for (const auto& c : cases["kept"].elements())
+            kept.push_back(bits_of(kept_tokens(c[static_cast<size_t>(0)].as_double(0),
+                c[static_cast<size_t>(1)].as_double(0))));
+        for (const auto& c : cases["next"].elements())
+        {
+            const json& talk = c[static_cast<size_t>(0)];
+            const std::string system = c[static_cast<size_t>(1)].as_string();
+            context_cuts cuts;
+            const bool any = cuts_of(c[static_cast<size_t>(2)], cuts);
+            const prompt_media media = media_of(c[static_cast<size_t>(3)]);
+            const std::map<std::string, long> known = measured_of(c[static_cast<size_t>(4)]);
+            prompt_image_map pictures;
+            const json list = api_messages(talk, system, any ? &cuts : nullptr, media, &pictures);
+            const double scale = token_scale(weigh(list, &pictures, known),
+                c[static_cast<size_t>(5)].as_double(0));
+            const auto tokens_at = [&](long begins) {
+                json copy = talk;
+                copy["contextStart"] = static_cast<double>(begins);
+                prompt_image_map at;
+                const json built = api_messages(copy, system, any ? &cuts : nullptr, media, &at);
+                return estimated_tokens(weigh(built, &at, known), scale);
+            };
+            starts.push_back(static_cast<double>(
+                next_start(talk, tokens_at, c[static_cast<size_t>(6)].as_double(0))));
+        }
+        for (const auto& c : cases["ajust"].elements())
+        {
+            context_cuts cuts;
+            cuts_of(c[static_cast<size_t>(2)], cuts);
+            json oks = json::array();
+            for (const auto& e : c[static_cast<size_t>(4)].elements())
+                oks.push_back(shorten_oldest(c[static_cast<size_t>(0)], cuts,
+                    static_cast<long>(e.as_double(0))));
+            json one = json::object();
+            one["ok"] = oks;
+            one["messages"] = api_messages(c[static_cast<size_t>(0)],
+                c[static_cast<size_t>(1)].as_string(), &cuts, media_of(c[static_cast<size_t>(3)]));
+            one["cuts"] = cuts_dump(cuts);
+            fits.push_back(one);
+        }
+        out["poids"] = weights;
+        out["kept"] = kept;
+        out["next"] = starts;
+        out["ajust"] = fits;
         out["contents"] = contents;
         out["requests"] = requests;
         out["tokens"] = tokens;
@@ -623,6 +732,191 @@ int main(int argc, char** argv)
     json nothing = json::object();
     check(api_messages(nothing, "Consigne.", nullptr, none_media).size() == 1,
         "a discussion without a list of messages gives the system message alone");
+
+    /*
+        Les positions des coupes se comptent depuis le premier message, non depuis contextStart : c'est ce
+        qui permet à l'ajustement d'essayer plusieurs débuts avec les mêmes coupes, comme la page le fait
+        en gardant l'objet lui-même.
+    */
+    json moved = json::object();
+    moved["messages"] = exchange;
+    moved["contextStart"] = 1.0;
+    context_cuts absolute;
+    absolute.no_reasoning.insert(step_key(1, 0));
+    const json from_one = api_messages(moved, "", &absolute, none_media);
+    check(from_one.size() != 0 && !from_one[static_cast<size_t>(0)].contains("reasoning_content"),
+        "a cut keeps its meaning when the discussion starts later");
+
+    // js_json_length : la longueur du texte que JSON.stringify donnerait, en unités UTF-16.
+    check(js_json_length(json("")) == 2, "an empty string is two quotes");
+    check(js_json_length(json("abc")) == 5, "three letters and two quotes");
+    check(js_json_length(json("\"")) == 4, "a quote is escaped");
+    check(js_json_length(json("\n")) == 4, "a line break is escaped short");
+    check(js_json_length(json("\x01")) == 8, "another control character takes six");
+    check(js_json_length(json("\x7f")) == 3, "U+007F stays as it is, as JavaScript writes it");
+    check(js_json_length(json("é")) == 3, "an accented letter is one unit");
+    check(js_json_length(json("日")) == 3, "an ideograph is one unit");
+    check(js_json_length(json("\xf0\x9f\x98\x80")) == 4, "an emoji is two units, its surrogate pair");
+    check(js_json_length(json::array()) == 2, "an empty array is two brackets");
+    check(js_json_length(json::object()) == 2, "an empty object is two braces");
+    json weighed_message = json::object();
+    weighed_message["role"] = "user";
+    weighed_message["content"] = "accents éàü et 日本語 😀";
+    check(js_json_length(weighed_message) == 49, "the message JavaScript counts 49 units long");
+    check(weighed_message.dump().size() == 60, "and whose JSON takes 60 bytes: dump cannot count it");
+
+    // image_tokens : les mesures d'abord, sinon un token par carré de 32 pixels, et deux de plus.
+    prompt_image pictured;
+    pictured.id = "i1";
+    pictured.width = 640;
+    pictured.height = 480;
+    std::map<std::string, long> measures;
+    check(image_tokens(pictured, measures) == 20 * 15 + 2, "an image is counted by its 32-pixel squares");
+    measures["i1"] = 777;
+    check(image_tokens(pictured, measures) == 777, "a measured image keeps its measure");
+    prompt_image sizeless;
+    sizeless.id = "i2";
+    check(image_tokens(sizeless, measures) == 16 * 16 + 2, "an image without a size counts as 512 by 512");
+    prompt_image odd;
+    odd.id = "i3";
+    odd.width = 33;
+    odd.height = 65;
+    check(image_tokens(odd, measures) == 2 * 3 + 2, "a started square counts whole");
+
+    // kept_tokens : la part gardée, et rien de négatif quand la place est déjà prise.
+    check(kept_tokens(100, 1100) == 400, "a third of the room left goes to the exchanges");
+    check(kept_tokens(1000, 100) == 1000, "no room left, nothing added");
+
+    // token_scale : les images retirées d'abord, et un plancher.
+    prompt_weight mixed;
+    mixed.chars = 1000;
+    mixed.tokens = 100;
+    check(std::abs(token_scale(mixed, 400) - 0.3) < 1e-12, "the images are taken out of the count first");
+    prompt_weight heavy;
+    heavy.chars = 1000;
+    heavy.tokens = 100000;
+    check(std::abs(token_scale(heavy, 100) - 0.02) < 1e-12, "and the scale never falls under 0.02");
+    prompt_weight tiny;
+    tiny.chars = 0;
+    tiny.tokens = 0;
+    check(token_scale(tiny, 0) == 0.02, "an empty list gives the floor too");
+    check(estimated_tokens(mixed, 0.3) == 400, "the estimate puts the characters back at scale");
+
+    /*
+        shorten_oldest : chacune de ses cinq listes, seule à pouvoir donner, et le cas où rien ne reste.
+        Les textes font plus de 200 caractères, le plancher qu'un texte garde.
+    */
+    const std::string wordy(3000, 'x');
+    const std::string brief(150, 'y');
+    const auto question_of = [](const char* id, const std::string& text) {
+        json m = json::object();
+        m["id"] = id;
+        m["role"] = "user";
+        m["content"] = text;
+        return m;
+    };
+    const auto step_of = [](const std::string& thought, const std::string& result) {
+        json st = json::object(), tcs = json::array(), tc = json::object();
+        st["content"] = "Étape.";
+        if (!thought.empty()) st["reasoning"] = thought;
+        if (!result.empty())
+        {
+            tc["id"] = "c1";
+            tc["name"] = "calculator";
+            tc["arguments"] = "{}";
+            tc["result"] = result;
+            tcs.push_back(tc);
+            st["toolCalls"] = tcs;
+        }
+        return st;
+    };
+    const auto answer_of = [](const std::vector<json>& steps) {
+        json m = json::object(), list = json::array();
+        m["id"] = "r1";
+        m["role"] = "assistant";
+        for (const json& st : steps) list.push_back(st);
+        m["steps"] = list;
+        return m;
+    };
+    const auto talk_of = [](const std::vector<json>& messages) {
+        json c = json::object(), list = json::array();
+        for (const json& m : messages) list.push_back(m);
+        c["messages"] = list;
+        return c;
+    };
+
+    // early : une ancienne question longue, la dernière courte.
+    const json old_long = talk_of({ question_of("q1", wordy), answer_of({ step_of("", "") }),
+        question_of("q2", brief) });
+    context_cuts first_cuts;
+    check(shorten_oldest(old_long, first_cuts, 500) && first_cuts.texts["q1"] == 2500,
+        "the oldest question gives its beginning first");
+
+    // question : tout est court sauf la dernière question.
+    const json last_long = talk_of({ question_of("q1", brief), answer_of({ step_of("", "") }),
+        question_of("q2", wordy) });
+    context_cuts asked_cuts;
+    check(shorten_oldest(last_long, asked_cuts, 500) && asked_cuts.texts["q2"] == 2500,
+        "the last question gives when nothing older can");
+
+    // reasoning : la réponse en cours porte un raisonnement, qui part en entier.
+    const json thinking = talk_of({ question_of("q1", brief),
+        answer_of({ step_of(wordy, ""), step_of("", "") }) });
+    context_cuts thought_cuts;
+    check(shorten_oldest(thinking, thought_cuts, 500)
+            && thought_cuts.no_reasoning.count(step_key(1, 0)) != 0,
+        "a reasoning of the answer being written leaves whole");
+
+    // results : un résultat d'une étape qui n'est pas l'avant-dernière.
+    const json worked = talk_of({ question_of("q1", brief),
+        answer_of({ step_of("", wordy), step_of("", brief), step_of("", "") }) });
+    context_cuts result_cuts;
+    check(shorten_oldest(worked, result_cuts, 500) && result_cuts.results[call_key(1, 0, 0)] == 2500,
+        "a tool result keeps its beginning");
+
+    /*
+        last : les résultats de l'avant-dernière étape, servis en dernier — après la boucle des étapes,
+        qui retire ici la première (60 + « Étape. » + 80 + « {} » + 150, soit 298 des 500 demandés) et
+        s'arrête, la dernière étape de la requête devant rester.  Il reste donc 202 à prendre au résultat
+        de l'étape gardée, qui garde 2 798 de ses 3 000 caractères.
+    */
+    const json tail_work = talk_of({ question_of("q1", brief),
+        answer_of({ step_of("", brief), step_of("", wordy), step_of("", "") }) });
+    context_cuts tail_cuts;
+    check(shorten_oldest(tail_work, tail_cuts, 500) && tail_cuts.steps == 1
+            && tail_cuts.results[call_key(1, 1, 0)] == 2798,
+        "the results of the last step of the request give last");
+
+    // La boucle des étapes : un excédent que les textes ne peuvent pas rendre.
+    context_cuts step_cuts;
+    check(shorten_oldest(worked, step_cuts, 100000) == false && step_cuts.steps == 1,
+        "the oldest steps of the answer leave, the last one of the request staying");
+
+    // Rien à retirer : tous les textes sous le plancher de 200 caractères.
+    const json all_brief = talk_of({ question_of("q1", brief), answer_of({ step_of("", "") }),
+        question_of("q2", brief) });
+    context_cuts nothing_cuts;
+    check(!shorten_oldest(all_brief, nothing_cuts, 500) && nothing_cuts.texts.empty()
+            && nothing_cuts.summary < 0,
+        "a discussion of short texts gives nothing and says so");
+
+    // Les coupes s'ajoutent : appelée deux fois, la fonction reprend où elle s'était arrêtée.
+    context_cuts twice;
+    shorten_oldest(old_long, twice, 500);
+    shorten_oldest(old_long, twice, 500);
+    check(twice.texts["q1"] == 2000, "a second pass takes from what the first one left");
+
+    // next_start : la première question qui tient, -1 quand aucune ne peut partir.
+    const json four_turns = talk_of({ question_of("q1", brief), answer_of({ step_of("", "") }),
+        question_of("q2", brief), answer_of({ step_of("", "") }) });
+    check(next_start(four_turns, [](long) { return 0.0; }, 10) == 2,
+        "the first question for which the request fits becomes the start");
+    check(next_start(four_turns, [](long) { return 1e9; }, 10) == 2,
+        "and the last question that got an answer when none fits");
+    check(next_start(talk_of({ question_of("q1", brief) }), [](long) { return 0.0; }, 10) == -1,
+        "a single question cannot leave");
+    check(next_start(all_brief, [](long) { return 0.0; }, 10) == 2,
+        "the question being answered stays, so the one before it is the furthest start");
 
     if (argc > 1 && !cases_mode) check_instructions(argv[1]);
     else if (argc > 2) check_instructions(argv[2]);

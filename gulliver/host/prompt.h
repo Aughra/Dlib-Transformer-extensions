@@ -17,6 +17,7 @@
     dont le message système se sert, sont dans spotlight.h.
 */
 
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -108,8 +109,10 @@ namespace gulliver
         Les raccourcissements que l'ajustement décide (cuts de web/js/generation.js, fitContext).  La page
         les tient dans une Map dont les clés sont tantôt des chaînes (une pièce jointe, une question),
         tantôt **des objets** (une étape, un appel d'outil) ; un objet ne traverse pas le JSON en gardant
-        son identité, et ces deux-là sont donc désignés par leur position dans la discussion, comptée
-        depuis contextStart comme api_messages la compte.
+        son identité, et ces deux-là sont donc désignés par leur position dans la discussion, **comptée
+        depuis son premier message**, non depuis contextStart : l'ajustement essaie plusieurs débuts avec
+        les mêmes coupes, et une position relative désignerait alors une autre étape à chaque essai, là où
+        la page suit l'objet lui-même.
           - texts : par identifiant, les clés que la page a déjà en chaînes (a.id et m.id) ;
           - results : le résultat d'un appel, qui garde son début, par « message/étape/appel » ;
           - no_reasoning : les étapes qui perdent leur raisonnement, par « message/étape » (la page n'y met
@@ -134,8 +137,8 @@ namespace gulliver
     /*
         Le texte d'une question pour le modèle (userContent de web/js/context.js) : le jour où elle a été
         posée quand elle en porte un, ses documents joints (annoncés seulement quand ils sont trop longs
-        pour être lus en entier), ses extraits, puis son texte.  cuts raccourcit les textes par leur fin.
-        message est l'index de la question, compté depuis contextStart, pour les clés de cuts.
+        pour être lus en entier), ses extraits, puis son texte.  cuts raccourcit les textes par leur fin,
+        par leur identifiant : une question et ses pièces jointes en ont un, et aucune position n'entre ici.
     */
     std::string user_content(const json& message, const context_cuts* cuts);
 
@@ -148,8 +151,101 @@ namespace gulliver
         reçoivent leurs noms.  L'ordre des clés de chaque message est celui de la page, parce que c'est
         l'ordre que le moteur reçoit.
     */
+    /*
+        Une image d'une requête, telle que l'ajustement la pèse : l'objet que la page retrouve par
+        imageParts, la table qui relie une partie d'image à son image (web/js/context.js).
+    */
+    struct prompt_image
+    {
+        std::string id;
+        long width = 0;
+        long height = 0;
+    };
+
+    /*
+        Les images d'une requête par leur position « message/partie » dans la liste qu'api_messages rend,
+        la place de la WeakMap de la page, qui ne traverse pas le JSON.  Les index sont ceux de la liste
+        rendue, message système compris, parce que c'est cette liste que l'ajustement pèse.
+    */
+    using prompt_image_map = std::map<std::string, prompt_image>;
+
     json api_messages(const json& conversation, const std::string& system, const context_cuts* cuts,
-        const prompt_media& media);
+        const prompt_media& media, prompt_image_map* images = nullptr);
+
+    // La part de la place laissée aux échanges qu'une discussion garde après une coupe (keptShare).
+    constexpr double kept_share = 0.3;
+
+    /*
+        Les tokens d'une image, tels que le service les a mesurés (measured, par identifiant), sinon
+        d'après sa taille : un token par carré de 32 sur 32 pixels, et deux de plus (imageTokens de
+        web/js/context.js).  Une image sans taille connue compte pour 512 sur 512.
+    */
+    long image_tokens(const prompt_image& image, const std::map<std::string, long>& measured);
+
+    // Le poids d'une liste de messages : les caractères de ses textes, les tokens de ses images.
+    struct prompt_weight
+    {
+        double chars = 0;
+        double tokens = 0;
+    };
+
+    /*
+        Le poids d'une liste de messages pour les estimations de l'ajustement (weigh de
+        web/js/context.js) : les caractères de ses textes comptés comme JavaScript compte
+        JSON.stringify(message).length, et les tokens de ses images.  images dit, par position, laquelle
+        des parties porte une image ; sans elle, toutes les parties comptent comme du texte.
+    */
+    prompt_weight weigh(const json& list, const prompt_image_map* images,
+        const std::map<std::string, long>& measured);
+
+    /*
+        Les tokens par caractère de texte, déduits d'une liste pesée à w et mesurée à tokens : ce que les
+        images prennent est retiré d'abord, sans dépasser neuf dixièmes du compte, et l'échelle ne descend
+        pas sous 0,02 (tokenEstimate de web/js/context.js).
+    */
+    double token_scale(const prompt_weight& w, double tokens);
+
+    // Les tokens estimés d'une liste pesée à w, à cette échelle (le « of » de tokenEstimate).
+    double estimated_tokens(const prompt_weight& w, double scale);
+
+    // Les tokens qu'une discussion garde une fois ses plus anciens échanges partis (keptTokens).
+    double kept_tokens(double fixed, double room);
+
+    /*
+        Le début d'une discussion qui ramène sa requête à target tokens au plus (nextStart de
+        web/js/generation.js) : la première question après le début actuel pour laquelle elle tient, la
+        dernière question qui reçoit une réponse au plus ; -1 quand aucune question ne peut partir.
+        tokens_at donne les tokens estimés de la requête construite avec un début donné : c'est
+        l'appelant qui l'assemble et qui l'estime, comme la page passe build et estimate.
+    */
+    long next_start(const json& conversation, const std::function<double(long start)>& tokens_at,
+        double target);
+
+    /*
+        Raccourcit les textes les plus anciens de la discussion pour lui faire rendre excess caractères
+        (shortenOldest de web/js/generation.js), dans cet ordre : le résumé et les échanges d'avant la
+        dernière question, les raisonnements de la réponse en cours, les résultats de ses outils, le texte
+        de la dernière question, puis les résultats de sa dernière étape.  Un texte garde 200 caractères
+        au moins et un raisonnement part en entier ; quand les textes d'avant la question n'ont plus rien
+        à donner, les étapes les plus anciennes de la réponse partent (cuts.steps).  Les coupes
+        s'ajoutent à celles que cuts porte déjà : appelée deux fois, la fonction reprend où elle s'était
+        arrêtée.  Rend faux quand il ne reste rien à retirer.
+    */
+    bool shorten_oldest(const json& conversation, context_cuts& cuts, long excess);
+
+    /*
+        La longueur du texte que JSON.stringify(value) donnerait, en unités UTF-16, sans l'écrire : c'est
+        par elle que l'ajustement pèse un message (le JSON.stringify(m).length de weigh, web/js/context.js).
+        json::dump() ne peut pas la rendre, pour deux raisons mesurées : elle compte des **octets UTF-8**
+        (« accents éàü et 日本語 😀 » dans un message fait 49 unités et 60 octets), et elle échappe U+007F en
+        « \u007f » là où JavaScript le garde tel quel.  Le détail du compte, par point de code d'une chaîne :
+        2 pour les guillemets, 2 pour un guillemet, un antislash ou l'un des cinq échappements courts
+        (\b \f \n \r \t), 6 pour les autres caractères sous U+0020, 2 pour un caractère hors du plan de
+        base (sa paire de substituts), 1 sinon.
+        Limite assumée : un **nombre** est compté par l'écriture de json::dump, qui peut différer de celle
+        de JavaScript.  Les messages d'api_messages n'en portent aucun — tout y est chaîne, objet ou tableau.
+    */
+    size_t js_json_length(const json& value);
 }
 
 #endif  // GULLIVER_HOST_PROMPT_H_

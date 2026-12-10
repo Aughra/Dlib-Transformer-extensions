@@ -1,3 +1,49 @@
+## 2026-12-10 — Porter au service les décisions de l'ajustement (9.2.3)
+
+- **Quoi** : étape 3 du morceau 9 du chantier « vider le JavaScript du navigateur ». Le service sait
+  désormais peser une liste de messages, en déduire l'échelle tokens par caractère, dire où une discussion
+  peut recommencer, et choisir quels textes les plus anciens perdent quoi quand la dernière question seule
+  ne tient plus : `js_json_length`, `image_tokens`, `weigh`, `token_scale`, `estimated_tokens`,
+  `kept_tokens`, `next_start`, `shorten_oldest`. `api_messages` rend en plus, sur demande, la table qui
+  relie une partie d'image à son image, à la place de la `WeakMap` de la page, qui ne traverse pas le JSON.
+  Aucune route, aucun changement de la page : le branchement est l'étape suivante.
+- **Fichiers** : `gulliver/host/prompt.h`, `gulliver/host/prompt.cpp`, `gulliver/tests/test_prompt.cpp`,
+  `gulliver/web/changelog.md`, `gulliver/common/version.h`, `gulliver/CMakeLists.txt`,
+  `docs/inventaire-javascript.md`, `docs/manuel-gulliver.md`, `logs/plan-prompt-service.md`,
+  `logs/reprise.md`.
+- **Pourquoi** : le poids d'une liste et le choix des coupes sont les dernières décisions pures de
+  l'ajustement ; portées, il ne reste que l'orchestration, qui est un choix d'architecture.
+- **Étapes** :
+  - **Le plan d'abord**, relu trois fois (`logs/plan-prompt-service.md`) : la première passe a mis la
+    longueur JSON en tête et ajouté ce que `shorten_oldest` rend ; la deuxième a ajouté le plancher de
+    200 caractères, le cas du raisonnement entier et le caractère cumulatif des coupes ; la troisième a
+    retiré la mesure des images (c'est de l'orchestration), décidé que la table des mesures est une
+    entrée, et changé la façon de comparer (comparer ce que les deux côtés **produisent**, non l'état de
+    leurs coupes).
+  - **La longueur JSON d'abord, seule** : `json::dump()` ne peut pas la rendre, pour deux raisons
+    mesurées — elle compte des octets UTF-8 (un message de 49 unités UTF-16 en fait 60) et elle échappe
+    U+007F là où JavaScript le garde tel quel. `js_json_length` les évite ; identique à
+    `JSON.stringify(x).length` sur **5 029 valeurs** (29 cas tordus et 5 000 tirées au hasard).
+  - **Les positions des coupes rendues absolues** (correction de conception de l'étape 2) : `fitContext`
+    passe les coupes déjà faites à `next_start` pendant qu'il essaie plusieurs débuts ; une position
+    comptée depuis `contextStart` aurait désigné une autre étape à chaque essai. La comparaison de
+    l'étape 2 refaite : **12 806 cas, zéro écart**.
+  - **Comparaison de l'étape 3** : **10 824 cas** (4 000 poids, 11 `kept_tokens`, 810 `next_start`,
+    6 003 ajustements enchaînés), fonctions de la page extraites par script, jamais retranscrites.
+    Zéro écart après une correction : le compilateur fusionnait `chars * scale + tokens` en un `fmadd`,
+    plus juste mais différent de JavaScript, et 7 cas s'écartaient d'un dernier bit ; un
+    `#pragma clang fp contract(off)` les a ramenés à l'identité. Les flottants sont comparés par les
+    **bits** du double, l'écriture décimale de JavaScript n'étant pas celle de `printf`.
+  - **Couverture mesurée après coup** : les cinq listes de `shorten_oldest` sont visitées (1 422 cas
+    coupent la dernière question, 1 943 un résultat de l'avant-dernière étape, 294 les deux), la boucle
+    des étapes s'enclenche 1 821 fois, 3 266 cas ne rendent rien.
+  - `test_prompt` : 113 contrôles (dont la longueur JSON, les tokens d'une image, l'échelle, et chacune
+    des cinq listes seule à pouvoir donner). Un attendu écrit à la main était faux : la boucle des étapes
+    passe avant la dernière liste, et le résultat garde 2 798 caractères, non 2 500.
+  - Test complet, notes de version, manuel, inventaire, plan, journal, reprise, commit, push.
+
+---
+
 ## 2026-12-10 — Porter au service la liste des messages d'une requête (9.2.2)
 
 - **Quoi** : étape 2 du morceau 9. `host/prompt.cpp` gagne `user_content` (le texte d'une question : son

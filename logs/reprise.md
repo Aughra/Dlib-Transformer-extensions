@@ -4,6 +4,35 @@
 
 ## État actuel
 
+- **2026-12-10 : étape 3 du morceau 9 faite — les décisions de l'ajustement passent au service (9.2.3).**
+  `host/prompt.cpp` porte `js_json_length`, `image_tokens`, `weigh`, `token_scale`, `estimated_tokens`,
+  `kept_tokens`, `next_start` et `shorten_oldest`, **identiques à la page sur 10 824 cas** (4 000 poids,
+  11 `kept_tokens`, 810 `next_start`, 6 003 ajustements enchaînés), les **cinq listes** de
+  `shorten_oldest` couvertes et comptées. `api_messages` rend en plus, sur demande, la table qui relie une
+  partie d'image à son image, à la place de la `WeakMap` de la page. Toujours aucune route, aucun
+  changement de la page.
+  **Deux pièges, tous deux mesurés** : (1) `json::dump().size()` ne peut pas peser un message, parce
+  qu'elle compte des **octets UTF-8** là où JavaScript compte des **unités UTF-16** (un message de 49
+  unités en fait 60) et qu'elle échappe U+007F ; `js_json_length` les évite, identique à
+  `JSON.stringify(x).length` sur 5 029 valeurs. (2) Le compilateur fusionnait `chars * scale + tokens` en
+  un seul `fmadd`, plus juste mais différent de JavaScript : 7 cas sur 4 000 s'écartaient d'un dernier
+  bit, et un `#pragma clang fp contract(off)` les a ramenés à l'identité. Les flottants se comparent par
+  les **bits** du double, l'écriture décimale de JavaScript n'étant pas celle de `printf`.
+  **Une correction de conception de l'étape 2** : les positions par lesquelles une coupe désigne une étape
+  ou un résultat se comptent désormais depuis le **premier message**, non depuis `contextStart`.
+  `fitContext` passe les coupes déjà faites à `next_start` pendant qu'il essaie plusieurs débuts, et une
+  position relative aurait désigné une autre étape à chaque essai. La comparaison de l'étape 2 refaite :
+  12 806 cas, toujours zéro écart. **Leçon** : un repère ne se juge pas sur l'usage qu'en fait l'étape qui
+  le pose, mais sur celui de l'étape suivante.
+  **Où reprendre** : **l'étape 4 du morceau 9, la dernière — l'orchestration**. `fitContext` n'est pas une
+  fonction pure : elle compte les tokens par le service (`api.count`), fait mesurer les images une à une,
+  attend des compressions lancées ailleurs (`compactions`, `generations`), **écrit dans la discussion**
+  (`applyCompaction`, `contextStart`), écoute une annulation et prévient l'interface (`onCompact`), et
+  boucle jusqu'à douze fois. Il faut donc **décider** : une route dédiée qui rend la liste ajustée, ou la
+  route de chat qui assemble et ajuste elle-même. C'est un choix d'architecture, non une traduction ; le
+  plan de l'étape 4 doit peser ce que la page garde (l'attente des compressions, l'annulation, l'affichage)
+  et ce qui peut descendre entièrement.
+
 - **2026-12-10 : étape 2 du morceau 9 faite — la liste des messages d'une requête passe au service
   (9.2.2).** `host/prompt.cpp` porte `user_content`, `sent_images` et `api_messages`, avec les
   raccourcissements de l'ajustement (`context_cuts`), **identiques à la page sur 12 806 cas**, les

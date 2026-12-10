@@ -411,3 +411,182 @@ du résumé n'était jamais atteinte** : un `contextStart` de 1 sur une discussi
 Résultat : **12 806 cas, 0 écart**, les quinze branches couvertes (portée, nommée, image de projet, résumé
 en tête, document entier, document annoncé, extraits, raisonnement gardé, raisonnement omis, appel sans
 résultat, résultat raccourci, étapes omises, une seule étape omise, liste vide, système seul).
+
+---
+
+# Étape 3 — les décisions de l'ajustement
+
+> Écrit le 2026-12-10, après l'étape 2. Relu trois fois ci-dessous.
+
+## Ce qui est portable, et ce qui ne l'est pas
+
+`fitContext` de `web/js/generation.js` **n'est pas une fonction pure**, et il faut le dire avant de
+promettre de le porter. Il :
+
+- compte les tokens par le service (`api.count`, un aller-retour réseau) ;
+- fait mesurer les images par le service (`measureImages`, un aller-retour par image) ;
+- attend des compressions lancées ailleurs (`compactions`, `generations`) ;
+- **écrit dans la discussion** (`applyCompaction`, `c.contextStart`), donc dans la base ;
+- écoute une annulation (`signal`) et signale son travail à l'interface (`onCompact`) ;
+- boucle jusqu'à douze fois sur tout cela.
+
+C'est un **orchestrateur**, et le porter veut dire décider qui mène la génération — ce qui est un
+changement d'architecture, non une traduction. Le découpage reste donc celui qui a marché trois fois :
+
+- **étape 3 (celle-ci)** : les **décisions** de l'ajustement, toutes pures — qui raccourcir, de combien,
+  où recommencer la discussion, combien pèse une liste de messages ;
+- **étape 4** : l'orchestration, et la décision de l'endroit où tout cela s'appelle.
+
+| À porter | Rôle | Pure ? |
+|---|---|---|
+| `weigh(list, model)` | le poids d'une liste : caractères des textes, tokens des images | oui, mais voir ci-dessous |
+| `imageTokens(model, img)` | les tokens d'une image, mesurés ou estimés (un token par carré de 32 pixels) | oui, avec la table des mesures |
+| `tokenEstimate(list, tokens, model)` | l'échelle tokens/caractère, et `of(list)` | oui |
+| `keptTokens(fixed, room)` | ce qu'une discussion garde après une coupe | oui, trois opérations |
+| `nextStart(c, build, estimate, target)` | où la discussion recommence | oui, en appelant `api_messages` |
+| `shortenOldest(c, cuts, excess)` | quels textes perdent quoi, les plus anciens d'abord | oui |
+
+## Le piège principal : `JSON.stringify(m).length`
+
+`weigh` ne pèse pas les textes d'un message : elle pèse **le JSON du message**, par
+`JSON.stringify(m).length`. Reproduire cela demande deux précisions, et les deux sont fausses si on écrit
+`dump().size()` :
+
+1. **La longueur est en unités UTF-16**, celle de JavaScript, et `dump().size()` rend des **octets
+   UTF-8**. Mesuré : `{"role":"user","content":"accents éàü et 日本語 😀"}` fait **49** unités et **60**
+   octets. Un budget calculé sur 60 au lieu de 49 coupe des textes qui tenaient.
+2. **`dump()` échappe U+007F** (`\u007f`, six caractères), là où `JSON.stringify` le laisse tel quel (un
+   caractère). Vérifié sur onze cas : c'est le seul écart de **texte** entre les deux.
+
+**Décision : une fonction dédiée, `js_json_length(const json&)`**, qui calcule la longueur du texte que
+`JSON.stringify` produirait, sans le produire : 2 pour les guillemets d'une chaîne, puis par unité UTF-16
+2 pour `"`, `\` et les cinq échappements courts, 6 pour les autres caractères sous U+0020, 1 sinon ; pour
+un objet, les clés comptées comme des chaînes, un `:` par membre, une `,` entre eux. Ne pas toucher à
+`json::dump()`, qui sert partout ailleurs dans le service : changer son échappement pour un besoin de
+mesure serait un risque sans rapport avec le gain.
+
+**Limite à dire** : les nombres. `JSON.stringify(1.5)` donne `"1.5"`, et notre écriture des nombres peut
+différer. Les messages d'`api_messages` n'en portent aucun (tout y est chaîne, objet ou tableau), donc le
+cas ne se présente pas ; `js_json_length` prendra la longueur de l'écriture de `dump` pour un nombre, et un
+contrôle dira que c'est une approximation assumée, hors du domaine d'`api_messages`.
+
+## Le second piège : retrouver l'image d'une partie
+
+`weigh` distingue une partie d'image d'une partie de texte par `imageParts.get(part)`, une `WeakMap` que
+`imagePart` remplit. Elle ne traverse pas le JSON — le plan de l'étape 2 l'avait noté comme un oubli à ne
+pas faire. Trois choix :
+
+1. marquer chaque partie d'image avec l'identifiant de son image : **non**, cela change ce que le moteur
+   reçoit ;
+2. redéduire l'image de la position de la partie dans la liste : possible, mais c'est refaire le travail
+   d'`api_messages`, et deux codes qui doivent rester d'accord ;
+3. **`api_messages` rend, en plus de la liste, une table « message/partie → identifiant d'image »**, sans
+   toucher à la liste.
+
+**Décision : (3)**, un paramètre de sortie facultatif. C'est l'équivalent exact de la `WeakMap` de la page :
+une structure annexe, à côté de la liste, que seul l'ajustement lit. La signature d'`api_messages` change,
+mais le paramètre est en dernier et facultatif, donc les appels de l'étape 2 restent valables.
+
+## L'ordre des fichiers, et ce qui se vérifie
+
+1. `prompt.h` / `prompt.cpp` : `js_json_length`, vérifiée d'abord **seule**, contre `JSON.stringify(x).length`
+   sur des cas tordus (guillemets, antislash, sauts de ligne, contrôles, U+007F, accents, idéogrammes,
+   emoji, U+2028 et U+2029, chaîne vide, objets imbriqués).
+2. `api_messages` gagne sa table des images.
+3. `image_tokens`, `weigh`, `token_estimate` : le poids d'une liste, puis l'échelle.
+4. `kept_tokens`, `next_start`.
+5. `shorten_oldest`, la plus longue : cinq listes (le résumé et les anciens, les raisonnements, les
+   résultats, la question, la dernière étape), un plancher de 200 caractères, et le retrait des étapes.
+6. La comparaison, sur les cas de l'étape 2 enrichis : pour chaque discussion, un `excess` de plusieurs
+   tailles, et l'état de `cuts` comparé après chaque appel.
+   **Vérifiable** : zéro écart, et chaque liste de `shorten_oldest` visitée au moins une fois.
+7. Version `patch`, notes de version, inventaire, journal, reprise.
+
+---
+
+## Première relecture
+
+**Ajouté** — `shortenOldest` lit `c.messages`, mais **pas** `c.contextStart` de la même façon
+qu'`api_messages` : elle fait `c.messages.slice(c.contextStart || 0)` puis raisonne sur des **identités
+d'objets** (`m === answer`, `s === latest`). Les positions suffisent, comme à l'étape 2, mais il faut les
+calculer dans le même repère : `answer` est le **dernier** message s'il est une réponse qui suit la
+dernière question, et `latest` est son **avant-dernière** étape. Deux définitions à porter exactement, et
+deux cas de test qui les fixent.
+
+**Ajouté** — ce que `shortenOldest` rend : `excess <= 0`, c'est-à-dire « j'ai trouvé de quoi retirer ».
+`fitContext` s'arrête quand elle rend faux (`overflow: true`). Le portage doit rendre la même chose, et un
+cas doit montrer une discussion dont il ne reste rien à retirer.
+
+**Changé** — l'ordre : `js_json_length` **avant tout le reste**, et vérifiée seule. Tout le poids des
+messages en dépend ; une faute là-dedans fausserait `weigh`, `token_estimate`, `next_start` et
+`shorten_oldest` d'un coup, et la comparaison ne dirait pas laquelle est en cause.
+
+---
+
+## Deuxième relecture
+
+**Ajouté** — le plancher de 200 caractères et le cas `whole`. Dans `take`, un texte garde au moins 200
+caractères (`Math.min(excess, length - Math.min(length, 200))`), **sauf** un raisonnement, marqué
+`whole: true`, qui part en entier. Donc un texte de moins de 200 caractères ne donne **rien**, et la
+boucle passe au suivant (`if (n <= 0) continue;`). C'est ce qui fait qu'une discussion de textes courts
+rend `false` sans rien couper. Un cas doit le fixer.
+
+**Ajouté** — `keptOf` lit la longueur **déjà coupée** s'il y en a une, sinon la longueur du texte entier.
+L'ajustement est donc **cumulatif** : appelée deux fois, `shorten_oldest` reprend là où elle s'était
+arrêtée. Les cas de comparaison doivent appeler plusieurs fois de suite sur le même `cuts`, et non une
+seule, sinon la moitié du comportement n'est pas vue.
+
+**Changé** — le critère de 6. « Chaque liste visitée au moins une fois » est trop faible : les cinq listes
+sont visitées dans l'ordre et `take` s'arrête dès qu'`excess` est épuisé, si bien que les dernières ne le
+sont que pour de gros `excess`. Le critère devient : pour **chacune** des cinq listes, au moins un cas où
+elle est celle qui épuise l'`excess`, et au moins un cas où le retrait des étapes s'enclenche.
+
+---
+
+## Troisième relecture
+
+**Retiré** — la mesure des images par le service (`measureImages`) de la liste du portage. Elle est déjà au
+service par la route `/gulliver/v1/count` : ce que la page fait, c'est l'**appeler** image par image et
+garder le résultat. C'est de l'orchestration, donc l'étape 4. Ce que l'étape 3 porte, c'est `image_tokens`,
+qui **lit** cette table de mesures ou estime par la taille, et rien de plus.
+
+**Ajouté** — une question de conception que le plan laissait implicite : où vit la table des mesures
+d'images ? La page la garde dans `imageTokenCache`, par modèle, pour toute la session. Le service ne peut
+pas la garder par modèle sans savoir quand l'invalider. **Décision : elle est une entrée**, comme `today`
+et comme `context` du résumé — l'appelant la fournit. Le service ne tient aucun cache de mesure à cette
+étape ; c'est l'étape 4 qui dira qui le tient.
+
+**Changé** — la façon de comparer `shorten_oldest`. Comparer « l'état de `cuts` après chaque appel »
+suppose de sérialiser une `Map` à clés objets d'un côté et des tables de positions de l'autre, donc
+d'écrire une traduction qui peut elle-même être fausse. **Mieux** : comparer ce que les deux côtés
+**produisent**, c'est-à-dire `api_messages(c, system, cuts, media)` après les appels à `shorten_oldest`,
+plus la valeur rendue (`true`/`false`). C'est le résultat qui compte, la traduction des clés est déjà
+prouvée par l'étape 2, et un écart dans `cuts` se verra dans la liste.
+
+---
+
+## Révision après l'étape 3
+
+Ce que la mise en œuvre a appris, et que le plan n'avait pas vu :
+
+1. **Le repère des positions était trop local.** L'étape 2 comptait les positions des coupes depuis
+   `contextStart`. Or `fitContext` appelle `nextStart` en lui passant **les coupes déjà faites** pendant
+   qu'il essaie plusieurs débuts : une position relative aurait désigné une autre étape à chaque essai,
+   là où la page suit l'objet lui-même, qui ne bouge pas. Les positions sont donc devenues **absolues**,
+   comptées depuis le premier message. C'est une correction de conception de l'étape 2, faite ici, avec sa
+   comparaison refaite : 12 806 cas, toujours zéro écart. **Leçon** : un repère ne se juge pas sur l'usage
+   qu'en fait l'étape qui le pose, mais sur celui de l'étape suivante.
+2. **Le compilateur fusionnait la multiplication et l'addition.** `w.chars * scale + w.tokens` devenait un
+   seul `fmadd` sur arm64, plus juste mais différent de JavaScript, qui n'a pas d'opération fusionnée :
+   7 cas sur 4 000 s'écartaient d'un dernier bit. Un `#pragma clang fp contract(off)` dans la fonction les
+   a ramenés à l'identité. **Leçon** : comparer les flottants par les **bits** du double, non par une
+   écriture décimale ; les 7 écarts n'auraient pas été vus avec `%.17g` des deux côtés, et l'écriture des
+   nombres de JavaScript n'est pas celle de `printf`.
+3. **Un attendu écrit à la main était faux**, et la mesure l'a corrigé : dans un cas à trois étapes, la
+   boucle qui retire les étapes les plus anciennes passe **avant** la dernière liste, si bien que le
+   résultat gardé n'était pas celui que le calcul de tête donnait (2 798 et non 2 500). Le contrôle le dit
+   maintenant, avec le détail du compte.
+4. **La couverture mesurée après coup, comme la leçon de l'étape 2 le demandait** : les cinq listes sont
+   visitées (1 422 cas coupent la dernière question, 1 943 un résultat de l'avant-dernière étape, 294 les
+   deux), la boucle des étapes s'enclenche 1 821 fois, et 3 266 cas ne rendent rien, ce que la fonction
+   dit en rendant faux.
