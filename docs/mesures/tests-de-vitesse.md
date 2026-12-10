@@ -107,6 +107,40 @@ La recherche dans les documents (RAG) : 40 questions figées sur les 83 épisode
 
 <!-- semaine : fin -->
 
+## Le 10 décembre : la dernière piste de vitesse écartée — un calculateur libre n'est pas un calculateur gratuit
+
+Le chantier « Vitesse » n'avait plus qu'une piste à gisement mesuré, I8 : faire écrire à l'apprenti du
+décodage spéculatif le brouillon du tour **suivant** pendant que le GPU vérifie celui du tour courant. Elle a
+été **écrite, mesurée, puis retirée**.
+
+**Le gisement, corrigé par la mesure.** La feuille de route l'annonçait à 10 %, en supposant qu'un tour dont
+toutes les propositions sont acceptées donne un brouillon gratuit. C'est faux : **le dernier token d'un
+brouillon n'est vérifié par personne**, c'est le gros modèle qui le tire. La chaîne de l'apprenti doit donc
+être juste un token plus loin, ce qui ramène la borne à **8,9 %** (29,1 % de chaînes réutilisables mesurées,
+et non 34,9 %) — et seulement **4,0 %** pour qui se sert du 350M tel qu'IBM le publie, au lieu de l'apprenti
+instruit à l'atelier.
+
+**Le mécanisme marche.** La chaîne est retrouvée dans **22,5 %** des tours du moteur, là où la mesure faite
+hors du moteur en prédisait 22,2 % ; les brouillons et le texte écrit sont identiques à ceux d'avant.
+
+**Mais le travail en concurrence coûte le double.** Sorties du chemin critique, les passes de l'apprenti
+passent de **3,4 à 7,1 ms**. Trois causes ont été testées et écartées, chacune par une mesure : l'équipe rapide
+du thread pool, un thread pool dédié à l'apprenti, et la classe de service du fil, que macOS place sur les
+cœurs d'économie quand on ne la demande pas. Le gros modèle, lui, ne perd rien (6,44 contre 6,28 s).
+
+| Granite 4.2 8B + apprenti instruit, 8 questions, 150 tokens | tour 1 | tour 2 |
+|---|---|---|
+| sans la chaîne d'avance | 21,70 s | 21,94 s |
+| avec la chaîne d'avance, sur un fil concurrent | 25,63 s | 24,83 s |
+
+**Bilan : −15,6 %**, au lieu des 8,9 % espérés. L'arithmétique le dit mieux que tout détail : **on dépense six
+passes pour avoir 22 % de chances d'en économiser cinq.** Le pari n'est tenable que si la mise est gratuite,
+et elle ne l'est qu'à 76 %.
+
+**Conséquence** : il ne reste, au moteur comme à l'atelier, aucune piste nommée dont le gisement mesuré
+dépasse 2 %. Détail dans la mesure 96 des notes pour l'auteur ; plan et révisions dans
+`logs/plan-i8-speculation-pipeline.md`.
+
 ## Le 9 décembre, pour clore V5 : les accélérateurs valent 2,7 fois à llama.cpp, et MPS fait mieux qu'eux
 
 La lecture des noyaux de llama.cpp (mesure 93) avait donné le moyen de trancher V5 sans écrire une

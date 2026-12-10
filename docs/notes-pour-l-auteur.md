@@ -3316,6 +3316,116 @@ du matériel neuf, chercher qui l'a déjà écrit — un concurrent libre qui l'
 le désactiver donne, pour le prix de deux commandes, le chiffre qu'une sonde maison aurait mis des
 jours à produire, et avec moins de risque de se tromper de régime (leçon des mesures 80 et 86).
 
+### Mesure 96 : I8 écartée — faire travailler le processeur pendant le GPU coûte deux fois le prix, et le pari n'est qu'à 22 % (2026-12-10)
+
+**Ce que la piste proposait.** La feuille de route ne gardait plus qu'un chantier à gisement mesuré : I8, « la
+spéculation en pipeline ». L'apprenti du décodage spéculatif propose quelques tokens, le gros modèle les
+vérifie en une passe ; les deux étapes se suivent, le processeur chômant pendant les 20 ms du GPU et
+réciproquement. L'idée : faire écrire à l'apprenti le brouillon du tour **suivant** pendant que le GPU
+vérifie celui du tour courant. La feuille de route l'estimait à 10 % du temps d'écriture.
+
+**Ce qui la rendait possible.** L'apprenti prend toujours son token le plus probable (`max_element`) : il est
+**déterministe**. Sa suite de prédictions est donc une fonction de son contexte, pas un tirage, et une chaîne
+calculée une fois reste juste tant que le gros modèle écrit exactement ses tokens.
+
+**Ce qui la verrouillait, et que la feuille de route ne voyait pas.** Un brouillon de k tokens est soumis
+avec le token suivant : le gros modèle rend k+1 lignes de logits, vérifie les k propositions et **tire
+lui-même** le token de la dernière ligne. Ce dernier token n'est comparé à aucune prédiction de l'apprenti.
+Pour qu'une chaîne préparée d'avance serve, il faut donc que les k propositions soient acceptées **et** que ce
+token-là soit aussi celui que l'apprenti prévoyait. Or le tirage n'accepte une proposition que s'il l'aurait
+produite (`sampler::sample`, `engine/sampler.cpp:179`), si bien que cette probabilité est exactement celle
+d'un brouillon de k+1 tokens accepté en entier — **une mesure déjà outillée**, qui n'a demandé aucune ligne de
+code.
+
+**Étape 0 : la borne, lue dans l'instrument.** Granite 4.2 8B, huit questions, 150 tokens, 1 140 tokens
+écrits, charge 1,8–1,9 ; le gros modèle seul tient 48,4–49,4 tokens/s dans les cinq lancements, donc la séance
+est homogène.
+
+| Apprenti | k | tours | 0 accepté | toutes acceptées | duo |
+|---|---|---|---|---|---|
+| élève instruit par l'atelier | 4 | 370 | 24,1 % | **34,9 %** | ×1,64 |
+| élève instruit par l'atelier | 5 | 340 | 25,3 % | **29,1 %** | ×1,66 |
+| élève instruit par l'atelier | 6 | 324 | 25,6 % | **22,2 %** | ×1,64 |
+| 350M d'origine d'IBM | 5 | 489 | 52,8 % | 13,9 % | ×1,14 |
+| 350M d'origine d'IBM | 6 | 474 | 53,8 % | 11,8 % | ×1,11 |
+
+Le contrôle est bon : k = 4 retrouve la mesure 95 de la veille (34,9 % contre 35,0 %, ×1,64 contre ×1,62).
+
+Le gain n'est pas tout ou rien, mais à trois cas : un tour qui accepte les k propositions **et** la prédiction
+suivante épargne les k passes ; un tour qui accepte les k propositions sans la suivante en épargne **une** (la
+lecture du dernier token du brouillon) ; un tour qui en refuse une n'épargne rien. Donc, pour k = 4 :
+`hist[5]` + (`hist[4]` − `hist[5]`)/4 = 0,291 + 0,015 = **30,6 %** du travail de l'apprenti, soit, cette part
+valant 29 % d'un tour (mesure 95), **8,9 %** du temps d'écriture. Le critère de poursuite, posé à 4 % avant la
+mesure, était franchi.
+
+**Étape 1 : le mécanisme, sans concurrence.** La chaîne de l'apprenti est mémorisée d'un tour sur l'autre, le
+code de troncature existant servant de garde-fou (un apprenti qui a lu d'avance et s'est trompé est ramené en
+arrière sans une ligne nouvelle). Deux enseignements.
+
+- **Une erreur de réglage, trouvée par un témoin prévu d'avance** : avec **un** token d'avance, la chaîne ne
+  sert **jamais** (`ahead_used` = 0 sur 370 tours, pour 316 passes dépensées). Après un tour entièrement
+  accepté, elle ne contient que le token de validation et aucun token de brouillon. L'avance utile est de
+  2m+1 tokens : m pour le brouillon courant, un pour le token que le gros modèle tire, m−1 pour le suivant.
+- **L'hypothèse centrale, validée dans le moteur** : à 2m+1, la chaîne est retrouvée dans **22,5 %** des tours
+  d'avance (63 sur ~280), là où la mesure hors moteur prédisait 22,2 %. Et les brouillons sont **identiques**
+  à ceux d'avant le changement dans les quatre tours (1 909 proposés, 728 gardés), le texte aussi.
+
+Coût, attendu : 26,55 et 25,85 s contre 21,27 et 22,08 s pour la référence, l'avance étant encore sur le
+chemin critique.
+
+**Étape 2 : le fil concurrent, et là où tout se joue.** Les passes d'avance partent sur un fil pendant la
+passe du gros modèle. Le terrain était favorable : une passe sur le GPU sort de `cpu_runtime::forward()`
+avant toute section parallèle, et l'équipe rapide d'un thread pool est propre à chaque thread. Résultat :
+24,79 et 24,84 s contre 20,85 et 22,14 s — **le fil ne récupère que 1,4 s sur 4,7**.
+
+**Le diagnostic, par instrumentation.** Deux compteurs (temps de la passe du gros modèle, temps du fil, attente
+résiduelle) :
+
+| | valeur |
+|---|---|
+| passe du gros modèle, total | 6,44 s |
+| le fil, total | 5,56 s pour 784 passes, soit **7,1 ms la passe** |
+| la même passe sur le chemin critique (étape 1) | **3,4 ms** |
+| attente résiduelle après la passe du gros modèle | 1,35 s |
+
+**Trois causes testées et écartées, chacune par une mesure** : l'équipe rapide demandée dans le fil (7,07 ms),
+un **thread pool dédié** à l'apprenti, puisque celui du moteur n'exécute qu'une section à la fois (7,11 ms),
+et la **classe de service** du fil, que macOS place sur les cœurs d'économie quand on ne la demande pas
+(7,07 ms). Aucune ne bouge le chiffre : le surcoût est celui de la concurrence elle-même, très probablement
+la bande passante mémoire, que le gros modèle sature déjà.
+
+**Et le gros modèle, lui, ne perd rien** : 6,44 et 6,45 s avec le fil contre 6,15 et 6,42 s sans (témoin
+`GULLIVER_AHEAD=0`, même binaire, quatre lancements alternés). La mesure 95 avait raison sur ce point ; ce
+qu'elle ne disait pas, c'est que **l'apprenti, lui, paie 110 %** — parce qu'elle avait mesuré deux
+**processus** tournant en continu, et non des rafales de six passes synchronisées sur la passe du GPU, dans un
+seul processus.
+
+**Le bilan net, dans le même binaire, en alternance** (huit questions, 150 tokens, charge 3,2–4,0) :
+
+| | tour 1 | tour 2 |
+|---|---|---|
+| sans l'avance (`GULLIVER_AHEAD=0`) | 21,70 s | 21,94 s |
+| avec l'avance | 25,63 s | 24,83 s |
+
+Soit **−15,6 %** en moyenne, à comparer aux 8,9 % espérés. Le texte écrit est **identique octet pour octet**
+dans les deux configurations et dans les deux tours, comme il doit l'être : le gros modèle vérifie chaque
+token, si bien qu'un brouillon mal préparé ne peut jamais changer une réponse, seulement coûter du temps.
+
+**I8 est écartée.** Et l'arithmétique dit pourquoi, mieux que n'importe quel détail d'implémentation : on
+dépense **six** passes d'avance pour avoir **22 %** de chances d'en économiser cinq. L'espérance est de 1,1
+passe gagnée contre 6 misées : le pari n'est tenable **que si la mise est gratuite**. Elle ne l'est qu'à
+76 % — et les 24 % qui restent (1,35 s) valent trois fois le gain (0,41 s).
+
+**Ce que la mesure apprend, au-delà de la piste.** Le projet avait tiré de X9 la règle « un calcul va au
+calculateur libre, pas au plus rapide ». Il faut y ajouter son revers : **un calculateur libre n'est pas un
+calculateur gratuit**. Faire travailler le processeur pendant que le GPU travaille coûte ici deux fois le prix
+normal de ce travail, sans que le GPU y perde — les deux ne se gênent pas, mais le second payeur paie pour
+deux. Et une cohabitation mesurée entre deux **processus** ne prédit pas celle de deux **fils** d'un même
+processus dont les rafales sont courtes et synchronisées.
+
+**Code retiré** ; le témoin `GULLIVER_AHEAD` et les compteurs d'instrumentation partent avec lui. Plan,
+révision et mesures : `logs/plan-i8-speculation-pipeline.md`.
+
 ### Mesure 95 : I4 écartée, et la place qu'elle visait est déjà tenue par le processeur, gratuitement (2026-12-09)
 
 Le chantier du moteur clos (mesures 93 et 94) et I1 écarté, la feuille de route désignait **I4** — faire

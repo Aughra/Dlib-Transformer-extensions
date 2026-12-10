@@ -1,3 +1,49 @@
+## 2026-12-10 — Écarter I8 : le pari de la spéculation en pipeline est à 22 %, et la mise n'est pas gratuite
+
+- **Quoi** : la feuille de route ne gardait plus qu'une piste à gisement mesuré, I8 (faire écrire à l'apprenti
+  le brouillon du tour suivant pendant que le GPU vérifie celui du tour courant). Elle a été **écrite,
+  mesurée, puis retirée**. **Trois résultats.** **(1) La borne de 10 % était fausse** : elle supposait qu'un
+  tour entièrement accepté donne un brouillon gratuit, alors que **le dernier token d'un brouillon n'est
+  vérifié par personne** — c'est le gros modèle qui le tire. La chaîne doit donc être juste un token plus
+  loin, ce qui se mesure sans écrire une ligne (`hist[k+1]`) et ramène la borne à **8,9 %** : 29,1 % de
+  chaînes réutilisables, et non 34,9 % (élève instruit, k = 5 ; 22,2 % à k = 6). Avec le 350M tel qu'IBM le
+  publie, la borne tombe à **4,0 %**. **(2) Le mécanisme marche** : la chaîne de prédictions de l'apprenti,
+  mémorisée d'un tour sur l'autre, est retrouvée dans **22,5 %** des tours du moteur, contre 22,2 % prédits
+  hors du moteur, et les brouillons comme le texte sont identiques à ceux d'avant (1 909 proposés, 728 gardés,
+  quatre tours). **(3) Mais le travail en concurrence coûte le double** : hors du chemin critique, une passe de
+  l'apprenti passe de **3,4 à 7,1 ms**, et le fil ne récupère que 1,4 s sur 4,7. **Bilan net : −15,6 %**
+  (21,70 et 21,94 s sans l'avance contre 25,63 et 24,83 s avec, même binaire, témoin `GULLIVER_AHEAD`, deux
+  tours alternés, charge 3,2–4,8). L'arithmétique est structurelle : **on dépense six passes pour 22 % de
+  chances d'en économiser cinq** ; le pari n'est tenable que si la mise est gratuite, et elle ne l'est qu'à
+  76 %.
+- **Trois causes du surcoût testées et écartées**, chacune par une mesure : l'équipe rapide du thread pool
+  demandée dans le fil (7,07 ms), un **thread pool dédié** à l'apprenti, puisque celui du moteur n'exécute
+  qu'une section à la fois (7,11 ms), et la **classe de service** du fil, que macOS place sur les cœurs
+  d'économie quand on ne la demande pas (7,07 ms). Le gros modèle, lui, ne perd rien (6,44 contre 6,28 s) :
+  la mesure 95 avait raison sur ce point, mais elle ne disait pas que l'apprenti, lui, paie 110 %, parce
+  qu'elle avait mesuré deux **processus** tournant en continu et non deux fils d'un même processus dont les
+  rafales sont courtes et synchronisées sur la passe du GPU.
+- **Deux erreurs à moi, rattrapées par des témoins prévus d'avance** : la première série de mesures a été
+  lancée sur le 350M **d'origine** d'IBM au lieu de l'élève instruit par l'atelier (×1,14 au lieu de ×1,64 :
+  l'écart a sauté aux yeux) ; et la révision de mon plan concluait qu'**un** token d'avance suffirait, alors
+  qu'il ne sert jamais (`ahead_used` = 0 sur 370 tours, pour 316 passes dépensées), l'avance utile étant de
+  2m+1 tokens.
+- **Constat à signaler, qui ne m'appartient pas** : le service de ce Mac charge comme apprenti le
+  `granite-4.0-350m.gguf` **d'origine** (empreinte `9595da…`), alors que l'élève instruit à l'atelier
+  (`598025…`, ×1,54 au lieu de ×1,20) attend dans `build/atelier/` depuis le 2026-12-05. Le manuel décrit
+  comment l'installer ; c'est le service et les modèles de l'humain, à lui d'en décider.
+- **Fichiers** : `logs/plan-i8-speculation-pipeline.md` (nouveau : plan, trois relectures, révision après
+  l'étape 0, conclusion) ; `docs/notes-pour-l-auteur.md` (mesure 96) ;
+  `docs/mesures/tests-de-vitesse.md` (section du 10 décembre) ; `docs/feuille-de-route.md` (I8 écartée, et le
+  revers de la règle de X9) ; `logs/reprise.md` ; ce journal. **Aucun code gardé** :
+  `gulliver/engine/engine.cpp` est revenu à son état d'avant, le projet reconstruit en entier.
+- **Pourquoi** : la feuille de route désignait I8 comme la suite, et l'instruction de reprise demande de passer
+  à l'étape suivante sans attendre de validation.
+- **Pas de version nouvelle** : rien n'est livré.
+- **Ce que la série I1, I4, I8 laisse** : le revers de la règle tirée de X9. « Un calcul va au calculateur
+  **libre**, pas au plus rapide » reste vrai ; il faut y ajouter qu'**un calculateur libre n'est pas un
+  calculateur gratuit**.
+
 ## 2026-12-09 — Borner I8 : 35 % des tours sont entièrement acceptés, donc la piste vaut 10 %
 
 - **Quoi** : `tests/apprenti_runtime` a gagné un compteur de la distribution du nombre de propositions

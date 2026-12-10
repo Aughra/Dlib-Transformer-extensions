@@ -1,8 +1,36 @@
 # Reprise — portage Mac de Dlib-Transformer-extensions
 
-> À lire en premier à chaque session (règle de CLAUDE.md). Dernière mise à jour : 2026-12-09, sur le **Mac mini M5 Pro** (machine actuelle ; le M2 reste joignable par `ssh m2`). Ce fichier va **du plus récent au plus ancien** : l'état actuel, ce qui est en cours et à faire, puis ce qui est fait et les décisions (antéchronologiques), les problèmes ouverts et les commandes. Le détail de chaque étape est dans `logs/journal-modifications.md`.
+> À lire en premier à chaque session (règle de CLAUDE.md). Dernière mise à jour : 2026-12-10, sur le **Mac mini M5 Pro** (machine actuelle ; le M2 reste joignable par `ssh m2`). Ce fichier va **du plus récent au plus ancien** : l'état actuel, ce qui est en cours et à faire, puis ce qui est fait et les décisions (antéchronologiques), les problèmes ouverts et les commandes. Le détail de chaque étape est dans `logs/journal-modifications.md`.
 
 ## État actuel
+
+- **2026-12-10 : I8 écartée — écrite, mesurée, retirée ; il ne reste plus aucune piste de vitesse nommée à
+  plus de 2 %.** La feuille de route désignait I8 comme la suite (l'apprenti écrivant le brouillon du tour
+  suivant pendant que le GPU vérifie le tour courant), et l'instruction de reprise demande de continuer sans
+  validation : le chantier a donc été mené. **Trois résultats.** **(1) La borne de 10 % était fausse** : le
+  **dernier token d'un brouillon n'est vérifié par personne** (le gros modèle le tire lui-même), donc la
+  chaîne de l'apprenti doit être juste un token plus loin. Cela se mesure sans écrire une ligne — c'est
+  `hist[k+1]` — et ramène la borne à **8,9 %** (29,1 % de chaînes réutilisables et non 34,9 % ; 22,2 % à
+  k = 6). **(2) Le mécanisme marche** : la chaîne est retrouvée dans **22,5 %** des tours du moteur, contre
+  22,2 % prédits hors du moteur, et les brouillons comme le texte sont identiques à ceux d'avant. **(3) Mais
+  le travail en concurrence coûte le double** : hors du chemin critique, une passe de l'apprenti passe de
+  **3,4 à 7,1 ms**. Trois causes testées et **écartées** : l'équipe rapide du thread pool, un **pool dédié** à
+  l'apprenti, la **classe de service** du fil. Le gros modèle, lui, ne perd rien (6,44 contre 6,28 s).
+  **Bilan net : −15,6 %** (21,70 et 21,94 s sans contre 25,63 et 24,83 s avec, même binaire, témoin
+  `GULLIVER_AHEAD`). **Pourquoi c'est structurel** : on dépense six passes pour 22 % de chances d'en
+  économiser cinq ; le pari n'est tenable que si la mise est gratuite, et elle ne l'est qu'à 76 %.
+  **Aucun code gardé.** Mesure 96, plan et conclusion dans `logs/plan-i8-speculation-pipeline.md`.
+  **Deux erreurs à moi, rattrapées par des témoins prévus d'avance** : la première série mesurée sur le 350M
+  d'origine au lieu de l'élève instruit, et la révision de mon plan qui croyait qu'un seul token d'avance
+  suffirait (il ne sert jamais).
+  **À signaler à l'humain, et qui ne m'appartient pas** : son service charge l'apprenti **d'origine** d'IBM
+  (`granite-4.0-350m.gguf`, empreinte `9595da…`), alors que l'élève instruit à l'atelier (`598025…`, ×1,54 au
+  lieu de ×1,20) attend dans `build/atelier/` depuis le 2026-12-05 ; le manuel dit comment l'installer.
+  **Où reprendre** : **un sujet neuf.** Les candidats, dans l'ordre où la feuille de route les range : la
+  **partie 3, phase B** (R2, QLoRA sur un 4B ou un 8B, jamais menée jusqu'au bout — mais elle demande de
+  porter d'abord la phase A dans Gulliver, dlib étant hors du dépôt depuis le 2026-12-03), la **partie 4**
+  (Temper dans Gulliver, environ 10 900 lignes à reprendre), ou ce que l'humain désignera.
+
 
 - **2026-12-09 : I4 écartée par la mesure — le calculateur libre qu'elle cherchait est déjà là, c'est le
   processeur.** Le chantier du moteur clos, la feuille de route désignait I4 (l'apprenti brouillonnant sur le

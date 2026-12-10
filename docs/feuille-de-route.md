@@ -421,10 +421,37 @@ et la sonde de latence serait payer cher ce qui est acquis. Plan et révision : 
 
 | N° | Objectif | Borne mesurée | Obstacle nommé d'avance |
 |---|---|---|---|
-| **I8** | **La spéculation en pipeline** : l'apprenti brouillonne le tour suivant **sur le processeur** pendant que le GPU vérifie le tour courant. | **≈ 10 %** du temps d'écriture des modèles qui ont un apprenti : la part de l'apprenti dans un tour vaut 29 % (11,2 ms sur 38,5 mesurés), et le brouillon d'avance n'est utilisable que dans les **35,0 %** de tours entièrement acceptés (mesuré, 369 tours ; la distribution est **bimodale** — 23 % des tours n'acceptent rien, 35 % acceptent tout) | Chantier de parallélisme **sur le chemin critique du moteur** : deux caches d'apprenti, un fil concurrent, l'annulation d'un brouillon devenu faux, et la contrainte que le texte écrit reste identique mot pour mot. Le coût de gestion se retranchera des 10 %. **Le gisement est établi ; engager le chantier est un arbitrage coût-risque qui revient à l'humain.** |
+| **I8** — **écartée par la mesure (2026-12-10, mesure 96)** | ~~La spéculation en pipeline : l'apprenti brouillonne le tour suivant sur le processeur pendant que le GPU vérifie le tour courant.~~ | Annoncée à ≈ 10 %, ramenée à **8,9 %** par la mesure, puis **−15,6 % constatés** : le mécanisme marche (chaîne retrouvée dans 22,5 % des tours, comme prédit) mais les passes d'avance coûtent 7,1 ms au lieu de 3,4 hors du chemin critique. | On dépense six passes pour 22 % de chances d'en économiser cinq : le pari n'est tenable que si la mise est gratuite, et elle ne l'est qu'à 76 %. Code écrit, mesuré, retiré. |
 
-Aucun autre chantier nommé n'a de gisement mesuré supérieur : le moteur n'a plus de piste à plus de 2 %, I1 et
-I4 sont écartées, X9 est clos. La suite est donc I8, ou un sujet neuf que l'humain désignera.
+**I8 est écartée à son tour par la mesure, le chantier écrit puis retiré (2026-12-10, mesure 96).** La borne
+annoncée de 10 % reposait sur une erreur : elle supposait qu'un tour entièrement accepté donne un brouillon
+gratuit, alors que **le dernier token d'un brouillon n'est vérifié par personne** — c'est le gros modèle qui
+le tire. Pour qu'une chaîne préparée d'avance serve, il faut donc qu'elle soit juste **un token plus loin**, ce
+qui ramène la borne à **8,9 %** (mesuré : 29,1 % de chaînes réutilisables, et non 34,9 %). Le mécanisme a été
+écrit et il **marche** : la chaîne est retrouvée dans 22,5 % des tours, là où la mesure hors moteur prédisait
+22,2 %, et les brouillons sont identiques à ceux d'avant. Mais sorties du chemin critique, les passes d'avance
+coûtent **7,1 ms au lieu de 3,4** — deux fois le prix, pour une raison qui n'est ni le thread pool, ni l'équipe
+rapide, ni la classe de service du fil (les trois testées et écartées), et très probablement la bande passante
+mémoire que le gros modèle sature déjà. Le gros modèle, lui, ne perd rien. **Bilan net mesuré : −15,6 %**
+(21,70 et 21,94 s sans l'avance contre 25,63 et 24,83 s avec, même binaire, témoin `GULLIVER_AHEAD`), au lieu
+des 8,9 % espérés. L'arithmétique le dit mieux que tout détail : **on dépense six passes pour avoir 22 % de
+chances d'en économiser cinq** ; le pari n'est tenable que si la mise est gratuite, et elle ne l'est qu'à 76 %.
+Code retiré ; plan, révisions et mesures dans `logs/plan-i8-speculation-pipeline.md`.
+
+**Il ne reste donc aucune piste nommée, au moteur comme à l'atelier, dont le gisement mesuré dépasse 2 %** :
+les quatre pistes de l'attention d'écriture sont fermées (mesures 83, 86, 87, 93), V9 était déjà fait (88), la
+lecture est instruite poste par poste (89), V5 est réfutée (94), X9 est clos, et I1, I4 et I8 sont écartées
+par la mesure (feuille de route du 2026-12-09 et mesures 95 et 96). **La suite est un sujet neuf : la partie 3
+(l'atelier, phase B : R2, QLoRA, jamais menée jusqu'au bout), la partie 4 (Temper dans Gulliver), ou ce que
+l'humain désignera.**
+
+**Ce que la série I1, I4, I8 apprend, et qui vaut pour les chantiers à venir.** Le projet avait tiré de X9 la
+règle « un calcul va au calculateur **libre**, pas au plus rapide ». Il faut y ajouter son revers, que la
+mesure 96 établit : **un calculateur libre n'est pas un calculateur gratuit.** Faire travailler le processeur
+pendant que le GPU travaille coûte ici deux fois le prix normal de ce travail, sans que le GPU y perde — les
+deux ne se gênent pas, mais le second payeur paie pour deux. Et une cohabitation mesurée entre deux
+**processus** (mesure 95) ne prédit pas celle de deux **fils** d'un même processus dont les rafales sont
+courtes et synchronisées sur la passe du GPU.
 
 **Reconnaissance du terrain (2026-12-06, lecture seule, en attendant la machine libre)** : tout le calcul de l'entraîneur
 passe par **une seule fonction**, `mm` (`gulliver/atelier/eleve.cpp`, ligne 65 pour les `float`, 72 pour les `double`),
