@@ -1,3 +1,37 @@
+## 2026-12-10 — Porter au service la liste des messages d'une requête (9.2.2)
+
+- **Quoi** : étape 2 du morceau 9. `host/prompt.cpp` gagne `user_content` (le texte d'une question : son
+  jour, ses documents joints, ses extraits, son texte), `sent_images` (quelles images partent, les dix plus
+  récentes de la discussion et quatre du projet par question) et `api_messages` (la liste entière que le
+  moteur reçoit). Les raccourcissements de l'ajustement sont portés avec elles (`context_cuts`), parce que
+  `fitContext` les resserre en boucle en rappelant `api_messages` : sans eux, l'étape 3 n'aurait rien à
+  piloter. Toujours aucune route, aucun changement de la page.
+- **Fichiers** : `gulliver/host/prompt.h`, `gulliver/host/prompt.cpp`, `gulliver/tests/test_prompt.cpp`,
+  `gulliver/CMakeLists.txt`, `gulliver/common/version.h`, `gulliver/web/changelog.md`,
+  `docs/manuel-gulliver.md`, `docs/inventaire-javascript.md`, `docs/differences-mac-windows.md`,
+  `docs/feuille-de-route.md`, `logs/plan-prompt-service.md`, `logs/reprise.md`.
+- **Pourquoi** : c'est la pièce qui fait du message système un prompt. Elle porte aussi la décision la plus
+  délicate du morceau : la page range ses raccourcissements dans une table dont **les clés sont des objets**
+  (une étape, un appel d'outil), et un objet ne traverse pas le JSON en gardant son identité. Le service les
+  désigne donc par leur **position** (« message/étape/appel »), sans supposer que les identifiants d'appels
+  soient uniques — ce que rien ne garantit dans une discussion importée.
+- **Étapes** : plan de l'étape écrit et relu trois fois, puis révisé après coup ; `user_content` d'abord,
+  avec ses contrôles, puis `sent_images`, puis `api_messages` ; 77 contrôles codés en dur, dont l'ordre des
+  clés de chaque message (celui que le moteur reçoit), le plafond de dix images et celui de quatre images de
+  projet ; comparaison avec les fonctions de la page extraites de ses fichiers : **12 806 cas, 0 écart**,
+  les **quinze branches** de l'assemblage couvertes et comptées. Test complet, version 9.2.2, notes de
+  version, manuel, inventaire, tableau des différences, feuille de route.
+- **Deux leçons de méthode, à garder pour l'étape 3** : (1) **mesurer la couverture** des branches après
+  avoir bâti les cas, et ne pas croire qu'un grand nombre la donne — 6 000 requêtes couvraient treize
+  branches sur quinze, et la plus subtile, le résumé en tête de la première question qui reste, n'était
+  **jamais** atteinte, parce qu'un `contextStart` de 1 sur une discussion de deux messages laisse une
+  *réponse* en tête ; (2) **bâtir les coupes depuis la discussion** qu'elles visent, et non d'une liste
+  fixe : des coupes qui ne s'appliquent à rien ne prouvent rien, et 84 textes de question n'avaient que 18
+  formes distinctes pour cette raison.
+- **Un écart voulu de plus** : la page lit `c.messages` sans se garder de son absence et s'arrête sur une
+  erreur ; le service rend le message système seul. C'est le bon choix de ce côté, où le corps d'une requête
+  vient du réseau : une route ne doit pas tomber sur un champ absent. Un contrôle le fixe.
+
 ## 2026-12-10 — Porter au service le message système d'une discussion (9.2.1)
 
 - **Quoi** : premier pas du morceau 9 de l'inventaire du JavaScript, le dernier et le plus gros. Le service

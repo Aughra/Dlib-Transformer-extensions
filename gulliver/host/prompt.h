@@ -17,6 +17,8 @@
     dont le message système se sert, sont dans spotlight.h.
 */
 
+#include <map>
+#include <set>
 #include <string>
 
 #include "../common/json.h"
@@ -87,6 +89,67 @@ namespace gulliver
     std::string system_prompt(const json& conversation, const json& project, const json& settings,
         const prompt_caps& caps, const prompt_tools* set, const prompt_tools* stopped,
         const std::string& today);
+
+    /*
+        Les images que porte une requête (media de la page).  read dit que le modèle les lit.  urls donne
+        l'URL de données d'une image par son identifiant ; une clé absente est le « null » de la page, et
+        l'image reçoit alors son nom.  placeholders est la variante des estimations (estimateMedia de
+        web/js/context.js) : **toute** image rend une URL vide, qui n'est pas nulle, si bien que l'image
+        compte sans porter ses données.
+    */
+    struct prompt_media
+    {
+        bool read = false;
+        bool placeholders = false;
+        std::map<std::string, std::string> urls;
+    };
+
+    /*
+        Les raccourcissements que l'ajustement décide (cuts de web/js/generation.js, fitContext).  La page
+        les tient dans une Map dont les clés sont tantôt des chaînes (une pièce jointe, une question),
+        tantôt **des objets** (une étape, un appel d'outil) ; un objet ne traverse pas le JSON en gardant
+        son identité, et ces deux-là sont donc désignés par leur position dans la discussion, comptée
+        depuis contextStart comme api_messages la compte.
+          - texts : par identifiant, les clés que la page a déjà en chaînes (a.id et m.id) ;
+          - results : le résultat d'un appel, qui garde son début, par « message/étape/appel » ;
+          - no_reasoning : les étapes qui perdent leur raisonnement, par « message/étape » (la page n'y met
+            jamais qu'une longueur nulle : shortenOldest enlève un raisonnement en entier) ;
+          - summary : la longueur gardée du résumé, -1 pour aucune coupe (le null de la page) ;
+          - steps : les étapes les plus anciennes omises de la réponse en cours d'écriture.
+        Un objet vide (aucune coupe) est le cas le plus fréquent : l'ajustement commence par là.
+    */
+    struct context_cuts
+    {
+        std::map<std::string, long> texts;
+        std::map<std::string, long> results;
+        std::set<std::string> no_reasoning;
+        long summary = -1;
+        long steps = 0;
+    };
+
+    // La clé de position d'une étape (« message/étape ») et d'un appel d'outil (« message/étape/appel »).
+    std::string step_key(long message, long step);
+    std::string call_key(long message, long step, long call);
+
+    /*
+        Le texte d'une question pour le modèle (userContent de web/js/context.js) : le jour où elle a été
+        posée quand elle en porte un, ses documents joints (annoncés seulement quand ils sont trop longs
+        pour être lus en entier), ses extraits, puis son texte.  cuts raccourcit les textes par leur fin.
+        message est l'index de la question, compté depuis contextStart, pour les clés de cuts.
+    */
+    std::string user_content(const json& message, const context_cuts* cuts);
+
+    /*
+        Les messages d'une requête (apiMessages de web/js/context.js), la liste exacte que reçoit le
+        moteur : le message système, puis les échanges depuis contextStart, le résumé de ceux qui sont
+        partis en tête de la première question qui reste.  Les images d'une question passent avant son
+        texte, les dix plus récentes de la discussion, parmi elles les images du projet trouvées pour
+        chaque question ; un modèle qui ne lit pas les images, et une image que le navigateur n'a pas,
+        reçoivent leurs noms.  L'ordre des clés de chaque message est celui de la page, parce que c'est
+        l'ordre que le moteur reçoit.
+    */
+    json api_messages(const json& conversation, const std::string& system, const context_cuts* cuts,
+        const prompt_media& media);
 }
 
 #endif  // GULLIVER_HOST_PROMPT_H_

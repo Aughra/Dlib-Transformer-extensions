@@ -4,6 +4,28 @@
 
 ## État actuel
 
+- **2026-12-10 : étape 2 du morceau 9 faite — la liste des messages d'une requête passe au service
+  (9.2.2).** `host/prompt.cpp` porte `user_content`, `sent_images` et `api_messages`, avec les
+  raccourcissements de l'ajustement (`context_cuts`), **identiques à la page sur 12 806 cas**, les
+  **quinze branches** de l'assemblage couvertes et comptées une à une. Toujours aucune route, aucun
+  changement de la page.
+  **La décision la plus délicate du morceau** : la page range ses raccourcissements sous des clés qui sont
+  **des objets** (une étape, un appel d'outil), et un objet ne traverse pas le JSON. Le service les désigne
+  par leur **position** (« message/étape/appel »), et le harnais de comparaison reconstruit la table de la
+  page depuis ces positions : les deux côtés reçoivent la même chose par construction, sans supposer que
+  les identifiants d'appels soient uniques.
+  **Deux leçons de méthode** : mesurer la couverture des branches après avoir bâti les cas (6 000 requêtes
+  en couvraient treize sur quinze, et le résumé en tête n'était **jamais** atteint) ; et bâtir les coupes
+  depuis la discussion qu'elles visent, sinon elles ne s'appliquent à rien.
+  **Un écart voulu de plus** : la page s'arrête sur une discussion sans liste de messages, le service rend
+  le message système seul — une route dont le corps vient du réseau ne doit pas tomber sur un champ absent.
+  **Où reprendre** : **l'étape 3 du morceau 9** — `fitContext` et `shortenOldest` de
+  `web/js/generation.js`, qui resserrent les coupes jusqu'à ce que la requête tienne dans la place du
+  modèle, puis la décision de **l'endroit où tout cela s'appelle** (une route dédiée, ou la route de chat
+  qui assemble elle-même). Un point à ne pas oublier, noté dans le plan : `imageParts`, la table qui relie
+  une partie d'image à son image, sert à peser les images pendant l'ajustement et ne traverse pas le JSON ;
+  il faudra retrouver l'image par sa position dans la sortie.
+
 - **2026-12-10 : le morceau 9 de l'inventaire du JavaScript est ouvert — le message système passe au
   service (9.2.1).** Le morceau 8 fini, la feuille de route désignait le morceau 9, « le prompt entier
   assemblé par le service », marqué « le cœur du chantier ». Il se découpe en **trois étapes**, écrites dans

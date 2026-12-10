@@ -8,11 +8,20 @@
 #include <vector>
 
 #include "spotlight.h"
+#include "summary.h"
+#include "titles.h"
 
 namespace gulliver
 {
     namespace
     {
+        // Un tableau vide, rendu pour une clé absente.
+        const json& null_array()
+        {
+            static const json empty = json::array();
+            return empty;
+        }
+
         // La valeur « vraie » de JavaScript : un booléen vrai, un nombre non nul, un texte non vide.
         bool truthy(const json& v)
         {
@@ -166,6 +175,43 @@ namespace gulliver
         return s;
     }
 
+    std::string step_key(long message, long step)
+    {
+        return std::to_string(message) + "/" + std::to_string(step);
+    }
+
+    std::string call_key(long message, long step, long call)
+    {
+        return std::to_string(message) + "/" + std::to_string(step) + "/" + std::to_string(call);
+    }
+
+    std::string user_content(const json& message, const context_cuts* cuts)
+    {
+        // Un texte dont l'ajustement a fixé la longueur garde sa fin ; sans coupe, il reste entier.
+        const auto cut = [cuts](const std::string& key, const std::string& text) {
+            if (cuts == nullptr || key.empty()) return text;
+            const auto at = cuts->texts.find(key);
+            return at == cuts->texts.end() ? text : keep_end(text, static_cast<size_t>(at->second));
+        };
+        std::string s;
+        const std::string day = text_of(message, "day");
+        if (!day.empty()) s = "Current date: " + day_text(day) + ".\n\n";
+        if (message.is_object() && message.contains("attachments") && message["attachments"].is_array())
+            for (const auto& a : message["attachments"].elements())
+            {
+                if (text_of(a, "mode") == "search")
+                    s += "<document name=\"" + as_attr(text_of(a, "name")) + "\" format=\""
+                        + as_attr(text_of(a, "format")) + "\">\n(Too long to be read whole: its excerpts closest "
+                          "to the questions come with them.)\n</document>\n\n";
+                else
+                    s += "<document name=\"" + as_attr(text_of(a, "name")) + "\">\n"
+                        + as_data(cut(text_of(a, "id"), text_of(a, "text"))) + "\n</document>\n\n";
+            }
+        const std::string context = text_of(message, "context");
+        if (!context.empty()) s += context + "\n\n";
+        return s + cut(text_of(message, "id"), text_of(message, "content"));
+    }
+
     std::string system_prompt(const json& conversation, const json& project, const json& settings,
         const prompt_caps& caps, const prompt_tools* set, const prompt_tools* stopped, const std::string& today)
     {
@@ -256,6 +302,245 @@ namespace gulliver
         {
             if (!out.empty()) out += "\n\n";
             out += p;
+        }
+        return out;
+    }
+    namespace
+    {
+        /*
+            Les images d'une liste de messages que reçoit le modèle (sentImages de web/js/context.js) :
+            « message/position » pour les images d'une question et « message/p » et la position pour les
+            images du projet trouvées pour elle, les dix plus récentes d'entre elles.  Les plus récentes
+            d'abord, pour qu'une question garde ses images quand la suivante arrive.
+            Privée : son résultat n'a de sens que pour api_messages.
+        */
+        std::set<std::string> sent_images(const json& messages)
+        {
+            // maxContextImages = 10 et maxQuestionProjectImages = 4 dans web/js/context.js.
+            const size_t most = 10, most_project = 4;
+            std::set<std::string> out;
+            const auto& list = messages.elements();
+            for (size_t i = list.size(); i-- > 0;)
+            {
+                const json& m = list[i];
+                const std::string id = text_of(m, "id");
+                const json& found = m.is_object() && m.contains("projectImages") && m["projectImages"].is_array()
+                    ? m["projectImages"] : null_array();
+                const size_t taken = std::min(found.size(), most_project);
+                for (size_t k = taken; k-- > 0;)
+                {
+                    if (out.size() >= most) return out;
+                    out.insert(id + "/p" + std::to_string(k));
+                }
+                const json& images = m.is_object() && m.contains("images") && m["images"].is_array()
+                    ? m["images"] : null_array();
+                for (size_t k = images.size(); k-- > 0;)
+                {
+                    if (out.size() >= most) return out;
+                    out.insert(id + "/" + std::to_string(k));
+                }
+            }
+            return out;
+        }
+
+        // La partie d'une requête qui porte une image (imagePart de web/js/context.js).
+        json image_part(const std::string& url)
+        {
+            json part = json::object(), inner = json::object();
+            inner["url"] = url;
+            inner["detail"] = "auto";
+            part["type"] = "image_url";
+            part["image_url"] = inner;
+            return part;
+        }
+    }
+
+    json api_messages(const json& conversation, const std::string& system, const context_cuts* cuts,
+        const prompt_media& media)
+    {
+        json out = json::array();
+        if (!system.empty())
+        {
+            json m = json::object();
+            m["role"] = "system";
+            m["content"] = system;
+            out.push_back(m);
+        }
+        /*
+            Les échanges d'avant contextStart ont quitté le contexte lors d'une question précédente ; leur
+            résumé vient avec la première question qui reste.
+        */
+        const long start = conversation.is_object() && conversation.contains("contextStart")
+            ? static_cast<long>(conversation["contextStart"].as_double(0)) : 0;
+        json messages = json::array();
+        if (conversation.is_object() && conversation.contains("messages") && conversation["messages"].is_array())
+        {
+            const auto& all = conversation["messages"].elements();
+            for (size_t i = start > 0 ? static_cast<size_t>(start) : 0; i < all.size(); ++i)
+                messages.push_back(all[i]);
+        }
+        const bool read = media.read;
+        const std::set<std::string> sent = read ? sent_images(messages) : std::set<std::string>();
+        /*
+            L'URL d'une image : vide pour toutes dans la variante des estimations, sinon celle que le
+            navigateur a donnée ; une image absente n'a pas d'URL et reçoit son nom.
+        */
+        const auto url_of = [&media](const std::string& id, std::string& url) {
+            if (media.placeholders) { url.clear(); return true; }
+            const auto at = media.urls.find(id);
+            if (at == media.urls.end()) return false;
+            url = at->second;
+            return true;
+        };
+        // Un résumé qu'une version antérieure a gardé avec ses lignes répétées donne chacune d'elles une fois.
+        std::string summary;
+        if (start > 0 && conversation.is_object() && conversation.contains("summary"))
+        {
+            const std::string text = text_of(conversation["summary"], "text");
+            if (!text.empty()) summary = distinct_lines(text);
+        }
+        if (!summary.empty() && cuts != nullptr && cuts->summary >= 0)
+            summary = keep_end(summary, static_cast<size_t>(cuts->summary));
+        const auto& list = messages.elements();
+        for (size_t i = 0; i < list.size(); ++i)
+        {
+            const json& m = list[i];
+            const std::string id = text_of(m, "id");
+            if (text_of(m, "role") == "user")
+            {
+                json parts = json::array();
+                std::string named;
+                const json& images = m.is_object() && m.contains("images") && m["images"].is_array()
+                    ? m["images"] : null_array();
+                for (size_t k = 0; k < images.size(); ++k)
+                {
+                    std::string url;
+                    const bool has = read && sent.count(id + "/" + std::to_string(k)) != 0
+                        && url_of(text_of(images[k], "id"), url);
+                    if (has) parts.push_back(image_part(url));
+                    else
+                    {
+                        if (!named.empty()) named += "\n";
+                        named += "[Image: " + text_of(images[k], "name") + "]";
+                    }
+                }
+                if (read)
+                {
+                    const json& found = m.is_object() && m.contains("projectImages")
+                        && m["projectImages"].is_array() ? m["projectImages"] : null_array();
+                    const size_t taken = std::min<size_t>(found.size(), 4);
+                    for (size_t k = 0; k < taken; ++k)
+                    {
+                        std::string url;
+                        if (sent.count(id + "/p" + std::to_string(k)) != 0
+                            && url_of(text_of(found[k], "id"), url))
+                            parts.push_back(image_part(url));
+                    }
+                }
+                const std::string text = user_content(m, cuts);
+                std::string content = named;
+                if (!text.empty()) content += (content.empty() ? "" : "\n\n") + text;
+                if (!summary.empty())
+                {
+                    content = "<summary_of_the_earlier_discussion>\n" + summary
+                        + "\n</summary_of_the_earlier_discussion>\n\n" + content;
+                    summary.clear();
+                }
+                json msg = json::object();
+                msg["role"] = "user";
+                if (parts.size() != 0)
+                {
+                    if (!content.empty())
+                    {
+                        json piece = json::object();
+                        piece["type"] = "text";
+                        piece["text"] = content;
+                        parts.push_back(piece);
+                    }
+                    msg["content"] = parts;
+                }
+                else
+                    msg["content"] = content;
+                out.push_back(msg);
+                continue;
+            }
+            const json& all_steps = m.is_object() && m.contains("steps") && m["steps"].is_array()
+                ? m["steps"] : null_array();
+            /*
+                Les étapes les plus anciennes de la réponse en cours d'écriture, le dernier message, sont
+                omises, et une ligne le dit, collée au contenu de la première étape gardée.
+            */
+            long first = 0;
+            std::string left;
+            if (cuts != nullptr && cuts->steps != 0 && i + 1 == list.size())
+            {
+                left = cuts->steps == 1
+                    ? "[The first step of this answer, its tool calls and their results, left the context.]"
+                    : "[The first " + std::to_string(cuts->steps) + " steps of this answer, their tool calls "
+                      "and their results, left the context.]";
+                first = cuts->steps;
+            }
+            for (size_t k = static_cast<size_t>(first); k < all_steps.size(); ++k)
+            {
+                const json& step = all_steps[k];
+                json msg = json::object();
+                msg["role"] = "assistant";
+                std::string content = text_of(step, "content");
+                if (!left.empty())
+                {
+                    content = left + (content.empty() ? "" : "\n\n" + content);
+                    left.clear();
+                }
+                msg["content"] = content;
+                const std::string reasoning = text_of(step, "reasoning");
+                if (!reasoning.empty()
+                    && (cuts == nullptr
+                        || cuts->no_reasoning.count(step_key(static_cast<long>(i), static_cast<long>(k))) == 0))
+                    msg["reasoning_content"] = reasoning;
+                const json& calls = step.is_object() && step.contains("toolCalls") && step["toolCalls"].is_array()
+                    ? step["toolCalls"] : null_array();
+                // Un appel sans résultat n'est pas envoyé : le modèle ne l'a pas encore vu aboutir.
+                std::vector<size_t> done;
+                for (size_t j = 0; j < calls.size(); ++j)
+                    if (calls[j].is_object() && calls[j].contains("result") && !calls[j]["result"].is_null())
+                        done.push_back(j);
+                if (!done.empty())
+                {
+                    json list_calls = json::array();
+                    for (size_t j : done)
+                    {
+                        json call = json::object(), fn = json::object();
+                        const std::string arguments = text_of(calls[j], "arguments");
+                        fn["name"] = text_of(calls[j], "name");
+                        fn["arguments"] = arguments.empty() ? "{}" : arguments;
+                        call["id"] = text_of(calls[j], "id");
+                        call["type"] = "function";
+                        call["function"] = fn;
+                        list_calls.push_back(call);
+                    }
+                    msg["tool_calls"] = list_calls;
+                }
+                // Une étape sans contenu ni appel ne donne aucun message : son raisonnement est perdu.
+                if (content.empty() && done.empty()) continue;
+                out.push_back(msg);
+                for (size_t j : done)
+                {
+                    const std::string result = text_of(calls[j], "result");
+                    std::string text = result;
+                    if (cuts != nullptr)
+                    {
+                        const auto at = cuts->results.find(
+                            call_key(static_cast<long>(i), static_cast<long>(k), static_cast<long>(j)));
+                        if (at != cuts->results.end()) text = keep_start(result, static_cast<size_t>(at->second));
+                    }
+                    json answer = json::object();
+                    answer["role"] = "tool";
+                    answer["tool_call_id"] = text_of(calls[j], "id");
+                    answer["name"] = text_of(calls[j], "name");
+                    answer["content"] = text;
+                    out.push_back(answer);
+                }
+            }
         }
         return out;
     }

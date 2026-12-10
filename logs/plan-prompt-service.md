@@ -216,3 +216,198 @@ sens sur les littéraux du C++ ; il fallait y penser plus tôt.
 d'elle-même : **4 708 cas**. Le nombre n'était pas le bon critère ; la couverture des branches l'est, et
 c'est elle que la grille a cherchée (douze formes de projet, 31 jours dont les formes fausses, sept jeux de
 capacités, huit jeux d'outils, sept jeux de réglages).
+
+---
+
+# Étape 2 — le texte des questions et la liste des messages
+
+> Écrit le 2026-12-10, après l'étape 1. Relu trois fois ci-dessous.
+
+## Ce qu'il y a à porter
+
+`userContent(m, cuts)`, `sentImages(messages)` et `apiMessages(c, system, cuts, media)` de
+`web/js/context.js`. Ensemble, elles produisent **la liste exacte** envoyée au moteur : le message
+système, puis chaque question avec ses images, ses documents joints, ses extraits et son texte, puis
+chaque étape de réponse avec son raisonnement, ses appels d'outils et leurs résultats.
+
+Deux entrées ne sont pas des données mais des **fonctions**, et c'est là toute la difficulté du portage :
+
+| Entrée de la page | Ce qu'elle est | Ce qu'elle devient au service |
+|---|---|---|
+| `media` | `{read, url(id)}` — `url` lit l'image dans le navigateur | une liste d'images disponibles, plus un drapeau |
+| `cuts` | `{texts: Map, summary, steps}` — une `Map` dont **les clés sont des objets** (une étape, un appel d'outil) | des positions, puisqu'un objet n'a pas d'identité à travers le JSON |
+
+**`media`.** `url(id)` rend l'URL de données d'une image, ou `null` quand ce navigateur ne l'a pas.
+`estimateMedia` en donne une variante où **toute** image rend `''` : une chaîne vide n'est pas `null`,
+donc l'image compte, et c'est voulu (l'ajustement pèse les images par leurs tokens, sans leurs données).
+Il faut donc distinguer **absent** de **vide**, ce qu'une simple table de chaînes ne fait pas :
+
+```cpp
+struct prompt_media
+{
+    bool read = false;        // le modèle lit les images
+    bool placeholders = false; // toute image rend une URL vide (estimateMedia)
+    std::map<std::string, std::string> urls;  // sinon : l'absence de clé est le null de la page
+};
+```
+
+**`cuts`.** Les clés de `cuts.texts` sont de deux sortes dans la page : des chaînes (`a.id` d'une pièce
+jointe, `m.id` d'une question) et des **objets** (une étape, pour son raisonnement ; un appel d'outil,
+pour son résultat). Un objet ne traverse pas le JSON en gardant son identité. Trois choix :
+
+1. prendre `tc.id` comme clé des appels : simple, mais il suppose l'unicité des identifiants ;
+2. prendre les **positions** `(message, étape, appel)` : sans hypothèse, un peu verbeux ;
+3. ne pas porter les coupes à cette étape, et n'accepter que `cuts` vide.
+
+**Décision : (2).** Le choix (3) rendrait l'étape inutile — les coupes sont justement ce qui rend
+`apiMessages` difficile, et l'étape 3 (`fitContext`) les remplit. Le choix (1) ajoute une hypothèse que
+rien ne garantit : rien n'empêche deux appels de porter le même identifiant dans une discussion
+importée. Les positions, elles, sont ce que le C++ a de plus sûr.
+
+Pour le raisonnement d'une étape, la page ne lit que « est-ce 0 ? » (`kept(s) !== 0`), et `shortenOldest`
+ne met jamais autre chose que 0 pour une étape (`whole: true` enlève le texte entier). Un **ensemble** de
+positions suffit donc, et non une table de longueurs. C'est une observation sur le code de `generation.js`,
+à vérifier par un cas de test qui met une longueur non nulle et montre que la page se comporte comme si
+c'était 0.
+
+```cpp
+struct step_at { long message = 0, step = 0; };
+struct call_at { long message = 0, step = 0, call = 0; };
+struct context_cuts
+{
+    std::map<std::string, long> texts;   // a.id et m.id, les clés que la page a déjà en chaînes
+    std::map<call_at, long> results;     // le résultat d'un appel, raccourci par son début
+    std::set<step_at> no_reasoning;      // les étapes qui perdent leur raisonnement
+    long summary = -1;                   // -1 : le null de la page (aucune coupe)
+    long steps = 0;                      // les étapes les plus anciennes omises de la réponse en cours
+};
+```
+
+Les indices de message sont ceux de `c.messages.slice(contextStart)`, comme dans `apiMessages`.
+
+## L'ordre des fichiers, et ce qui se vérifie
+
+1. `host/prompt.h` : les trois structures, `user_content`, `sent_images`, `api_messages`.
+2. `host/prompt.cpp` : `user_content` d'abord (la plus simple, aucune image), vérifiée par des contrôles
+   codés en dur ; puis `sent_images` ; puis `api_messages`.
+3. `tests/test_prompt.cpp` : des contrôles codés en dur pour chacune, et trois listes de cas de plus
+   (`contents`, `images`, `requests`) dans le mode `cas.json`.
+4. La comparaison : les trois fonctions s'ajoutent au module extrait de la page. Les cas viennent des
+   **11 discussions réelles** (qui portent 35 étapes et 13 appels d'outils, mais **ni pièce jointe ni
+   image** : vérifié dans la base) et de discussions synthétiques qui portent ce qui manque.
+   **Vérifiable** : zéro écart hors ceux qui sont voulus et consignés.
+5. Étape du test complet déjà en place (`test_prompt` couvre tout le fichier), version `patch`, notes de
+   version, inventaire, journal, reprise.
+
+## Ce qui pourrait casser ailleurs
+
+- **`imageParts`**, la `WeakMap` qui relie une partie d'image à son image, sert à l'ajustement de l'étape 3
+  (`weigh` pèse une partie par les tokens de son image). Elle ne traverse pas le JSON. L'étape 3 devra
+  retrouver l'image par sa **position** dans la sortie, ou la sortie devra porter un champ de plus. À
+  trancher là-bas ; à ne pas oublier, car c'est le genre d'oubli qui ne se voit qu'une fois le branchement
+  fait.
+- **L'ordre des parties d'une question** : images d'abord, puis le texte ; et le résumé en tête du texte de
+  la **première** question qui reste, une seule fois. Un cas de test doit porter les deux à la fois.
+- **Un message dont le contenu est un tableau vide** : la page écrit `parts.length ? parts.concat(...) : content`,
+  donc un message sans image rend une **chaîne**, et un message avec image un **tableau**. Deux types pour
+  un même champ : le JSON les porte, mais le test doit comparer les deux formes.
+
+---
+
+## Première relecture
+
+**Ajouté** — le cas de la réponse en cours d'écriture. `cuts.steps` ne s'applique qu'au **dernier**
+message (`m === messages[messages.length - 1]`), et la ligne qui le dit (« [The first N steps of this
+answer… left the context.] ») se colle au contenu de la **première étape gardée**, une seule fois. Le plan
+ne le nommait pas ; c'est la partie la plus facile à porter de travers, parce qu'elle mêle une condition
+d'identité (`m === dernier`) et un drapeau consommé (`left = ''` après usage).
+
+**Ajouté** — un contrôle que le plan oubliait : une étape **sans contenu ni appel** est sautée
+(`if (!msg.content && !msg.tool_calls) continue;`). Donc une étape qui n'a qu'un raisonnement ne produit
+**aucun** message, et son raisonnement est perdu. C'est surprenant, et il faut un cas qui le fixe, sinon
+un portage « plus logique » le changerait.
+
+**Changé** — l'ordre de 2 et 3 : écrire les contrôles codés en dur de `user_content` **avant**
+`sent_images` et `api_messages`, et non tous les tests à la fin. Les deux dernières dépendent de la
+première ; une faute dans `user_content` se verrait alors partout à la fois, et serait plus dure à situer.
+
+---
+
+## Deuxième relecture
+
+**Retiré** — l'idée d'un `std::map<call_at, long>` et d'un `std::set<step_at>` qui demandent chacun un
+opérateur `<`. Deux opérateurs à écrire pour deux structures de trois champs, c'est du code pour rien :
+une **chaîne de position** (`"3/1/0"`) comme clé donne le même résultat, se lit dans les cas de test, et se
+transporte en JSON sans conversion. Les structures restent pour l'appelant, mais la clé est un texte
+construit par une fonction.
+
+**Ajouté** — la question de ce que `cuts` **vide** doit donner. `fitContext` appelle `build(cuts)` avec un
+`cuts` neuf (`{summary: null, texts: new Map(), steps: 0}`) **avant** toute coupe, et c'est le cas le plus
+fréquent : la plupart des questions n'ont rien à raccourcir. Le premier contrôle codé en dur doit être
+celui-là, et la comparaison doit porter sur un `cuts` vide pour **toutes** les discussions réelles avant
+d'essayer les coupes.
+
+**Changé** — le critère de 4. « Zéro écart » sur des discussions sans pièce jointe ni image ne prouverait
+pas grand-chose des branches qui comptent. Le critère devient : chaque branche de `api_messages` est
+couverte par au moins un cas dont le harnais le dit — images lues, images non lues, image absente du
+navigateur, images du projet, résumé en tête, pièce jointe entière, pièce jointe en recherche, extraits
+(`m.context`), raisonnement gardé, raisonnement omis, appel sans résultat, résultat raccourci, étapes
+omises, étape vide sautée.
+
+---
+
+## Troisième relecture
+
+**Ajouté** — une limite à dire d'avance. `api_messages` rend du JSON ; la page rend des objets JavaScript.
+Les deux se comparent après `JSON.stringify`, donc **l'ordre des clés** compte. La page écrit
+`{role, content}` puis ajoute `reasoning_content`, puis `tool_calls` ; le C++ doit les ajouter dans le
+même ordre, sinon la comparaison échoue sur des objets pourtant identiques. Soit on compare après avoir
+trié les clés des deux côtés, soit on respecte l'ordre. **Décision : respecter l'ordre**, et le dire dans
+le code, parce que l'ordre des clés est ce que le moteur reçoit : si un jour la comparaison se fait sur le
+texte brut de la requête, l'ordre comptera pour de bon.
+
+**Changé** — la place de `sent_images`. Le plan la mettait entre `user_content` et `api_messages`, comme
+dans la page. Mais `sent_images` ne sert qu'à `api_messages`, et son résultat est un ensemble de clés
+(`"id/0"`, `"id/p2"`) qui n'a aucun sens hors d'elle. Elle reste donc **privée** au fichier, et le mode
+`cas.json` ne l'expose pas ; ce qu'on compare est `api_messages`, qui l'emploie. Un contrôle codé en dur
+suffit à fixer son plafond de dix images et son ordre, du plus récent au plus ancien.
+
+**Retiré** — la phrase « les coupes sont justement ce qui rend `api_messages` difficile ». C'est vrai mais
+inutile : elle justifiait un choix déjà fait. Ce qui manquait à sa place, et qui est ajouté : **pourquoi
+les coupes doivent être portées maintenant et non à l'étape 3**. Parce que `fitContext` appelle
+`build(cuts)` en boucle, en resserrant les coupes jusqu'à ce que la liste tienne : si `api_messages`
+n'acceptait pas les coupes, l'étape 3 n'aurait rien à piloter et devrait porter les deux d'un coup, ce qui
+ferait une étape deux fois plus grosse.
+
+---
+
+## Révision après l'étape 2 (2026-12-10)
+
+**Confirmé** — le choix des positions plutôt que des identifiants pour les clés d'étapes et d'appels. Le
+harnais de comparaison reconstruit la `Map` à clés objets de la page **depuis ces positions**, ce qui donne
+une garantie que des identifiants n'auraient pas donnée : les deux côtés reçoivent la même chose par
+construction, et non parce qu'on suppose les identifiants uniques.
+
+**Confirmé** — l'observation de la deuxième relecture sur le raisonnement d'une étape : la page n'y met
+jamais qu'une longueur nulle, et un ensemble de positions suffit. 2 433 requêtes de la grille omettent un
+raisonnement, et aucune ne diverge.
+
+**Ajouté** — un écart voulu de plus, trouvé en comparant : **la page lit `c.messages` sans se garder de son
+absence** et lève une exception sur une discussion qui n'en porte pas ; le service, lui, rend le message
+système seul. C'est le bon choix de ce côté, où le corps d'une requête vient du réseau : une route ne doit
+pas tomber sur un champ absent. Un contrôle codé en dur le fixe, et le cas est retiré de la comparaison,
+puisqu'il n'y a rien à comparer quand un des deux côtés s'arrête.
+
+**Changé** — la façon de bâtir les cas. Le premier jet prenait un produit de questions, de réponses, de
+résumés et de coupes **écrites à l'avance**, et sa première mesure de couverture a montré que **la branche
+du résumé n'était jamais atteinte** : un `contextStart` de 1 sur une discussion de deux messages laisse une
+*réponse* en tête, et le résumé ne s'attache qu'à une question. Deux leçons, à garder pour l'étape 3 :
+1. **mesurer la couverture** de chaque branche après avoir bâti les cas, et non supposer qu'un grand
+   nombre de cas la donne : 6 000 requêtes couvraient treize branches sur quinze ;
+2. **bâtir les coupes depuis la discussion** qu'elles visent (ses identifiants, ses positions réelles), et
+   non d'une liste fixe : des coupes qui ne s'appliquent à rien ne prouvent rien, et les 84 premiers textes
+   de question n'avaient que 18 formes distinctes pour cette raison.
+
+Résultat : **12 806 cas, 0 écart**, les quinze branches couvertes (portée, nommée, image de projet, résumé
+en tête, document entier, document annoncé, extraits, raisonnement gardé, raisonnement omis, appel sans
+résultat, résultat raccourci, étapes omises, une seule étape omise, liste vide, système seul).

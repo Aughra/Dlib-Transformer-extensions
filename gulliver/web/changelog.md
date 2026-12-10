@@ -2,6 +2,26 @@
 
 Gulliver, le service de chat local pour macOS sur puce Apple, dérivé d'Albireo Community Edition (Cydral Technology) et maintenu par papy cyber. Les numéros suivent la gestion sémantique des versions : majeur pour une rupture, mineur pour une fonction nouvelle, correctif pour une correction. Les versions sont présentées de la plus récente à la plus ancienne. (Les sections antérieures à la 6.0.0 nomment le service « Albireo », son nom avant le renommage.)
 
+## 9.2.2
+
+### Interne
+
+- Le service sait désormais assembler **la liste entière des messages** d'une requête : le message système,
+  puis chaque question avec ses images, ses documents joints, ses extraits et son texte, puis chaque étape
+  de réponse avec son raisonnement, ses appels d'outils et leurs résultats. Il sait aussi appliquer les
+  raccourcissements que l'ajustement décide quand une discussion ne tient plus dans la place du modèle. Ces
+  calculs se faisaient dans le navigateur. Rien ne change encore pour l'utilisateur : il reste à porter
+  l'ajustement lui-même, puis à brancher le tout.
+- Les résultats sont identiques à ceux de la page sur **12 806 cas comparés**, dont les 11 discussions de la
+  base d'essai, et les quinze branches de l'assemblage sont couvertes (image portée, image nommée, image de
+  projet, résumé en tête, document entier, document annoncé, extraits, raisonnement gardé ou omis, appel
+  sans résultat, résultat raccourci, étapes omises).
+- Un écart voulu de plus : une discussion qui ne porte aucune liste de messages donne le message système
+  seul, là où la page s'arrête sur une erreur. Le corps d'une requête vient du réseau, et une route du
+  service ne doit pas tomber sur un champ absent.
+
+---
+
 ## 9.2.1
 
 ### Interne
