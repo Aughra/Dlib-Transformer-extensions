@@ -16,7 +16,21 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 ---
 
-## 18 décembre 2026
+## Décembre 2026
+
+**Cap du mois**
+
+- **Une famille de petits modèles entraînables de bout en bout.** L'auteur fixe dans dlib deux modèles (`cygnus_s`, 37 M de paramètres pour processeur, et `cygnus_m`, 271 M avec « mélange d'experts » pour GPU) et cherche à entraîner des architectures hybrides récentes (couches Mamba-3, attention différentielle, experts routés), pas seulement à les faire tourner. Il y ajoute des accélérations AVX2/CUDA/NPU et des correctifs de gradients GPU pour que processeur et carte graphique donnent les mêmes résultats.
+
+- **Un apprentissage collaboratif qui ménage les données privées.** La fédération (entraînement réparti où seules des mises à jour circulent) se renforce : envoi par fragments pour réduire la bande passante, bruit de confidentialité tiré d'un générateur cryptographique, budget de confidentialité cumulé entre sessions. Côté Albireo-Training, le maître note et exclut les participants peu fiables, et chaque étudiant génère localement ses dialogues de distillation, sans que les documents ne quittent sa machine.
+
+- **Un produit Windows autonome, déployable et sûr.** Albireo-Training collecte désormais seul les documents en tâche de fond (25 % du processeur, pause selon chaleur ou énergie), choisit son accélérateur (AVX2, CUDA, NPU, OpenVINO) et se met à jour automatiquement. L'administration passe par une seule confirmation Windows, et la désinstallation efface aussi les discussions du navigateur. Le relais se protège (limites par adresse, quotas, refus des requêtes vides).
+
+- **Distillation et données de meilleure qualité.** Un élève peut apprendre d'un professeur ayant un autre tokenizer (découpeur de texte), et les enseignants produisent des données synthétiques variées (paraphrases, conversations, paires de préférence). Un dédoublonnage MinHash de corpus et un chargement de fichiers qui refuse les données corrompues ou forgées fiabilisent l'entrée.
+
+- **Compatibilité avec les formats et fournisseurs réels, en soutien.** Le relais gère Microsoft Foundry (Mistral Large 4), les réponses Mistral en blocs typés et les modèles llama.cpp refusionnés. C'est une tendance plus discrète : on suit le terrain plutôt que d'y ajouter des fonctions propres.
+
+### 18 décembre 2026
 
 **Petits modèles Cygnus S/M définis dans la bibliothèque, distillation entre tokenizers différents, fédération en flux par fragments, dédoublonnage de textes, et chargement de fichiers sérialisés durci**
 - *dlib (modèles)* : `cygnus_s` (37 M de paramètres, fenêtre 256, pour processeur) et `cygnus_m` (271 M, mélange d'experts, fenêtre 1024, pour carte graphique) sont désormais définis une fois pour toutes (mélange de couches « delta » à mémoire bornée et d'attention, mémoire de n-grammes hachés), et les programmes d'entraînement de base et d'instruction les partagent via `--model s|m`, avec un fine-tuning qui ne note que les réponses.
@@ -29,13 +43,13 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [0e8edc1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0e8edc1dd4398e65abe4a10ae49a1e6824c290d6)</sub>
 
-## 14 décembre 2026
+### 14 décembre 2026
 
 **Pas de nouveauté fonctionnelle** (mise à jour des en-têtes de copyright : nouvelle adresse de contact Cydral Technology et rétablissement de la mention de Davis E. King dans les fichiers issus de Dlib)
 
 <sub>Commits : [f861f2e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f861f2ed87ace0be724439e841f5583bb8dd033f)</sub>
 
-## 13 décembre 2026
+### 13 décembre 2026
 
 **Collecte en arrière-plan des documents de l'élève, entraînement du tokenizer sans Albireo, relais qui refuse les requêtes vides**
 
@@ -48,7 +62,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [ecb8541](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ecb854178bb8f55953a27da51650ff5056b89958) [7108b29](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7108b295ad7b90a3a2b7370b7fb4b4a9d030ff50)</sub>
 
-## 12 décembre 2026
+### 12 décembre 2026
 
 **Réouverture des modèles fusionnés par llama.cpp, lecture des réponses Mistral en blocs typés, Mistral Large 4 sur Foundry**
 - *Moteur (chargement de modèles)* : on peut désormais charger un modèle que llama.cpp a refusionné en un seul fichier (par exemple Qwen2.5 Coder 7B du catalogue), alors que le service le laissait non chargé ; un `split.count` à 0 est lu comme un modèle en un seul morceau.
@@ -60,7 +74,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [0e9f343](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0e9f3432a3e1df1e20111c6922ca754b41c61aaa)</sub>
 
-## 11 décembre 2026
+### 11 décembre 2026
 
 **Entraînement des décodeurs hybrides des familles olala et qwen4 : couches Mamba-3, experts routés, attention différentielle et mise à jour géodésique, avec noyaux CPU/CUDA**
 - *dlib (mamba3)* : on peut désormais entraîner une couche Mamba-3 (modèle à état de taille bornée, qui résume la séquence lue) sur des lots de séquences, avec points de contrôle d'état et gradient exact calculé par retour dans le temps, en plus de l'inférence qui existait déjà.
@@ -72,7 +86,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [2fe2859](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2fe285974c4690a1f8d8574f37d3e187441ce80f) [efe19a4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/efe19a466188cb4529d2a6e7ad2c0f1745bfe301) [5fece8d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5fece8d2d69ca4a8b81fc0cce8359f286466b077)</sub>
 
-## 10 décembre 2026
+### 10 décembre 2026
 
 **Correction des gradients des embeddings par couche sur GPU (CUDA)**
 - *dlib (couche d'embeddings n-grammes)* : l'entraînement sur carte graphique additionne désormais correctement les gradients de tous les pas d'un lot qui lisent la même ligne de la table (n-gramme répété ou collision de hachage), au lieu d'en perdre une partie.
@@ -82,7 +96,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [c9cb31b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c9cb31b91a85f5e63768d08b654504ce54904eab)</sub>
 
-## 9 décembre 2026
+### 9 décembre 2026
 
 **Dlib apprend à construire des décodeurs hybrides de type Qwen4 (attention linéaire, connexions hyper, plongements de n-grammes) et Albireo 1.1.5 sert Qwen4 35B A3B sur processeur**
 - *Dlib (couches)* : on peut désormais empiler des réseaux « gated delta » (attention linéaire à état qui oublie et écrit, avec convolution causale courte), des hyper-connexions (plusieurs flux résiduels mélangés avant chaque bloc), des plongements par couche de n-grammes hachés dans une grande table, et une porte sigmoïde pour l'expert partagé, avec entraînement, sauvegarde et état conservé en génération incrémentale.
@@ -95,7 +109,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [565720f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/565720f68d34ead585f275136ce16cfdbfe48379) [0a50d8c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0a50d8c0700a9a9061d07204016d7dc48368943e) [1ef7191](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1ef71913482d2e78c3f80e544cf73dffb112b393)</sub>
 
-## 7 décembre 2026
+### 7 décembre 2026
 
 **Élévation Windows sans dialogue propre et désinstallation qui efface aussi les discussions du navigateur**
 - *Albireo-Training (0.8.0)* : un changement d'administrateur est désormais appliqué par le programme élevé dès que l'on accepte l'invite Windows (UAC, la demande d'autorisation du système), sans dialogue ni bureau privé ; une question simple n'apparaît que pour supprimer des données ou mettre fin à une adhésion.
@@ -107,7 +121,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [905d627](https://github.com/Cydral/Dlib-Transformer-extensions/commit/905d6270dcaa483fb5f8238ca9b9f6eb131a4857) [ead5d85](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ead5d856e716907a2a166aa19aa354e1a57d0631)</sub>
 
-## 6 décembre 2026
+### 6 décembre 2026
 
 **Calcul matriciel accéléré pour processeurs AVX2 dans dlib, moteurs GPU (NVIDIA, Intel), données synthétiques et confirmation des actions d'administrateur**
 
@@ -120,7 +134,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [f1b5509](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f1b5509a41113b438b327f689bcda1f7d501cb28) [d839fd3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d839fd3aa975523031b4396597fe91c0d67c004c) [18c70bf](https://github.com/Cydral/Dlib-Transformer-extensions/commit/18c70bf0b5f2832cb1c5a77f33ee15bd5654945f) [c2352bc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c2352bc675a75535463e27c3b347fb3f4434099b) [f1aca1f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f1aca1f2f8d0e3ec6916e7c7cf6f2f54d8425221) [6ecb291](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6ecb291c31325c9bff1738ce9fc34ab1723c7895) [dcfd9bc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/dcfd9bcd861bbecb12b30b06b81881589c253092)</sub>
 
-## 5 décembre 2026
+### 5 décembre 2026
 
 **Albireo-Training : le maître note chaque membre, le relais se protège, une seule fenêtre unifiée et un installateur qui ne casse rien**
 
@@ -133,7 +147,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [d4f7f8c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d4f7f8cbba18660f2775602d80c1dc12681c290a) [044ef4c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/044ef4c03654f8099bb904938bf4a2dbc9169b2e) [ea947ce](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ea947ceb644629308b72b8c4884fd66748286dc5) [7cfa85f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7cfa85f6e2774e96682b274349816660aaa69ac8) [c8f7914](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c8f7914a51a932b0d8d15ba391fc8a6b3e2eb273) [b4bc291](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b4bc291dd9db70362d1486b05f970716f371e329) [f6d8514](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f6d8514eae924f7efe0c357e36c7764dcfd6a4eb)</sub>
 
-## 4 décembre 2026
+### 4 décembre 2026
 
 **Relais vers Microsoft Foundry, distillation et fine-tuning avec dialogues générés localement par chaque étudiant**
 - *Albireo (service relais)* : on peut désormais brancher un sixième fournisseur, Microsoft Foundry (Azure) : le relais liste les déploiements d'une ressource avec leurs modèles et leurs niveaux d'effort de raisonnement, et route les modèles Anthropic et les autres vers la bonne interface, avec la clé gardée liée à son adresse.
@@ -145,7 +159,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [4234192](https://github.com/Cydral/Dlib-Transformer-extensions/commit/42341921a486ea0ca4f327327cf9e0da3833c45f) [6edab39](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6edab39dff430f72c16381bd804fc9128894d952) [1ed935b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1ed935bee0b8e82ca93a6a607aa5a517d9d2ac51) [253978c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/253978c82437b7bbc08049b79990474b1bb8be69)</sub>
 
-## 3 décembre 2026
+### 3 décembre 2026
 
 **Entraînement fédéré : compression par blocs, bruit de confidentialité par générateur au choix, cumul du budget de confidentialité entre sessions**
 - *dlib (delta_encoder)* : on peut désormais n'envoyer que certains blocs de paramètres à chaque tour ; un bloc écarté ne part avec aucune valeur et sa part est reportée (« résidu » de compression) au prochain envoi qui le contient, ce qui permet d'entraîner un facteur puis l'autre en alternance.
@@ -156,7 +170,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [525429d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/525429d305bdc359381006ddd7eabce61c510abe) [c9bfc4d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c9bfc4d68b5361b45e12068413b72e080b6095cc) [1af7f3a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1af7f3a02da9fa3aace0765a98cd5b65b77691be) [1e1a45d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1e1a45d4fb302e6515e9499a43093dca4928945e)</sub>
 
-## 2 décembre 2026
+### 2 décembre 2026
 
 **Icône de zone de notification fiable après mise à jour, Albireo-Training livré en MVP, relais Copilot limité aux modèles du compte, adéquation modèle/matériel**
 
@@ -169,7 +183,19 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [d5e01c7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d5e01c773723b61c8c9be6b9546cb1a0a9dcebc3) [ed6bfa4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ed6bfa4cbb0108257923c2d6a03afde1b0141d2c) [01e5a2b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/01e5a2b03a2bedbeb109b89fca1bb3d791f6d9a3) [1a4e569](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1a4e569afc6b0de510695358052f6a12dc207067) [e8e6dc6](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e8e6dc699ffde73903bd626b6d4b6cc14439139d)</sub>
 
-## 30 novembre 2026
+---
+
+## Novembre 2026
+
+**Cap du mois**
+
+- **Vitesse d'inférence, surtout sur carte graphique, face à llama.cpp** : c'est la tendance la plus constante. L'auteur groupe les lancements GPU, fusionne la porte SwiGLU, passe aux produits en entiers 8 bits (`__dp4a`) et laisse le moteur chronométrer lui-même les variantes pour garder la plus rapide. Il se mesure à llama.cpp avec le même protocole (161 contre 260 tokens/s sur qwen2.5 1.5B).
+- **Anonymisation (Pseudalis) de plus en plus complète et réaliste** : elle couvre cinq langues, les documents Office/PDF, les métadonnées, les secrets (mots de passe, clés) et les tableaux. Elle produit aussi des valeurs fictives plausibles et non réversibles pour fabriquer des corpus d'entraînement, et dispose d'un seuil de confiance réglable.
+- **Entraînement collaboratif et boucle complète apprendre → exporter → servir** : l'entraînement fédéré (moyenne tronquée contre les participants fautifs, budget de confidentialité), les adaptateurs LoRA (petites matrices de correction) sur GGUF, l'écriture de GGUF et la distillation vers les modèles Cygnus sont réunis dans un produit Windows installable, Albireo-Training.
+- **Ouverture aux architectures hybrides non-Transformer** : Mamba-3, attention différentielle et experts latents (Olala 1.0 mini) tournent désormais sur CPU et sur GPU, avec une conversion safetensors → GGUF vérifiée pour suivre rapidement les modèles publiés.
+- **Albireo, assistant local et distribution maîtrisée** : fonctions de vision, de voix, de web et de raisonnement borné, catalogue signé filtré par version, mises à jour retentées automatiquement, et nouveau fournisseur Copilot dans le relais.
+
+### 30 novembre 2026
 
 **Albireo 1.1.0 génère plus vite sur carte graphique, Copilot rejoint le relais, Pseudalis règle sa sensibilité, Albireo-Training devient un produit installable**
 
@@ -183,7 +209,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [3ee62c4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3ee62c4d97595bbe53dba04e3dc1b58e041899d6) [56f5c73](https://github.com/Cydral/Dlib-Transformer-extensions/commit/56f5c737916342746538e319fb249e26700890d8) [fe7657f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fe7657fb627e545f1d2cc781f5fea53d47335903) [c3cb6c1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c3cb6c18236e5529f1a498a5aaf688762501e76d) [7651f78](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7651f78400fbe073b2b5475c86c6b0e0e023c5ad) [88384b0](https://github.com/Cydral/Dlib-Transformer-extensions/commit/88384b00b37519ba380ec5b6a050ca991a75ab45) [d446636](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d446636c78d6efab6c0b4f2f9cc531eeaa0eb512) [29f12ea](https://github.com/Cydral/Dlib-Transformer-extensions/commit/29f12eab4c8d1ebac5c919d1c677f48492060481) [3777e66](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3777e66cf6e9404c38dcbf45398d6796b0b51595) [90b3ff0](https://github.com/Cydral/Dlib-Transformer-extensions/commit/90b3ff074904b930a9768e569b97b66c9c399285)</sub>
 
-## 29 novembre 2026
+### 29 novembre 2026
 
 **Lecture de documents Office et HTML, filtrage de qualité des corpus, comptabilité de confidentialité et moyenne tronquée pour fédérer des modèles**
 - *dlib (documents)* : on peut extraire le texte brut de fichiers Word, PowerPoint et Excel (paragraphes, notes, cellules) et de pages HTML (en ignorant scripts et menus), pour alimenter un corpus d'entraînement.
@@ -195,7 +221,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [9174229](https://github.com/Cydral/Dlib-Transformer-extensions/commit/91742295b485e439a4d00070377303d7d94c02d2)</sub>
 
-## 28 novembre 2026
+### 28 novembre 2026
 
 **Génération de corpus d'entraînement avec valeurs fictives plausibles, et protection plus fiable des champs Word et des textes issus de traitements de texte**
 - *dlib/privacy (fictive_values)* : on peut désormais remplacer chaque donnée personnelle (noms, adresses, téléphones, IBAN, cartes, dates, secrets…) par une valeur fictive plausible de même type, langue et forme, tirée d'une clé de corpus, sans table de correspondance et de façon non réversible. Les variantes d'un même nom restent liées, et les valeurs reprennent des plages réservées à la fiction (téléphones, IBAN de test, domaines d'exemple, IP de documentation).
@@ -207,7 +233,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [06c6d8e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/06c6d8ed8c6cb108de7f6b10cd3d1ed78ac3c91d)</sub>
 
-## 27 novembre 2026
+### 27 novembre 2026
 
 **Entraînement fédéré, écriture de fichiers GGUF, adaptateurs LoRA sur modèle GGUF et rejeu des lancements GPU en graphes**
 - *dlib (entraînement fédéré)* : plusieurs « élèves » entraînent chacun une partie d'un texte, envoient des mises à jour compressées (avec report des erreurs) et des résumés de courbure, et un maître les fusionne par consensus de courbure, le pas étant validé par les réplicas ; l'exemple `slm_federated_ex` le démontre sur un petit modèle qui récite ensuite le texte entier.
@@ -219,7 +245,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [ed97abd](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ed97abdf231d88dcaae2c745896a4d90844b8783) [ed14585](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ed14585006ce1964b373f8cd62249ef03679f3e1)</sub>
 
-## 26 novembre 2026
+### 26 novembre 2026
 
 **Calcul groupé des produits matrice-vecteur sur GPU et fusion de la porte SwiGLU, pour accélérer la génération token par token**
 - *dlib (CUDA)* : `tt::gguf_matvec_group()` multiplie jusqu'à trois matrices quantifiées de même format et même largeur par les mêmes données en un seul lancement GPU (typiquement les requêtes, clés et valeurs d'une attention), avec des résultats identiques aux appels séparés.
@@ -230,13 +256,13 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [6bf7f04](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6bf7f04e1629d3ee5c35393041f15657ef365a71)</sub>
 
-## 23 novembre 2026
+### 23 novembre 2026
 
 **Pas de nouveauté fonctionnelle** (correctif de compilation : le code CUDA des blocs GGUF, qui calcule sur carte graphique, se construit désormais avec le compilateur Microsoft sous Windows)
 
 <sub>Commits : [ac9a836](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ac9a836f4ccb24cb341872f3bd45a521a0b814fc)</sub>
 
-## 22 novembre 2026
+### 22 novembre 2026
 
 **Albireo 1.0.28–1.0.29 : le processeur gagne des calculs vectorisés AVX2, la carte graphique traite les longs prompts et les couches Mamba-3 en un seul lancement**
 
@@ -249,7 +275,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [7e9a096](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7e9a0963594c9e9e2cc920bca62779636a693321) [2dab890](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2dab89083f52ccd4cc0453547307efe1fb6f8854) [ebc12cd](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ebc12cdb04c36aedf7a94fcae73b212a316fbb04) [446370c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/446370cbbf7fdf3fdd9c5c9ab1be327c924d8300)</sub>
 
-## 21 novembre 2026
+### 21 novembre 2026
 
 **Un décodeur hybride tourne désormais entièrement sur carte CUDA, et la protection des données gagne un type SECRET (mots de passe, clés, jetons)**
 - *dlib (outils tensoriels)* : on peut exécuter sur GPU les couches de mélange d'experts (routage, produit par experts choisis, activation ReLU au carré, mélange pondéré) avec les mêmes opérations sur processeur ou CUDA : `expert_routes`, `gguf_matvec_picked`, `squared_relu`, `mix_rows`.
@@ -261,7 +287,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [aa9ca54](https://github.com/Cydral/Dlib-Transformer-extensions/commit/aa9ca546212d25b19869e1f36462f89a87890771) [af5c811](https://github.com/Cydral/Dlib-Transformer-extensions/commit/af5c8113dd56e7326d71178c7e84555922a5bbbc)</sub>
 
-## 20 novembre 2026
+### 20 novembre 2026
 
 **Génération plus rapide des petits passes (quelques jetons) pour les décodeurs hybrides et les mélanges d'experts, et catalogue filtré selon la version d'Albireo**
 - *Moteur CPU (qkernels, runtime)* : plusieurs produits de matrices indépendants d'une même couche sont calculés dans une seule section parallèle du pool de threads (qk_matmul_group, résultats identiques bit à bit), ce qui ramène environ 800 sections par jeton à 260 pour Olala 1.0 mini 7A1B lors de la génération et des passes de moins de 8 jetons.
@@ -273,7 +299,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [7d775a1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7d775a1da6caf29c9cbfe03124c5ced3463d67e5)</sub>
 
-## 19 novembre 2026
+### 19 novembre 2026
 
 **Support d'Olala 1.0 mini (décodeur hybride Mamba-3 / attention différentielle / experts latents) et conversion des poids safetensors en GGUF**
 - *dlib (moteur d'exécution, `runtime_transformer`)* : on peut désormais charger et faire tourner un modèle hybride de la famille olala depuis un fichier GGUF, token par token (couches Mamba-3 à états persistants, attention différentielle à clés/valeurs en produits tensoriels, experts dans un espace latent, mises à jour « géodésiques » du flux résiduel). Limites : le contexte ne glisse pas (`step()` lève une erreur quand la capacité est atteinte), pas de sauvegarde en archive, pas d'import dans le réseau gabarit.
@@ -285,7 +311,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [966c178](https://github.com/Cydral/Dlib-Transformer-extensions/commit/966c1789dd006aa68d8f78b777898264d59ca2f9)</sub>
 
-## 18 novembre 2026
+### 18 novembre 2026
 
 **Albireo 1.0.25 : modèles et mises à jour servis depuis un seul endroit, et briques d'ingénierie pour décodeurs hybrides (Mamba-3, attention différentielle)**
 - *Albireo (service)* : les modèles se téléchargent uniquement depuis le hub Hugging Face, avec trois essais par segment, reprise des octets déjà reçus, et un arrêt explicite (« download_unavailable ») si une adresse ne publie plus son fichier, expliqué dans cinq langues.
@@ -297,7 +323,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [e1a7f58](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e1a7f588802892ab10e44899df00ec35dcacfb68) [5fe0596](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5fe05967463a8afb481ba20fc8156ef6334555ec)</sub>
 
-## 17 novembre 2026
+### 17 novembre 2026
 
 **Détection des données personnelles : colonnes étiquetées, étiquettes de champ suivantes et lieu de naissance multilingue**
 - *dlib/privacy (pii_detector)* : dans un tableau, l'intitulé d'une colonne de noms ou de lieux (« Prénom », « Ville ») prime désormais sur la lecture d'une ligne entière : « Sophie » après un numéro reste une personne, « Angers » sous « Ville » reste un lieu et non une adresse.
@@ -308,7 +334,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [f4b08f9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f4b08f942a52609d9844420fe129379c4f1d0376) [d653a76](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d653a7601e112960296e2af7e8d08bc1edb83ed2) [9a46c6f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9a46c6f1ef64026051b07ec096dd9981d9071c8f) [cb26700](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cb2670093daebb3483e2a9a54ce9a40bc9a7e084)</sub>
 
-## 16 novembre 2026
+### 16 novembre 2026
 
 **Réglage automatique du tagger de données personnelles et reconnaissance des étiquettes de colonnes en camelCase**
 - *slm_document_anonymizer_ex (commande tune-tagger)* : on peut lancer une recherche automatique (via dlib::find_max_global()) du C, de la pénalité sur les entités manquées et de la taille du hachage des traits du tagger SVM (le modèle qui étiquette les mots). Chaque essai est noté sur un jeu de développement, seul et dans le détecteur complet, et l'outil affiche la ligne train-tagger optimale ; un journal --log permet de reprendre une recherche interrompue.
@@ -320,13 +346,13 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [7935358](https://github.com/Cydral/Dlib-Transformer-extensions/commit/79353583137a1935daf06e23889ce91d35114bdc)</sub>
 
-## 15 novembre 2026
+### 15 novembre 2026
 
 **Pas de nouveauté fonctionnelle** : correctif interne sous Windows dans le backend NPU de dlib. Les variables d'environnement (dont le dossier de cache) sont désormais lues directement dans le bloc de variables du processus, plutôt que dans la copie propre à chaque runtime C.
 
 <sub>Commits : [810e816](https://github.com/Cydral/Dlib-Transformer-extensions/commit/810e8164f882a9489e6f4aa08318b1355df2680f) [c5b6a63](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c5b6a63e279a005b5a87f626e6575bcb093a7e96) [dd858d5](https://github.com/Cydral/Dlib-Transformer-extensions/commit/dd858d52d06252c95db56e9b6c524b680139a7a9) [bf34240](https://github.com/Cydral/Dlib-Transformer-extensions/commit/bf34240dddcb5bf2118bd963bf80463f2e4456c1) [37c6304](https://github.com/Cydral/Dlib-Transformer-extensions/commit/37c63045dd8644b532fb09b05a36b774f04cb5eb) [3bea372](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3bea3728ff784ba047c3ef4d0c296c1e3ea902b1)</sub>
 
-## 13 novembre 2026
+### 13 novembre 2026
 
 **Moteur Albireo : copies de poids stabilisées sur carte saturée, graphe OpenVINO complet et lecture plus rapide des quantifications K sur GPU**
 - *Albireo (moteur GPU, tensor_backend)* : après un manque de mémoire sur la carte, les copies de poids restent plafonnées à ce qui a tenu, et ce plafond remonte seul quand la carte montre durablement de la marge, ce qui évite de recopier sans cesse les mêmes ~1,1 Go (cas mesuré : Mistral Small 3.2 24B sur 12 Go, 184 reprises sur un prompt de 6 888 tokens, 2,5 tokens/s).
@@ -337,7 +363,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [b9c7ab2](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b9c7ab223bd121219e72fa455860e5e46f1694b2) [2b792c7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2b792c793a20913f2960ab87e9a22a796985a79a) [17853cc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/17853ccd3cf5856b95b8a229964a910fd162d1c3) [53ddfe4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/53ddfe400936a99f24d8d57e777d95f2aa6e30ff)</sub>
 
-## 12 novembre 2026
+### 12 novembre 2026
 
 **Covariance de vecteurs à oubli exponentiel dans dlib, moteur Albireo qui gère la mémoire de la carte graphique, modèle d'arrière-plan par défaut**
 - *dlib (statistics)* : nouvelle classe `running_covariance_decayed` qui calcule en continu la moyenne, la covariance et la corrélation d'un flux de vecteurs en donnant moins de poids aux anciennes données (demi-vie réglable), avec sérialisation et résultats exactement symétriques.
@@ -349,7 +375,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [e7e7871](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e7e7871f22852247c7c56376538eac7db3142658) [ea411fb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ea411fb85234c006f33eb155d01e596b8fdd830f) [322dc8f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/322dc8fe3f16ae57cce9bf706f301ef7da1e9db9) [a0abd20](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a0abd20dc76f6848f28e14117b7744b0fe641d2e)</sub>
 
-## 11 novembre 2026
+### 11 novembre 2026
 
 **Albireo 1.0.14 à 1.0.17, Pseudalis 1.0.11 : Mistral Small 3.2 et tool calls plus robustes, fenêtre de discussion au contexte du modèle, agent anti-boucle, anonymisation plus fine**
 
@@ -362,7 +388,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [2f67de2](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2f67de2537e690bb5b3f08012f7a7207f0b788e6) [325ad43](https://github.com/Cydral/Dlib-Transformer-extensions/commit/325ad43c105d389d121a83e70c126034f35ee587) [1a77523](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1a77523fa48a818e39e352fde26502dc140af932) [5a368fe](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5a368fef6ca41c79816867a22307dc55177113c8) [1a7f12a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1a7f12aaa2137a6373dca1d39f9a5bc82ed5f6bc) [40bd030](https://github.com/Cydral/Dlib-Transformer-extensions/commit/40bd03026e0bc235dde40b5bc21a6f38cf86c456) [05ec1d9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/05ec1d9ac3d480dabc1c228e54397853a4cd9ba5) [320ae18](https://github.com/Cydral/Dlib-Transformer-extensions/commit/320ae18f123db21ddab7a2d50a7ac669625a14c4) [5cdbb75](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5cdbb7518605d49d98aadf8a59fffd8b6989b24a) [781f550](https://github.com/Cydral/Dlib-Transformer-extensions/commit/781f550093e0ad7f1dfad2d20bf56970eb7fdba2) [ebda431](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ebda431fefa35f0af891d96fdba1bf3c62490e21)</sub>
 
-## 10 novembre 2026
+### 10 novembre 2026
 
 **Colonnes imposées dans les CSV, adresses IP IPv4/IPv6 mélangées et encodage Windows-1252 restitué à l'anonymisation de documents; prompts en entiers 8 bits et décodage spéculatif dans le moteur**
 - *dlib (privacy, document_anonymizer)* : on peut nommer des colonnes de fichiers délimités (CSV, TSV) dont toutes les valeurs sont des données personnelles d'un type donné (nom, e-mail, identifiant, etc.) ; elles sont remplacées entières par un substitut, sans détection, même sous un titre, après une ligne `sep=;` d'Excel, ou dans un fichier à une seule colonne, et un texte sans extension CSV est lu comme tel si son en-tête et les deux lignes suivantes ont le même nombre de séparateurs.
@@ -374,7 +400,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [b2d9bf4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b2d9bf4a5effb3c0bbdf0f8f206aeabb9fbc76f1) [6d0115b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6d0115b19b4e21a820b4ccc24c497136069f02e4) [66646ac](https://github.com/Cydral/Dlib-Transformer-extensions/commit/66646ac29d9f0cdab11b123910712e4e5c6bb252) [d94702f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d94702f1ad3874034ad3d9a2de610d6be134adf7) [1c9318d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1c9318d5441c3d88abdd6d2d1fdeb643d597d0d0) [afa56f7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/afa56f764d1cffb011b7344b68eeb1902aef45af) [5408cbc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5408cbc6cdc015db9fadd675f142e5a4bd87368b) [686226f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/686226f631850ba3c199343634affa4dd13d0a02)</sub>
 
-## 9 novembre 2026
+### 9 novembre 2026
 
 **Attention paginée sur GPU pour la génération, et mémoire clés/valeurs rangée en pages (demi-précision ou 8 bits)**
 - *dlib (tt::paged_kv_store, paged_kv_gather, paged_attention)* : on peut désormais stocker les clés et valeurs d'un décodeur dans des pages (blocs de positions consécutives), en demi-précision ou en entiers 8 bits (clés tournées pour mieux encaisser les valeurs extrêmes), puis calculer l'attention directement dessus, sur CPU ou CUDA, pour des têtes de 32 à 256 valeurs et plusieurs têtes de requête par tête de clé/valeur.
@@ -385,7 +411,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [61da899](https://github.com/Cydral/Dlib-Transformer-extensions/commit/61da8998b90ecc17c887b54aba3c191b25582328) [725b9e9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/725b9e9f47b937563feb6dc35e6d1ce6cc139ba1) [ca9b33d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ca9b33dad84901e1498de027784d6f28713b8c17) [a939cfc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a939cfcea3cf81bb1ded2e10a727904b0a5ae3b4)</sub>
 
-## 8 novembre 2026
+### 8 novembre 2026
 
 **Moyenne glissante des poids pour l'entraînement des modèles de raisonnement, protection de documents sans balises, et contexte mémoire adapté pour le moteur d'inférence**
 - *dlib (dnn)* : `visit_learnable_parameters()` parcourt tous les poids d'un réseau, y compris ceux des sous-réseaux internes (modules hrm, experts moe, etc.), et `parameter_average` en garde une moyenne exponentielle (une moyenne qui lisse les derniers pas d'entraînement), échangeable avec le réseau le temps d'une mesure et sérialisable.
@@ -398,7 +424,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [75d4376](https://github.com/Cydral/Dlib-Transformer-extensions/commit/75d437663315168dfeec875a7821c67dfeea2f24) [0bf2814](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0bf281479a3645a9c6db9370a6ab99e6b958a902) [5c2d401](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5c2d401fda50058cff7aef12fb59a3ab2a89d977) [0503bcb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0503bcb24783bc9fa597b13d3b3b93ab2e5ca5fd) [6e24fac](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6e24fac87c70489b321936788bab95a8a25a279e) [12f383f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/12f383f4d2c52893372a7c541c8bcf2ec161cf0d) [76188fb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/76188fbf152802db149f8bbdd7a8e430c62620eb) [3cf725e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3cf725e5e195ef405a748f4b03f9399982b8d5fc) [fccf819](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fccf819b05acaff503a11dae648649402b3ad669) [184ea00](https://github.com/Cydral/Dlib-Transformer-extensions/commit/184ea009370a2cd547bbd65d3f518279de2e2671)</sub>
 
-## 6 novembre 2026
+### 6 novembre 2026
 
 **Les modèles qui raisonnent avant de répondre sont bornés et protégés des boucles, la détection de données personnelles ignore les mots génériques, et un compresseur de texte est mesuré sur enwik9**
 - *Albireo (moteur et formats de chat)* : un modèle « Thinking » (Qwen3, Qwen3-VL, Foundation-Sec-8B-Reasoning) peut répondre directement sans raisonner, ou avec un budget de raisonnement en tokens (`reasoning_budget`), le moteur écrivant lui-même la fin du raisonnement ; un raisonnement ou une réponse qui tourne en boucle est coupé (fin de réponse signalée « repetition »).
@@ -412,7 +438,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [6eceac7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6eceac7c7f0a40c2e02a5e5e0c812d5c866061e2) [d37150a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d37150a1aa337ee69805368cc2b6d6649ba08493) [c5cb00e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c5cb00e2a4a3caf2d556e3c0922d6542de3c0970) [3fdb96f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3fdb96f817635aa92f3a080beb2f47aa7177bb20) [4f433b7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4f433b7fee6cad8a81e0814e285e47b8a16f13a5) [f0f9f91](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f0f9f917f132129dfe6f543308410f7fa4e433e8) [8743fcd](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8743fcd90874f9e503a43ed4350fb6b0bb55e15b)</sub>
 
-## 5 novembre 2026
+### 5 novembre 2026
 
 **Opérations sur poids quantifiés GGUF dans dlib (GPU ou CPU), et termes imposés dans le détecteur d'anonymisation**
 - *dlib (tt::gguf_matvec, tt::gguf_dequantize)* : on peut multiplier des activations directement par une matrice de poids restée dans son format GGUF compressé (F32, F16, BF16, Q4/Q5/Q8, IQ4_NL, Q4_K, Q5_K, Q6_K), sur carte CUDA ou processeur, ou la convertir en flottants pour cuBLAS.
@@ -424,7 +450,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [be7fb7e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/be7fb7eb59c8f037ce6bb2de15076e7c404dc96c) [dda6f44](https://github.com/Cydral/Dlib-Transformer-extensions/commit/dda6f444ed70f8e1bb82a99280d410efda1325fa) [b6cc186](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b6cc186f3fcb52cec6ad50ea8ca9306ba5e5f3e4) [692152a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/692152a74aa3fc87eb01d2e97a794a1c5763b2fc) [18b54ed](https://github.com/Cydral/Dlib-Transformer-extensions/commit/18b54ed510a3e4b040ec28dc510620abd1552cb6) [ddfa30c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ddfa30c65aaf075a5de159195fa36c10a96b43df)</sub>
 
-## 4 novembre 2026
+### 4 novembre 2026
 
 **Détection des données personnelles étendue à l'italien, l'espagnol et l'allemand, en plus du français et de l'anglais**
 - *Pseudalis (détecteur de données personnelles)* : on peut désormais repérer, dans des textes italiens, espagnols et allemands, les dates ("3 aprile 2024", "5 de mayo de 2024", "12. März 2024"), civilités (Sig.ra, Sra., Herrn), téléphones, plaques d'immatriculation, références de dossier et numéros de TVA vérifiés par clé de contrôle (partita IVA, CIF, USt-IdNr.).
@@ -436,7 +462,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [44b1031](https://github.com/Cydral/Dlib-Transformer-extensions/commit/44b10310fc987140a6bdd0efca8e6b154a8bca76) [86788a5](https://github.com/Cydral/Dlib-Transformer-extensions/commit/86788a5260967edbf00818b415bb6d0e4f5115bc)</sub>
 
-## 3 novembre 2026
+### 3 novembre 2026
 
 **Pseudalis anonymise désormais aussi les noms de fichiers et les propriétés des documents, avec restauration, et Albireo choisit mieux son moteur de calcul**
 
@@ -449,7 +475,7 @@ Ce que [Cydral/Dlib-Transformer-extensions](https://github.com/Cydral/Dlib-Trans
 
 <sub>Commits : [d93f497](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d93f497283494ad2d61933c02afa3e5e716388d4) [d2590fc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d2590fc26b7af3cc6f8daa20e1310d3081a96fcc) [a1076dd](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a1076ddcf23d422b13059884f4b5b465ea5c8f3a) [4b68994](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4b68994b1e27ef01f86767713eda58d1a52afb8b) [5ed6b9a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5ed6b9ab2e64ceb7a6e3e4618e4b764ace9bd4f0) [314c498](https://github.com/Cydral/Dlib-Transformer-extensions/commit/314c498cde82c6998eda6c0e2f06861c5cc005c8) [20e40ad](https://github.com/Cydral/Dlib-Transformer-extensions/commit/20e40adfd30e4ab666a9152209880586a8791f1f) [22b0b29](https://github.com/Cydral/Dlib-Transformer-extensions/commit/22b0b291a3dd49b61cf43a5555116f1fea6f7166) [62b7c83](https://github.com/Cydral/Dlib-Transformer-extensions/commit/62b7c83f889033a37b761de900d80fb93c206633)</sub>
 
-## 2 novembre 2026
+### 2 novembre 2026
 
 **Anonymisation de PDF avec mise en page conservée, description des images, détection par la CPU et nouveau service Pseudalis**
 
@@ -464,7 +490,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [9566ec3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9566ec3db35a581a4499790b06fea86806a4fb0e) [a4ab2a8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a4ab2a8a90e5a236d18f0247ba8a338bbc3314e7) [1322db3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1322db334f7473fc703a91b3fb849ae50ca57db0) [ad8a5af](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ad8a5af95baa189bb8791f57abcfb6ca966bb70c) [fced2ff](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fced2fff8f31bca492cb389f9b57932987b6df96) [48391a9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/48391a91172be0c41aaa01dbc2885b65783a681d)</sub>
 
-## 1er novembre 2026
+### 1er novembre 2026
 
 **Lecture d'images, lecture à voix haute des réponses, recherche web, et un compresseur de texte bien plus fort**
 - *Albireo (moteur et catalogue)* : les modèles peuvent désormais lire des images (PNG/JPEG) avec Qwen3-VL, EuroVLM (LLaVA-NeXT) et les modèles de la famille Pixtral (Ministral 3, Devstral Small 2) via leur fichier « projecteur » (la partie qui transforme l'image en jetons) ; le catalogue passe à 20 modèles signés, avec Qwen3-VL-4B-Thinking par défaut.
@@ -478,7 +504,23 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [b489696](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b4896962bb6340ea57033f5f7402c585ea29f921) [ce628ab](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ce628abcc8cbffc6785348e78c01c27054ce14e4) [2f389e6](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2f389e6c092d851152d5363aa00c0436ad3d3305) [45d6ac6](https://github.com/Cydral/Dlib-Transformer-extensions/commit/45d6ac633c2bbf0bc82a5f21ae52639f818ec1de) [aa754a0](https://github.com/Cydral/Dlib-Transformer-extensions/commit/aa754a0a99b4ee213eb15b6bcfc9805524e34820) [b56d062](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b56d062f4a55ec2e88cfc66d4fe434eabbe07b04) [ae0efb8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ae0efb8b87f024b3c4f0157752e54f8f6ecbd903)</sub>
 
-## 31 octobre 2026
+---
+
+## Octobre 2026
+
+**Cap du mois**
+
+- **Produit local autonome (tendance la plus forte)** : l'auteur fait passer son travail d'une bibliothèque à un service complet : Albireo, avec serveur HTTPS compatible OpenAI, modèles Qwen3 fournis, installeur, mises à jour signées, partage du GPU entre modèles et application web avec mémoire des discussions. Le tout tourne sur un PC ordinaire, hors ligne.
+
+- **Exploiter tout le matériel d'un PC grand public** : les opérations tensorielles de dlib sont routées vers le NPU (puce d'IA du processeur) et le GPU Intel via OpenVINO, chaque opération allant là où elle est mesurée la plus rapide, avec des noyaux CPU entiers (AVX-512, VNNI) qui donnent des résultats identiques. Le dernier ajout rend ces choix lisibles (`npu::unavailable_reason`).
+
+- **Compresseur de texte livré comme outil** : le compresseur prédictif (réseau Transformer + modèles de contexte + codage arithmétique) gagne un tokenizer plus fin, des tables d'embeddings entraînées par le solveur et un réseau embarqué dans l'en-tête. L'auteur élague ce qui n'abaisse pas la taille des archives et vise les benchmarks de référence (enwik8/enwik9).
+
+- **Outils concrets de confidentialité** : l'anonymiseur remplace de façon réversible les données personnelles de fichiers Word, Excel, PowerPoint, PDF et texte, puis les restaure avec la seule clé. Il devient multilingue (une quarantaine de pays), décale les dates vers le passé et existe en exécutable Windows autonome.
+
+- **Reproduire fidèlement des résultats publiés (tendance en retrait)** : le modèle de raisonnement hiérarchique (HRM) est entraîné et évalué comme la référence sur Sudoku et ARC (supervision de chaque segment, vote entre variantes, notation stricte incluant la taille de la grille). Ce chantier est très actif jusqu'à mi-octobre, puis disparaît des entrées récentes.
+
+### 31 octobre 2026
 
 **Diagnostic de l'accélération NPU et lecture plus sûre des fichiers de modèles GGUF**
 - *dlib (NPU)* : on peut désormais demander pourquoi un accélérateur a été écarté (`npu::unavailable_reason`) : « aucun périphérique NPU », message d'échec d'un plugin OpenVINO, runtime non démarré ou build sans NPU ; la même information apparaît aussi dans le rapport texte sous « missing ».
@@ -488,7 +530,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [81377e7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/81377e76567077605aa5d825a2c417e1b4a4481d)</sub>
 
-## 30 octobre 2026
+### 30 octobre 2026
 
 **Albireo partage le GPU entre modèles, lit les longs prompts bien plus vite, embarque ses propres modèles et gagne une mémoire des discussions**
 
@@ -501,7 +543,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [4abc6e9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4abc6e960054597f666afe392288d2d28e4f63be) [b3e676f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b3e676faf81440b7f062579d49dbce08742cba59) [b680be7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b680be7bd779a10cb7a05d09d403719fe2a4cc32)</sub>
 
-## 29 octobre 2026
+### 29 octobre 2026
 
 **Albireo : service Windows pour faire tourner des modèles de langage quantifiés en local, avec serveur HTTP(S) intégré à dlib**
 
@@ -514,7 +556,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [48f1b14](https://github.com/Cydral/Dlib-Transformer-extensions/commit/48f1b149cddf972eaf9a5b1b1248aa08b925a994) [186472a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/186472a73ddac15b719a1c3f1495da6533134f14) [6cfad58](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6cfad588dd5401635900ddf133847c3766d914e5)</sub>
 
-## 26 octobre 2026
+### 26 octobre 2026
 
 **Compresseur prédictif embarqué : nouveau réseau de quatre blocs, entraîné avec un tokenizer par classes de caractères et majuscules repliées**
 - *slm_tok_predictive_compressor_ex* : le programme embarque désormais un réseau de quatre blocs de largeur 256, entraîné sur du texte encyclopédique et quantifié sur 6 bits (poids stockés en entiers de 6 bits pour réduire la taille), à la place de l'ancien modèle intégré.
@@ -525,7 +567,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [1d23672](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1d2367267e169b7d511aaa4f65c891748f03b455)</sub>
 
-## 25 octobre 2026
+### 25 octobre 2026
 
 **Le compresseur de texte à réseau de neurones passe à 8 blocs, gagne un réglage de fin de décroissance du taux d'apprentissage, et la table d'embeddings est vérifiée sous tous les solveurs**
 
@@ -538,7 +580,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [94de647](https://github.com/Cydral/Dlib-Transformer-extensions/commit/94de64796e21c602b324ba0d5b797b982136d85e) [d72fbf3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d72fbf39ba39e4cfca0c3c5af4c615d760f18d85) [8535d5b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8535d5be76faef0141dc94504d78fb11aa374804) [4cdf44b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4cdf44b5c9ed6365e93066a81b84be434d085313)</sub>
 
-## 24 octobre 2026
+### 24 octobre 2026
 
 **Tables d'embeddings entraînées par le solveur, couche d'indices (hints) pour les modèles, compresseur de texte nettement enrichi, et routage des calculs vers le NPU et le GPU Intel**
 - *dlib/dnn (embeddings_)* : la table d'embeddings (un vecteur par jeton) est désormais un vrai paramètre de la couche, entraîné par le solveur (Adam, etc.) selon le planning du réseau, au lieu d'un pas fixe interne ; le format de sérialisation est inchangé.
@@ -550,7 +592,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [1eb9bc6](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1eb9bc69ed474f564ae71881b26de2128a4eda8f) [2a534f2](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2a534f20b7ffddc63d07d7f5a4c050f2274c2497) [6c9b9d4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6c9b9d42057d1dbc499e7cf7621a95750c147275) [1cd46e1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1cd46e1234fc0d4c70c98cdd67c9e1b9a9d71be2) [bfde9c8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/bfde9c8aabd0fcc7fcbbbfd5583c4583da35ff4a) [73d3b40](https://github.com/Cydral/Dlib-Transformer-extensions/commit/73d3b40bbc18ad483a07a4f408b1cc6cf873c9d3) [ecf8e24](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ecf8e24d0e8dcf01f44b921edb914181edb0f0de)</sub>
 
-## 23 octobre 2026
+### 23 octobre 2026
 
 **Les opérations tensorielles de dlib s'exécutent désormais sur un NPU (puce d'IA du processeur) détecté au lancement, via OpenVINO**
 - *dlib (module NPU, option `DLIB_USE_NPU`)* : un programme existant envoie ses produits de matrices, convolutions, softmax, normalisations et pertes vers le NPU sans changer son code ; chaque forme d'opération est chronométrée sur la puce et sur le processeur, et va là où elle est la plus rapide.
@@ -562,7 +604,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [48e5941](https://github.com/Cydral/Dlib-Transformer-extensions/commit/48e5941f836d05ec2f5aeddd62253ba2053c35e8) [8efe230](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8efe230d1e1ab53fb2bd910e471cd4de4767ebc4)</sub>
 
-## 20 octobre 2026
+### 20 octobre 2026
 
 **Anonymisation de documents : dates partielles protégées, détection de noms et d'organisations élargie, build Windows autonome ; reprise d'entraînement avec nouvelle durée**
 
@@ -575,7 +617,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [f2ed2d9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f2ed2d951a89c140659731e011a251973fd86a3c) [f8edad0](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f8edad05e8b1f99d38b04c680908c35ee09534ea) [66ab43d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/66ab43dbab4f47f4f85f95499d9ab029920f8b20) [0aa459a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0aa459a491fae9b75a428f2921107064831a7a1f)</sub>
 
-## 19 octobre 2026
+### 19 octobre 2026
 
 **Évaluation ARC par vote entre variantes, et compresseur de texte à tokeniseur et réseau compilés dans le programme**
 - *arc_agi.h / slm_hrm_arc_puzzle_ex* : on peut désormais mesurer le modèle de raisonnement sur ARC comme la référence : chaque tâche existe en plusieurs variantes (une des 8 symétries du carré + une permutation des couleurs), leurs réponses sont ramenées à la tâche d'origine puis votées, et le programme rapporte les tâches résolues en 1 et en 2 essais.
@@ -587,7 +629,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [deb06ce](https://github.com/Cydral/Dlib-Transformer-extensions/commit/deb06ce1b4a18736fbc9ed6a01907e851fa443ca) [cb97f14](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cb97f14481cf0c222f064feac1972a0b15542de4)</sub>
 
-## 18 octobre 2026
+### 18 octobre 2026
 
 **Entraînement fidèle à la référence pour le raisonnement HRM (Sudoku, ARC), anonymiseur de documents plus précis et plus international, XML restitué à l'octet près**
 
@@ -601,7 +643,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [5fada5b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5fada5b171f5aa28197526aa4c3d6e3279db96e1) [51a99cd](https://github.com/Cydral/Dlib-Transformer-extensions/commit/51a99cd45d1051ee05ccbf4b92bc7489c414111c) [db866ee](https://github.com/Cydral/Dlib-Transformer-extensions/commit/db866ee5216112e85a9a09140645a95702e7760e) [d74507f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d74507f44ccc8b1faedf60978328ed0382e32886) [e37dcf5](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e37dcf517dca10bfb640eb627dd51afd3cb5e05f)</sub>
 
-## 17 octobre 2026
+### 17 octobre 2026
 
 **Anonymisation et restauration réversibles de documents Word, Excel, PowerPoint, PDF et texte, et entraînement d'un modèle de raisonnement hiérarchique sur Sudoku-Extreme**
 - *dlib/privacy (avec crypto, zip, documents)* : on peut désormais remplacer les données personnelles (noms, adresses, IBAN, dates, IP, etc.) de fichiers DOCX, XLSX, PPTX, PDF et texte par des balises chiffrées qui conservent le format (un IBAN reste valide, les dates gardent leurs intervalles), puis les restaurer avec la seule clé, sans table de correspondance.
@@ -613,7 +655,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [4ab0925](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4ab0925d799f84145ef135c6aa375b4aa3cd2820) [b8425a8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b8425a8cbc0c93b0bbc30d2559584dd9016c8064) [700416b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/700416b541a75fc42b16c9080ceb12fed19a6b32) [abbd290](https://github.com/Cydral/Dlib-Transformer-extensions/commit/abbd2904d044e3a839ca12b1cfc1ff623c75b750) [842ba76](https://github.com/Cydral/Dlib-Transformer-extensions/commit/842ba76a815a387a2b15b8557169ef38fa57c199) [f902720](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f90272037eb13f322958bd0f6e9467472f734708) [5a96b0e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5a96b0e818a7b3f8f871141b7872c33d973d1efe) [f093763](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f093763faf4f7c0019657eac76a2f3e12aac5778) [c1acaa7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c1acaa7301ca1b55117fb9027c1136c8fe508828)</sub>
 
-## 16 octobre 2026
+### 16 octobre 2026
 
 **Supervision profonde (chaque segment entraîné) pour le réseau hiérarchique, et boucle d'arrêt externe corrigée**
 - *slm_hrm_arc_puzzle_ex (option `--segments N`)* : on peut désormais faire passer chaque lot par N segments de récurrence, chacun étant une étape d'entraînement à part entière qui reprend là où la précédente s'est arrêtée, au lieu de ne superviser que le dernier ; l'évaluation lance autant de segments et rapporte aussi le résultat après un seul segment, pour séparer l'apport de l'entraînement de celui des passes supplémentaires.
@@ -625,7 +667,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [542b73c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/542b73cdea9e947d60ce9de26225e032c26f9ca8)</sub>
 
-## 13 octobre 2026
+### 13 octobre 2026
 
 **Rapport de proximité des réponses ARC : grilles justes à 90, 95 et 99 % des cellules, avec nature des dernières erreurs**
 
@@ -636,7 +678,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [d668567](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d66856785927b5adbc59006454ef3b9f29c76e2f)</sub>
 
-## 12 octobre 2026
+### 12 octobre 2026
 
 **Diagnostic des copies GPU périmées sans copie hôte dans la mémoire étendue**
 - *Mémoire étendue (dlib/cuda)* : en cas de copie sur GPU trouvée périmée sans copie en mémoire hôte, chacun des huit premiers cas est décrit sur stderr (identifiant du bloc, taille, niveau de stockage, épinglage, état de sauvegarde), ce qui permet de savoir quel tenseur a perdu son contenu.
@@ -647,7 +689,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [1fa30ee](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1fa30ee2957f05a81da1e9af3b75c7d0eab276ab)</sub>
 
-## 4 octobre 2026
+### 4 octobre 2026
 
 **Les puzzles ARC sont désormais notés sur la seule réponse, avec une marque de fin de grille et un vocabulaire de 12 jetons**
 - *Préparation des données ARC (dlib, `arc_agi.h` et `build_arc_dataset.py`)* : chaque grille est écrite avec un marqueur de fin sur la ligne sous elle et la colonne à sa droite, ce qui inscrit sa taille dans la séquence ; les couleurs passent à 2–11 (0 = remplissage, 1 = fin).
@@ -659,7 +701,23 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [11f5ab1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/11f5ab15f76e737cc53f5164e1adc57ecf865690) [d39ff01](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d39ff0138ef803232c4291a39b1fcacbd947b0f8)</sub>
 
-## 29 septembre 2026
+---
+
+## Septembre 2026
+
+**Cap du mois**
+
+- **Reproduire et comprendre ARC avec un modèle de raisonnement récurrent (HRM)** : la quasi-totalité des entrées récentes tourne autour de cet exemple (protocole de référence, 22 M puis 8,6 M de paramètres, corpus augmentés, évaluation sans fuite, mesure périodique, meilleur modèle conservé). Quand l'apprentissage plafonne, l'auteur isole la cause avec un réseau témoin dense, une normalisation qui stabilise la récurrence et des taux d'apprentissage séparés.
+
+- **Sortir du « mot suivant »** : l'attention bidirectionnelle (chaque position voit toutes les autres) devient activable, car une réponse entière produite d'un coup l'exige. La bibliothèque s'ouvre ainsi à des tâches de type puzzle, pas seulement au texte.
+
+- **Calcul adaptatif appris** : un contrôleur d'arrêt par Q-learning (apprendre la valeur de s'arrêter contre continuer) décide combien de passes faire, utilisable avec tout modèle récurrent. Il est comparé en quatre modes (aucun, externe, interne, les deux), avec une récompense par cellules pour donner un signal d'apprentissage plus tôt, et une exécution de l'arrêt sur GPU.
+
+- **Entraîner plus gros que la carte graphique** : la mémoire étendue (tenseurs repartis entre VRAM, mémoire hôte et disque, préchargement par détection des cycles d'accès) est devenue active par défaut. L'auteur la fiabilise (plantage CUDA corrigé, garde-fous sur la vitesse du disque) et mesure chaque transfert inutile.
+
+- **Fiabilité et rigueur de mesure** : les checkpoints enregistrent désormais dimensions et options, et un modèle incompatible est refusé avec un message clair (au prix des anciens checkpoints). Le tokenizer multilingue (chinois, japonais) reçoit aussi un réglage guidé par des mesures.
+
+### 29 septembre 2026
 
 **Attention bidirectionnelle activable dans les transformers, avec contrôle strict de compatibilité des checkpoints**
 - *Couche d'attention GQA (dlib)* : un interrupteur « causal » (activé par défaut) permet de retirer le masque qui empêche une position de voir les suivantes ; chaque position peut alors dépendre de toutes les autres, ce qu'exige un modèle qui produit une réponse entière d'un seul coup plutôt que mot après mot.
@@ -671,7 +729,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [5aeba9a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5aeba9a91df9be79d91482d9bbb3297f6314835e) [a062e70](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a062e70ee08f29c101d89aea87bfafccd6b5c57b)</sub>
 
-## 27 septembre 2026
+### 27 septembre 2026
 
 **Stabilisation du réseau récurrent HRM et ajout d'un réseau témoin dense pour l'exemple ARC**
 - *transformer_config (HRM)* : chaque module H et L se termine désormais par une normalisation RMS (remise à l'échelle du signal), ce qui empêche l'état transporté d'un cycle à l'autre d'exploser (mesuré de 2 à 320989 en six cycles) et permet donc d'empiler davantage de cycles.
@@ -683,7 +741,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [a8e0453](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a8e0453d4fbf00ea6c307f290ce164d44255da41) [db68200](https://github.com/Cydral/Dlib-Transformer-extensions/commit/db68200cd76472bd62f2c674432986e848cc446e) [f87e468](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f87e4684799050e8d94bd94b7abbd1ccd2e8d386)</sub>
 
-## 12 septembre 2026
+### 12 septembre 2026
 
 **Entraînement ARC plus léger, suivi en direct et mémoire GPU étendue activée par défaut**
 - *slm_hrm_arc_puzzle_ex* : le réseau passe à une largeur de 320 (8,6 M de paramètres contre 22,1 M), ce qui rend l'étape d'entraînement 2,6 fois plus rapide et permet de comparer quatre configurations à un coût raisonnable.
@@ -695,7 +753,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [42844fe](https://github.com/Cydral/Dlib-Transformer-extensions/commit/42844fefdcaabe54797a674fd5659cb6cb151261) [94d9d5f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/94d9d5f6a8d07903f75f56a1418a1dd48c7e45c2)</sub>
 
-## 11 septembre 2026
+### 11 septembre 2026
 
 **L'exemple HRM sur ARC passe à la configuration de référence (22 M de paramètres) et s'entraîne sur un corpus augmenté, avec mesure périodique et conservation du meilleur modèle**
 
@@ -708,7 +766,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [8ff3189](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8ff3189e83aac28bc989b82722346a7fbc21c683) [e79b6d4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e79b6d4489736d0d748b58b9e8e4eb88a01c45f6)</sub>
 
-## 8 septembre 2026
+### 8 septembre 2026
 
 **Corpus complémentaires pour les puzzles ARC, récompense par cellules pour l'arrêt adaptatif, et nommage correct des puzzles à l'évaluation**
 - *build_arc_dataset.py* : on peut ajouter un ou plusieurs corpus supplémentaires (option `--extra-corpus`, par exemple ConceptARC rangé en sous-dossiers, ou l'entraînement d'une version ultérieure d'ARC) à l'entraînement ; les tâches déjà présentes dans l'évaluation, repérées par nom ou par empreinte de leurs exemples, sont écartées pour éviter toute fuite, et leur nombre est consigné.
@@ -720,13 +778,13 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [393e40b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/393e40b3a39f8e3f91754689056c78d5ae4798ee) [6bec22d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6bec22d68d56ea6e7800cb4d613af1cba00911af) [bb70788](https://github.com/Cydral/Dlib-Transformer-extensions/commit/bb70788a2eaf474e2f8a5376d98c94281425690d) [4a626bf](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4a626bf6fab69c2d477f1743c6ed1a829ca800b8)</sub>
 
-## 7 septembre 2026
+### 7 septembre 2026
 
 **Pas de nouveauté fonctionnelle** (ajustement de mise en forme d'un rapport : tableau de capacité adapté à la largeur de colonne et reformulation du texte du rapport de résidence)
 
 <sub>Commits : [cf5964f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cf5964f12daa1e98c8386a5d2e574b516fc16cf9)</sub>
 
-## 6 septembre 2026
+### 6 septembre 2026
 
 **Contrôleur d'arrêt appris (Q-learning), exemple ARC-AGI à identifiant de puzzle et arrêt comparé en quatre modes**
 - *dlib/dnn (adaptive_halting)* : un nouveau contrôleur `q_halting_controller` décide combien de passes un modèle récurrent doit faire. Une petite tête apprend la valeur de s'arrêter contre celle de continuer, selon une récompense fournie par l'appelant (réponse juste ou non).
@@ -738,7 +796,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [277c260](https://github.com/Cydral/Dlib-Transformer-extensions/commit/277c26008367be5c32f90f35b5abcc1858a6bc05) [73cb783](https://github.com/Cydral/Dlib-Transformer-extensions/commit/73cb7837426a826b40ce61ff1590af1e5ce63c02) [146a836](https://github.com/Cydral/Dlib-Transformer-extensions/commit/146a836b6ae14b84c1a2a9347e45502ae9f8bd95) [a9fb301](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a9fb301b1f0069b99396135dfe7b07c9dededdeb) [606e3b4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/606e3b427b70354bf9e0ad0d3fc433cf634c7eab)</sub>
 
-## 5 septembre 2026
+### 5 septembre 2026
 
 **Mémoire étendue pour l'entraînement, arrêt adaptatif exécuté sur GPU, et variantes explicites de reshape pour les têtes d'attention**
 - *Mémoire étendue (extended_memory)* : on peut activer `--extended-memory` dans les exemples Cygnus (pré-entraînement, instruct) et HRM/ARC-AGI pour faire tourner un modèle dont les données dépassent la carte graphique, avec options `--vram-budget`, `--vram-store` (ou `none`), `--host-limit` et un bilan des blocs en fin de run ; le système refuse désormais de démarrer si le volume de stockage est trop lent (moins de 100 Mo/s) et plafonne la mémoire hôte épinglée au lieu de l'épuiser.
@@ -750,7 +808,7 @@ Note : les commits mentionnent aussi des changements sur Albireo (téléchargeme
 
 <sub>Commits : [3c08a29](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3c08a2985be0aa6a13a5155940791d1ff48e5150) [c63fb58](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c63fb58faa7231788b17ace01b3b89078aba2b3b) [b39e0ad](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b39e0adcf7181d87691485ae3d776a6d5fc50870) [b59ecff](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b59ecfff436453bad97ba155d7c107a1246cf3b0) [b991d9f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b991d9fb5250e6574d0c58d4f69ba39618fec19b) [045a7da](https://github.com/Cydral/Dlib-Transformer-extensions/commit/045a7dac9372de796e5d5750aa2431d61a94a12f) [198e91e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/198e91e1914d5bc2852b98cba5fb0855134765d4)</sub>
 
-## 4 septembre 2026
+### 4 septembre 2026
 
 **Pas de nouveauté fonctionnelle** (réglage de taille d'un exemple et fichiers de modèles binaires)
 
@@ -758,13 +816,13 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [f24d694](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f24d694b11bf946905a26abd3411a6e89ff25233) [130c2f9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/130c2f9acaa1cc2d7e5f336eb1414b2dddc132c9)</sub>
 
-## 3 septembre 2026
+### 3 septembre 2026
 
 **Pas de nouveauté fonctionnelle** (régénération du point de contrôle binaire du modèle de langage au niveau caractère, après une optimisation interne du calcul de multiplication ; aucun changement de code visible dans le diff)
 
 <sub>Commits : [32745eb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/32745eb323f78a32947d40709ce209374add53be) [83fada9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/83fada9704accb596a058077e61c5d50e0b55ff1)</sub>
 
-## 2 septembre 2026
+### 2 septembre 2026
 
 **Mémoire étendue : un réseau peut désormais occuper plus de mémoire que la carte GPU n'en possède**
 - *dlib (CUDA)* : on peut activer au démarrage un sous-système qui ne garde en VRAM qu'une partie des tenseurs sous un budget fixé, le reste attendant en mémoire hôte ou dans un fichier disque mappé (le « store »), sans changer le code du réseau.
@@ -776,7 +834,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [13557cd](https://github.com/Cydral/Dlib-Transformer-extensions/commit/13557cdb00bcac17673f51a2f5b40b48d37c17e7) [ee8f2cd](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ee8f2cd1da169305a39601907c486e9c34e94f08)</sub>
 
-## 1er septembre 2026
+### 1er septembre 2026
 
 **Le réducteur de corpus pour tokenizer découpe désormais les écritures denses (chinois, japonais) en séquences de 4 caractères maximum**
 
@@ -786,7 +844,23 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [d94b6ee](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d94b6ee11ffc7deec575fc341d47be822e385d66) [1a6a0d1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1a6a0d11adb32f93b25619e2d8629d1f51bb5e9b)</sub>
 
-## 30 août 2026
+---
+
+## Août 2026
+
+**Cap du mois**
+
+- **Un tokenizer multilingue chiffré équitablement.** L'auteur dimensionne tout son modèle autour de son propre vocabulaire (24 576 entrées) et mesure la couverture de chaque langue en caractères par token (un token est un morceau de texte) plutôt qu'en octets, ce qui évite de pénaliser le japonais ou le cyrillique. Il corrige aussi la réduction de corpus pour le chinois et le japonais, même si les proportions CJK s'écartent encore de la source sans explication.
+
+- **Une chaîne complète « compresser, distiller, prouver ».** Il élague des modèles publiés en supprimant les blocs les moins utiles, répare la perte par distillation (le petit modèle imite le grand), puis compare le résultat à sept petits modèles publiés (Qwen, SmolLM2, Llama 3.2, etc.) sur des benchmarks standard, avec des références datées et sourcées.
+
+- **Des évaluations plus honnêtes et des garde-fous contre les erreurs silencieuses.** La précision mesure maintenant la prédiction du dernier token, pas tout le vecteur de cibles. Les pertes sont calculées sur des fenêtres réservées, et le chargement échoue explicitement si la forme du réseau ne correspond pas ou si l'index vient d'un autre modèle.
+
+- **Un modèle de fondation plus grand, pensé pour la capacité à faible coût.** Cygnus passe d'environ 4 à 18 couches, avec un contexte de 1024 tokens (contre 300) et un mélange d'experts : ~269 M de paramètres stockés, mais 151 M actifs à l'inférence. Des checkpoints de référence, dont une variante GQA (plusieurs têtes d'attention partagent clés et valeurs), sont publiés pour comparer les architectures ; l'affirmation « un quart des paramètres » n'est pas vérifiable dans le diff.
+
+- **La recherche sémantique locale comme second axe.** Avec un exemple d'embeddings (texte transformé en vecteurs), la bibliothèque indexe des dossiers de documents et retrouve les passages proches d'une question. Elle accepte des questions de toute longueur et passe à l'échelle des gros index par pré-filtrage sur des empreintes binaires au-delà de 50 000 passages.
+
+### 30 août 2026
 
 **Tokenizer multilingue plus fiable sur le chinois et le japonais, et mesure de précision corrigée dans les exemples**
 
@@ -798,7 +872,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [ca3b4fb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ca3b4fbbc1d812d11cfc2e4bb841de7fea667113) [4534be7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4534be7c1da89457300b1e75de765579ddda188d)</sub>
 
-## 29 août 2026
+### 29 août 2026
 
 **Le contrôle du tokenizer mesure désormais la couverture d'une langue en caractères par token, et se lance seul**
 - *slm_cygnus_foundation_ex (vérification du tokenizer)* : on obtient un verdict comparable d'une langue à l'autre, car le rapport est calculé en caractères par token (seuils : 3 et plus = bien couvert, moins de 2 = sous-servi), au lieu des octets qui avantageaient mécaniquement les écritures lourdes comme le japonais ou le cyrillique ; les octets par token restent affichés en colonne complémentaire.
@@ -808,7 +882,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [c11abbf](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c11abbfe839f515830ef52e58fc1cb8ad2e2a168)</sub>
 
-## 28 août 2026
+### 28 août 2026
 
 **Un modèle plus gros, un indexeur sémantique et une boîte à outils Python pour préparer, élaguer, distiller et évaluer des modèles**
 - *Cygnus (fondation et instruct)* : le modèle passe d'environ 4 couches à 18 couches (640 dimensions, contexte de 1024 jetons, vocabulaire de 24 576 entrées), et une option `--check-tokenizer` mesure le coût du tokenizer par langue (octets par jeton, sur 7 écritures, code et Markdown) avec un test d'aller-retour.
@@ -821,7 +895,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [f6af2e1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f6af2e1156032a40350b49eeeeb9bf23f6b1c147) [ef3cf69](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ef3cf69222a1dd742b22ccfb22426c3b6833e622) [49067f8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/49067f83c4b8c8370b399d6f28be75772ad0ffbd) [f1d035f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f1d035f2e9005d6e052295d26600c40a1507a2e5) [5f214d1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5f214d1cda82f129575d0b3163f18fc7a89966c0) [7786ded](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7786dedc98baae244cc7aa79fd8812ded8ac095b) [db602b8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/db602b80f4734792f58ba9535bab348480741f33)</sub>
 
-## 27 août 2026
+### 27 août 2026
 
 **Nouvelle topologie du modèle Cygnus : plus grand, plus profond, contexte étendu à 1024 tokens**
 - *slm_cygnus_foundation_ex* : on peut désormais entraîner un modèle de fondation Cygnus dimensionné pour son propre vocabulaire (24 576 entrées au lieu de 5 850), avec 18 couches, une largeur de 640 et un contexte de 1024 tokens (au lieu de 300), soit un réseau étroit et profond avec des têtes d'attention de dimension 64.
@@ -832,7 +906,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [3bd7ca0](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3bd7ca013e72debafae7c194821afd64b9ae309c)</sub>
 
-## 26 août 2026
+### 26 août 2026
 
 **Distillation de petits modèles plus fiable et mesurable, banc d'essai face aux modèles publiés, et vérification du modèle derrière un index d'embeddings**
 
@@ -845,7 +919,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [2caee99](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2caee99bee319d534a571e35f0bf89f54c348014) [470106b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/470106bf0917f45afabe2503ab798dfb6e9153c2) [f12dbf9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f12dbf950d6594e0caa86c33271e5835d6bf1a36) [4330765](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4330765f7019eb44d462d17aa4b75e92439b04c1) [0b9e941](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0b9e941a758ac4151cec61be6bda9dd836b252a9) [fee7ae7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fee7ae7bffb0f07c3683eaee1e954c28b532f898) [062bf63](https://github.com/Cydral/Dlib-Transformer-extensions/commit/062bf63293c0b34f1def9b03bbc2ead1daff1287) [3110513](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3110513e7ba91e29e655092b37264f38500d77fe) [85a7189](https://github.com/Cydral/Dlib-Transformer-extensions/commit/85a718903e15432ceb7f8e7363c59d0d80e40081)</sub>
 
-## 25 août 2026
+### 25 août 2026
 
 **Élagage en profondeur avec distillation d'un modèle, et recherche sémantique qui accepte toute longueur de question et tient sur de gros index**
 - *slm_prune_distill.py* : on peut réduire un modèle de langage en supprimant les blocs les moins influents (ceux qui modifient le moins leur entrée), puis réparer la perte par distillation (le petit modèle imite le grand) ; le résultat reste un modèle ordinaire de sa famille, convertible en GGUF et lisible par la bibliothèque.
@@ -857,7 +931,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [165e165](https://github.com/Cydral/Dlib-Transformer-extensions/commit/165e165b80dee84a00570c710e5c754271ac1ca2) [f9b11c9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f9b11c9e31d4eb4ab9c5f1cb719b4dfe39069d82) [9e8e3ba](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9e8e3bac310eb03223ac6514f68fced40e3eea00)</sub>
 
-## 24 août 2026
+### 24 août 2026
 
 **Modèles d'embedding : transformer du texte en vecteurs, indexer des documents et les interroger**
 - *runtime_transformer / lecture GGUF* : un modèle d'embedding (décodeur sans projection vers le vocabulaire) peut désormais être chargé, son dernier état caché est accessible, et le type de regroupement (« pooling », manière de réduire les positions en un seul vecteur : moyenne, premier ou dernier token) déclaré par le fichier est lu et affiché.
@@ -869,7 +943,23 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [d03942a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d03942ae620d7bb9fa0290d1fd120281f0300c6b) [e5db488](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e5db48851196dd9e05d2c26a760a101550a9fe3c) [f367ec4](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f367ec47894f86ffbe72cf4e0f8577898eb9e964)</sub>
 
-## 31 juillet 2026
+---
+
+## Juillet 2026
+
+**Cap du mois**
+
+- **Chaîne complète de cycle de vie des modèles, dans dlib seul** : importer des modèles ouverts (GGUF, le format de poids de llama.cpp), les adapter (LoRA/DoRA, qui n'entraînent qu'une petite fraction des poids), les distiller (un petit modèle « élève » apprend d'un grand « enseignant ») puis les servir. Chaque étape est vérifiée contre des références (llama.cpp, PyTorch), avec des archives uniques et des pertes contrôlées.
+
+- **Le multimodal devient natif** : la tour de vision (l'encodeur d'images) est désormais une partie du réseau dlib, entraînable de bout en bout, et même seule sur CIFAR-10, y compris sans étiquettes (Barlow Twins). Le texte seul laisse place à des modèles qui décrivent des images, servis via un endpoint de chat unique.
+
+- **Du test en console à un service utilisable** : un serveur de chat compatible OpenAI, avec interface web, réglages d'échantillonnage par requête et un seul code pour les deux moteurs (dynamique et compilé). L'objectif est de brancher les outils existants et de servir des modèles variés en local.
+
+- **Couverture élargie des familles de modèles** : Llama, Qwen2/3 (dont normalisation des têtes d'attention), Mixtral et Granite MoE (mélange d'experts), SmolVLM, avec détection automatique du format de chat. Le moteur à architecture lue à l'exécution devient le chemin principal, le réseau compilé restant limité aux modèles denses.
+
+- **Fiabilisation en continu** : refus d'écrire des poids contenant des NaN, correction du taux d'apprentissage dans LoRA, pertes masquées par position, vérifications de cohérence du calcul incrémental. L'auteur traque systématiquement les écarts avec les implémentations de référence.
+
+### 31 juillet 2026
 
 **Distillation d'un modèle élève (plus petit) à partir d'un modèle enseignant, plus vision, LoRA et service de chat, avec des corrections de loss**
 
@@ -882,7 +972,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [f6dda2b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f6dda2b5612cea2233c90538396baab6297569ca) [9139a7a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9139a7a8f47aef9f26a3da87fca3ca2740e005ed) [3c40b46](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3c40b4684020f3148a8497474593c92f765f781e) [15d7bc8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/15d7bc87523c35d6470255ce5fc496c65e951bb3) [2e65e5c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2e65e5ca723141621d9fdb738a530c5dacb30609) [85e5ef2](https://github.com/Cydral/Dlib-Transformer-extensions/commit/85e5ef272c3cd9aa9dc8f6b19a60ab2e3e91a19f)</sub>
 
-## 30 juillet 2026
+### 30 juillet 2026
 
 **Un endpoint de chat unique pour deux moteurs, et un garde-fou contre l'enregistrement de poids corrompus**
 - *chat_service (dlib/server)* : on peut désormais décrire un serveur de chat au format OpenAI (API de discussion standard) qui sert un ou plusieurs modèles, avec température imposée, mode déterministe (génération gloutonne, toujours le mot le plus probable) et trace du prompt, et qui accepte une image par tour via une URL de données intégrée (data URL).
@@ -894,7 +984,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [15f6b0c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/15f6b0c070db001edaf0b1368fe5d9afe5dede1e)</sub>
 
-## 29 juillet 2026
+### 29 juillet 2026
 
 **Perte par position pilotée par les étiquettes, archive de modèle partagée, et deux tours de vision transformer entraînables sur CIFAR-10**
 - *loss_cross_entropy_per_token (dlib)* : la perte lit désormais une colonne de cibles par échantillon au lieu de déduire les cibles des tokens d'entrée, ce qui permet enfin un vrai fine-tuning masqué (prompt et padding ignorés) ; un helper convertit les anciens jeux « un label par échantillon » et les exemples existants sont migrés.
@@ -905,7 +995,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [6c2e25b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6c2e25be4f39619a4da72af3980ae884990e6fa4)</sub>
 
-## 27 juillet 2026
+### 27 juillet 2026
 
 **Un modèle de langage multimodal tout-en-un : la tour de vision (l'encodeur d'images) devient une partie du réseau Dlib, avec import, archive, service HTTP et outils de fine-tuning**
 
@@ -918,7 +1008,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [ece9e25](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ece9e25e187d6451e4f7bd76d1cea8ef7fcbedde) [b5de8ad](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b5de8ad2f08c01b20fb43b52bf55bbf466742ee0) [bfcc928](https://github.com/Cydral/Dlib-Transformer-extensions/commit/bfcc9283083b109a6e91bc5e93fc7cb53d464c09)</sub>
 
-## 25 juillet 2026
+### 25 juillet 2026
 
 **Le serveur compatible OpenAI sait désormais recevoir des images dans une conversation et les faire « voir » au modèle**
 - *slm_gguf_runtime_ex (mode --serve)* : la nouvelle option `--vision` charge un fichier « projecteur » (le module qui transforme une image en vecteurs compréhensibles par le modèle) ; le serveur accepte alors des images jointes en JPEG, PNG ou BMP, encodées en base64 dans la requête.
@@ -928,7 +1018,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [ec9166a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ec9166ae830e5d184d340d28befd069cac2a9271)</sub>
 
-## 24 juillet 2026
+### 24 juillet 2026
 
 **Fine-tuning par adaptateurs étendu aux couches feed-forward, tokeniseur BPE aligné sur GPT-4, et premier modèle multimodal (SmolVLM) capable de décrire une image**
 
@@ -941,7 +1031,7 @@ L'exemple `slm_enwiki_train_ex.cpp` (mélange d'experts construit à partir de c
 
 <sub>Commits : [3cbe055](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3cbe0558df002eb47bc707b5e185da5cfb8092ad) [3158760](https://github.com/Cydral/Dlib-Transformer-extensions/commit/315876075dafab42f71dbad8662c18279607d58d) [cc615bf](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cc615bfbc32f6ca27dccdde73b9986bff98a6768) [2ad3de3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2ad3de3a55eed37ed46fbbdc5cd2f4d95f17725f) [d1a7164](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d1a7164d66053bbaeffdb84925f88cea51cb9c08)</sub>
 
-## 23 juillet 2026
+### 23 juillet 2026
 
 **Fine-tuning de modèles par adaptateurs LoRA/DoRA, avec préparation des corpus et création des jeux d'entraînement**
 
@@ -956,7 +1046,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [80fcd59](https://github.com/Cydral/Dlib-Transformer-extensions/commit/80fcd5981d60a7afe7964c281d8c75324ed3bdc3) [a1a5f89](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a1a5f893555056472b82c28253920bf2e8ca9596) [41c8942](https://github.com/Cydral/Dlib-Transformer-extensions/commit/41c8942065752c2e924dab54c72e983fbd5975bc) [3c29b16](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3c29b16cd25ddaac0c2853c23f0442fa6bac0258) [85125df](https://github.com/Cydral/Dlib-Transformer-extensions/commit/85125dff417aa1b84767432a8eaed4a2700cfdf5) [8b4b01c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8b4b01cd05272e9614638686708316e340bf9202)</sub>
 
-## 22 juillet 2026
+### 22 juillet 2026
 
 **Chat servi et chat interactif partagent désormais un seul moteur de génération, avec réglages d'échantillonnage par requête et import de modèles à QK-Norm corrigé**
 - *dlib/dnn/text_generation.h* : une bibliothèque réutilisable (échantillonneur, assemblage du flux de tokens selon le gabarit de chat, boucle de génération avec arrêt, annulation et flux propre sans retour en arrière) permet à n'importe quelle interface de dialogue de produire exactement les mêmes réponses ; l'exemple expose aussi `--max-tokens` et `--trace-prompt` (affiche le prompt reconstruit, les ids et l'échantillonnage retenu) en chat comme en service.
@@ -968,7 +1058,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [8297fe8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8297fe89ae56469b02c908162cc6dde5a8e7075b) [55b8e0f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/55b8e0f8ac499216fda44240f381da0e9647ce37) [5afb4aa](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5afb4aace5f20ebcdadc43752bfc1a6124521646) [482ef3d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/482ef3d2c413427a46976c63aef5031eb1c243ce) [88c9adf](https://github.com/Cydral/Dlib-Transformer-extensions/commit/88c9adf44abeaef70f769327e913669f4069a343) [9b161d1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9b161d1121d1e120f76c1cdb95d36e7715b0dd7f) [07a7963](https://github.com/Cydral/Dlib-Transformer-extensions/commit/07a79635e808647a12523708fd39997123f7b555) [e6090b7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e6090b76a3f82e8b50880d827e3cf35323c89b24)</sub>
 
-## 21 juillet 2026
+### 21 juillet 2026
 
 **Détection automatique du format de chat « guanaco », noms de modèles nettoyés et interface web plus complète**
 - *Chat template (dlib)* : on peut désormais indiquer le nom du modèle pour détecter le format guanaco (format de dialogue « ### Human / ### Assistant » qui ne laisse aucune trace dans le tokenizer) ; l'indice du nom l'emporte sur un gabarit hérité du modèle de base lors de la conversion.
@@ -980,7 +1070,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [a210cd1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a210cd113e84a4a306ee85f00c553770962c2448)</sub>
 
-## 20 juillet 2026
+### 20 juillet 2026
 
 **Serveur de chat web avec API compatible OpenAI et prise en charge du format de conversation IBM Granite**
 - *server_chat (dlib)* : on peut désormais lancer un serveur HTTP qui expose un modèle local via une page de chat dans le navigateur (conversations conservées dans le navigateur, recherche, export, réponses affichées au fil de l'eau) et via l'API `/v1/chat/completions` (format OpenAI), ce qui permet d'y brancher les outils existants de cet écosystème.
@@ -991,7 +1081,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [96855b7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/96855b765b8ae5d4c4ef97369bfb6be309a9b721)</sub>
 
-## 18 juillet 2026
+### 18 juillet 2026
 
 **Moteur d'exécution : prise en charge des modèles à mélange d'experts (MoE) Mixtral et Granite MoE**
 - *runtime_transformer* : on peut désormais charger et faire tourner un modèle GGUF « mixture of experts » (plusieurs sous-réseaux spécialisés, dont seuls quelques-uns sont activés par mot) pour les familles llama/mistral/mixtral/granitemoe, avec un routage classique (softmax, top-k, renormalisation) et un calcul groupé par expert, si bien que seuls les experts choisis sont déquantifiés.
@@ -1003,7 +1093,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [8319e5c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8319e5c5f0b1a0965b435043d7e7b3f56b584ea1)</sub>
 
-## 17 juillet 2026
+### 17 juillet 2026
 
 **Import de modèles Qwen2 (avec biais QKV) depuis GGUF vers le réseau dlib, et couche d'attention enrichie de biais optionnels**
 
@@ -1015,7 +1105,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [7f40149](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7f401494c34ca014e5880c24a04445aff63f27cd) [d97afea](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d97afeada4a802d8db99523529c8869ddecfff42)</sub>
 
-## 12 juillet 2026
+### 12 juillet 2026
 
 **Mode raisonnement pour les modèles « pensants » dans le chat en ligne de commande, avec affichage condensé de la réflexion**
 - *chat_template (dlib)* : on peut désormais choisir, pour les modèles ChatML dotés d'un jeton « <think> » natif (type Qwen3), entre la trace de raisonnement complète et le mode sans réflexion (bloc de pensée vide, qui reste le défaut) ; la réflexion est retirée de la réponse finale dans les deux cas.
@@ -1027,7 +1117,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [ed9613d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ed9613d6a974c700e099289bec1f77f9f2a8ffa8)</sub>
 
-## 11 juillet 2026
+### 11 juillet 2026
 
 **Le moteur d'exécution charge désormais les modèles Qwen2 et Qwen3 (et les poids quantifiés IQ4_NL), avec un catalogue de structures de modèles prêtes à l'emploi**
 - *Moteur d'exécution (runtime_transformer)* : on peut charger et faire tourner des modèles Qwen2 (qui ajoutent un petit décalage appris, un « biais », aux projections d'attention) et Qwen3 (qui normalise chaque tête d'attention), la convention de rotation des positions (RoPE) étant choisie automatiquement selon l'architecture.
@@ -1039,7 +1129,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [cc2bc66](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cc2bc6682df20e40ec6c85b6793f2a8b850a8dd8) [6dd1cfa](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6dd1cfa37ef110a6935bb457f477641b15d15f58) [b29b68d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b29b68d730fd05948f118cfa7c5dd92f5f05946d) [ee49448](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ee49448d9b3857d620502a6985dfea5f5d03fef6)</sub>
 
-## 10 juillet 2026
+### 10 juillet 2026
 
 **Moteur d'inférence « runtime » : charger n'importe quel modèle GGUF sans recompiler, et discuter avec en conversation continue**
 - *runtime_transformer (dlib)* : on peut charger un modèle de type Llama/Qwen au format GGUF dont l'architecture est lue à l'exécution (plus de recompilation par modèle) et obtenir les probabilités du prochain mot, avec un exemple en ligne de commande (`slm_gguf_runtime_ex`) qui affiche les tokens les plus probables pour comparer avec un autre moteur.
@@ -1051,7 +1141,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [30bec1a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/30bec1a0e59f4ddb544895f0570c0be75debb4fe) [f99ec3a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f99ec3ae57a6404a53593a23ae647a910b9e29ee) [4e1d54d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4e1d54dfd7c6e78cc09cf1995a5a4a25b093f855) [2038a8b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2038a8b19b43ab92d5de4b5b5c1b2a785b828d2c)</sub>
 
-## 9 juillet 2026
+### 9 juillet 2026
 
 **Correction du décodage des quantifications GGUF et nouveau contexte réseau isolé**
 - *gguf_dequantize* : les modèles quantifiés « k-quant » (poids compressés par blocs) se chargent désormais avec les bons poids, car les échelles de blocs de faible amplitude (nombres fp16 « subnormaux », très proches de zéro) n'étaient plus divisées par deux à tort.
@@ -1062,7 +1152,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [5084be9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5084be98c7a68bd279d6abb59f3b3ada46e8c664) [2474cd9](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2474cd96b26768e45a159379d9651b145743ca48) [a5fa695](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a5fa69593b361220b03a11132c0da4697de9b490) [cd03d6e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cd03d6e8f0ad51d118968a55f83c0027ff26a5d0)</sub>
 
-## 5 juillet 2026
+### 5 juillet 2026
 
 **Import de modèles GGUF plus fidèle, chat au format Guanaco et chargement des poids à la volée depuis la mémoire hôte**
 - *Import GGUF (gguf_model_spec, weight loader)* : le rapport d'import lit désormais le RoPE scaling (mise à l'échelle des positions pour les longs contextes) déclaré par le modèle ; un scaling linéaire est signalé comme bloquant, YaRN (variante de scaling) est noté comme non appliqué, et un diagnostic affiche la base RoPE réellement appliquée.
@@ -1074,7 +1164,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [fe1b26f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fe1b26f2c02e591a5137b83c1196fb1d3455ac26)</sub>
 
-## 4 juillet 2026
+### 4 juillet 2026
 
 **Chat avec modèles GGUF importés : format de conversation détecté automatiquement et un seul exemplaire du modèle en mémoire**
 - *tokenizer (chat_template)* : un nouveau formateur reconnaît le style de conversation du modèle (Zephyr, ChatML ou texte brut) à partir de son tokenizer, et construit pour chaque tour les balises attendues, y compris le bloc vide qui coupe le mode « réflexion » de Qwen3.
@@ -1086,7 +1176,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [f77421f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f77421f036836c8e03e3896abf857ab5d39fb293) [6e7f8ce](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6e7f8ce916f9f6adc3db6547f82ff3e0fd6ae657)</sub>
 
-## 3 juillet 2026
+### 3 juillet 2026
 
 **Import de modèles GGUF plus fidèle, chat avec « attention sinks », rechargement de modèles convertis et RoPE étendu optionnel**
 - *dlib (import GGUF, exemple slm_gguf_import_ex)* : on peut importer un modèle GGUF (format de poids de llama.cpp) avec RoPE classique forcé (les rotations de position, sans mise à l'échelle YaRN), l'epsilon des normes du modèle (`set_eps`) et un tokenizer aligné sur llama.cpp. Le cache clé/valeur (mémoire de l'attention) est vidé à l'import, ce qui corrige les réponses répétitives.
@@ -1098,7 +1188,23 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [6a6d23d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6a6d23d984f7f8040f3d4336d9e458bbc1a6e54d) [7309020](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7309020afeb1683cd11cfe48156ed9839747a508) [79162e0](https://github.com/Cydral/Dlib-Transformer-extensions/commit/79162e0297847c37ccbcdd3279b1c2d6ee8b5bf9) [ae716be](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ae716bea6150737dbce8edb08438bcb60fa2e32a) [4f9e5b7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4f9e5b7b6440250114658389c6ff61e4c188a7ff) [ee158b1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ee158b10b69620cf52843d8ac46dcf99c89f1289) [16285e0](https://github.com/Cydral/Dlib-Transformer-extensions/commit/16285e0e4ab06e655c037213152ba7d95f8c4b64)</sub>
 
-## 29 juin 2026
+---
+
+## Juin 2026
+
+**Cap du mois**
+
+- **Exécuter des modèles ouverts du commerce, pas seulement en entraîner de zéro** : l'auteur ajoute l'import GGUF (format de distribution de modèles open source) pour Llama puis Qwen3, avec lecture, tokenizer, chargement des poids et chat. Il ajoute aussi la prise en charge des formats quantifiés (poids compressés sur peu de bits, décompressés au chargement) et de nouveautés d'architecture comme QK-Norm (normalisation des requêtes et clés d'attention).
+
+- **Fidélité numérique à llama.cpp comme critère de validation** : les sorties sont comparées token par token à cette référence, avec des options de réglage quand les logits divergent. Les limites restent assumées : IQ* exclus, pré-découpage BPE approximatif, Gemma et modèles à experts refusés.
+
+- **Chaîne complète de petits modèles maison** : pré-entraînement, instruct et chat (exemples Cygnus, GQA + MoE) reposent sur une perte causale plus stable (masque de padding, z-loss, qui borne la dérive des logits). Cette piste est plus ancienne et semble passer au second plan derrière l'import de modèles tiers.
+
+- **Chat plus réaliste** : modèle de conversation avec prompt système, préremplissage unique puis décodage incrémental sur cache clé/valeur persistant, sans tout recalculer à chaque tour.
+
+- **Recherche sur le raisonnement et la récurrence modulable** : l'entraînement few-shot à paire retenue sur ARC-AGI avec HRM (réseau à deux niveaux) se poursuit, et la récurrence ACT (nombre de pas variable) devient optionnelle par composant pour éviter d'empiler les mécanismes. C'est la tendance la plus faible, avec peu d'activité récente.
+
+### 29 juin 2026
 
 **Import de modèles Qwen3 au format GGUF et prise en charge de toutes les quantifications courantes, avec chat multi-tours à modèle de conversation**
 - *dlib (import GGUF)* : on peut désormais charger des modèles quantifiés en formats classiques (Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q8_1) et en « k-quants » (Q2_K à Q6_K), c'est-à-dire des poids compressés sur peu de bits, décompressés en flottants au chargement (les i-quants IQ* restent exclus).
@@ -1110,7 +1216,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [1b20f1e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1b20f1ef57fa72d422f79ebee02763a8bd7de3f4)</sub>
 
-## 28 juin 2026
+### 28 juin 2026
 
 **Import de modèles Llama au format GGUF dans dlib : lecture, tokenizer, conversion des poids et génération de texte**
 - *data_io (gguf_reader, gguf_model_spec)* : on peut ouvrir un fichier GGUF (format de distribution de modèles ouverts), détecter son architecture, vérifier qu'elle est compatible (Gemma et les modèles à experts sont refusés) et générer automatiquement l'en-tête C++ du réseau correspondant.
@@ -1123,7 +1229,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [ff2a15b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ff2a15b50cdb51bfa0fb0d8397f1b9a31965c30f) [5596e0b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5596e0b039a023c83862ee35ebdd8a602c76b207) [0485dee](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0485dee46399c3aee7e318973156688eecb30de3)</sub>
 
-## 20 juin 2026
+### 20 juin 2026
 
 **Les blocs transformer peuvent désormais se passer de la récurrence ACT dans la couche feed-forward**
 - *dlib/dnn/transformer.h* : on peut choisir, via un paramètre de gabarit `UseAct`, d'envelopper ou non la couche feed-forward SwiGLU dans une boucle ACT (Adaptive Computation Time : le bloc se répète un nombre de pas variable) ; `transformer_stack` garde `true` par défaut, donc l'existant ne change pas.
@@ -1134,13 +1240,13 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [8f23409](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8f23409b8b597d38dea70ad158efcf1742cdef82)</sub>
 
-## 13 juin 2026
+### 13 juin 2026
 
 **Pas de nouveauté fonctionnelle** (retrait du mode de génération et de l'analyse MoE, réglages par défaut et affichage de progression d'entraînement ajustés)
 
 <sub>Commits : [da756aa](https://github.com/Cydral/Dlib-Transformer-extensions/commit/da756aa511fc3302f056f5bf22bd747fcb6e7a7b) [3bb7629](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3bb7629d91f3777ace1da422510130de6de46806)</sub>
 
-## 6 juin 2026
+### 6 juin 2026
 
 **Perte per-token avec masque de padding et z-loss, exemples Cygnus (pré-entraînement + instruct/chat), HRM/ARC-AGI avec entraînement few-shot**
 - *dlib (loss_cross_entropy_per_token)* : la perte de modèle de langage supervise désormais chaque position, ignore les positions de padding côté entrée (`set_pad_index`) et accepte une régularisation « z-loss » (`set_z_loss_weight`, qui borne la dérive des logits, les scores bruts avant softmax), en CPU comme en CUDA, avec variante à plusieurs indices ignorés.
@@ -1152,7 +1258,23 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [695f44e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/695f44e3221407c0d09dda3524e066624def928d) [999e843](https://github.com/Cydral/Dlib-Transformer-extensions/commit/999e8434b6c7351bc3f7549c092e324e5f204fd1) [b0b4591](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b0b4591f76c224503a179083bdae77c1c518dc26) [969f6ce](https://github.com/Cydral/Dlib-Transformer-extensions/commit/969f6ced303d54c95e427ccebae561cf2088f887) [35dcc0f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/35dcc0f1b7c9cf5a0af7c2f05ba4bf0e88f51071) [10511e7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/10511e7c9be1e2a36fa01773a412d54a7abd4116) [96b1624](https://github.com/Cydral/Dlib-Transformer-extensions/commit/96b1624cede993160357c318eb02901d5a77cf57)</sub>
 
-## 25 mai 2026
+---
+
+## Mai 2026
+
+**Cap du mois**
+
+- **Génération rapide par cache KV, de bout en bout** : l'auteur fusionne l'attention en une seule couche (GQA, RoPE, masque causal, cache) et la branche partout : modèle à experts, chatbot, exemples. Le cache (mémoire des clés/valeurs déjà calculées) évite de tout recalculer à chaque token, et la vérification octet par octet sert de critère d'exactitude. Seul le modèle HRM n'en profite pas encore et recalcule tout.
+
+- **Vers des architectures de type LLaMA** : normalisation RMS par position, opérations de découpage/fusion des têtes d'attention, reshape qui réordonne réellement les données, et RMSNorm utilisable sur deux axes (y compris derrière des couches fc). Le tout reste en parité CPU/GPU, et l'ancienne version « chaînée » reste sélectionnable pour migrer progressivement (les anciens modèles sauvegardés ne se rechargent plus tels quels).
+
+- **Petit modèle multilingue économe et entraînable sur gros corpus** : le nouvel exemple *slm_euro_moe_ex* combine tokenizer BPE de 5850 entrées, experts épars (2 sur 4 actifs par token) et tokens relus en flux depuis le disque, pour dépasser la mémoire disponible. Les modes fine-tune et prompt n'y sont encore que des squelettes.
+
+- **Chaîne complète pré-entraînement puis fine-tuning d'instructions** : perte qui ignore une liste de tokens (seule la réponse est apprise), augmentation par tokens aléatoires, AdamW, gel partiel des couches et vérification de compatibilité tokenizer/modèle. Ces outils sont ajoutés à la bibliothèque, donc réutilisables.
+
+- **Exemples plus légers et diagnostics plus fiables** : vocabulaire réduit, séquences plus courtes, lots plus gros, comptage exact des paramètres des modèles à experts et progression d'entraînement plus lisible, pour des essais rapides sur de petits modèles.
+
+### 25 mai 2026
 
 **Nouveau modèle multilingue GQA+MoE avec entraînement en flux sur disque, génération avec cache KV dans le chatbot, et reshape multi-têtes**
 - *slm_euro_moe_ex* : on peut désormais construire un tokenizer BPE (découpage du texte en sous-mots) de 5850 entrées sur un gros corpus échantillonné, puis pré-entraîner un petit modèle à experts spécialisés (MoE : seuls 2 experts sur 4 travaillent par token) ; les tokens sont stockés par blocs sur disque et relus en flux, ce qui permet d'entraîner sur des corpus qui ne tiennent pas en mémoire (les modes fine-tune et prompt ne sont que des squelettes).
@@ -1164,7 +1286,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [9fb6f19](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9fb6f196c9e1b327e40d6dc0ca1bbe6ec5d75739) [a275456](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a27545659ac785fdcc74eb196d5bc2f658998995) [c27fbd6](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c27fbd64d8e8d25fc38155d1facd2ff8c8222632)</sub>
 
-## 16 mai 2026
+### 16 mai 2026
 
 **Attention GQA fusionnée avec cache KV : génération de texte incrémentale, et nouvel exemple dédié**
 - *transformer (couche gqa_attention_)* : une seule couche regroupe l'attention à requêtes groupées (GQA : moins de têtes K/V que de têtes Q), les positions rotatives (RoPE), le masque causal et un cache KV (mémoire des clés/valeurs déjà calculées), avec fenêtre glissante automatique quand le cache est plein.
@@ -1176,13 +1298,13 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [cc429c5](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cc429c540c53b7ff836a105c48e558841849e809) [fb1c6ee](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fb1c6eebf82a60bdcda11241bda1122d719abd6d) [c8d3b1c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c8d3b1c0a4e38d7970de947f6f8a691e526111af) [9ad26fc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9ad26fc5dd3f48fb92ce056f6fa17bec7667fa88) [61249b1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/61249b19b6baae240b4566d0eee2f2aeaf94eab6) [38f2a87](https://github.com/Cydral/Dlib-Transformer-extensions/commit/38f2a87080f74b1982a760dcf4b9165e93d6b108)</sub>
 
-## 15 mai 2026
+### 15 mai 2026
 
 **Pas de nouveauté fonctionnelle** (ajustement d'un paramètre par défaut, nettoyage d'un test de diagnostic, mise à jour de modèles sérialisés et de commentaires)
 
 <sub>Commits : [28f9d34](https://github.com/Cydral/Dlib-Transformer-extensions/commit/28f9d34c9fbd50696f2b7e2bbd5f9048da749c9c)</sub>
 
-## 14 mai 2026
+### 14 mai 2026
 
 **La normalisation RMSNorm peut désormais s'appliquer sur la dimension d'embedding en position nc ou en position k**
 
@@ -1194,7 +1316,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [bbe65fb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/bbe65fb015e54541bae4483375c65909e6443a6d) [1b90bae](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1b90baec7b4b9c6a40b5e90dbf665bf60176f0f9)</sub>
 
-## 10 mai 2026
+### 10 mai 2026
 
 **Génération de texte avec cache clé/valeur (KV cache), normalisation RMS par position et réorganisation des têtes d'attention**
 - *Transformer GQA (attention unifiée)* : on peut désormais générer du texte token par token sans recalculer tout le contexte, via trois modes d'inférence (full, prefill, incremental) pilotés par `network_context`, avec un cache K/V par couche (mémoire des calculs passés de l'attention) qui glisse automatiquement quand la fenêtre est pleine.
@@ -1206,13 +1328,13 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [9c8ff30](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9c8ff3096c1efc5abc40bfd310d18d4e14e642d2) [5b2f62f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5b2f62ff8a9f97f29e87b4a44b7a4647bba7f9e0)</sub>
 
-## 5 mai 2026
+### 5 mai 2026
 
 **Pas de nouveauté fonctionnelle** : correction de bogue. Dans la rétropropagation du transformer, les gradients des poids (sortie d'attention, Q, K, V) ne s'accumulent plus par erreur dans les tampons de sortie. L'exemple GQA affiche aussi un nombre de paramètres tenant compte de la longueur de séquence.
 
 <sub>Commits : [756c23c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/756c23c7818c87fba9f11c822cb1672f151a09d6)</sub>
 
-## 4 mai 2026
+### 4 mai 2026
 
 **Couche d'attention GQA fusée et choix entre implémentation « chaînée » et « unifiée » pour les transformeurs**
 - *dlib (dnn/transformer.h)* : une nouvelle couche `gqa_attention_` regroupe en un seul bloc les projections Q/K/V/sortie, la rotation de position (RoPE), la répétition des têtes de clés/valeurs (GQA, où plusieurs têtes de requêtes partagent les mêmes têtes K/V), le masque causal et le softmax, avec passes avant/arrière et sauvegarde des paramètres.
@@ -1224,7 +1346,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [697a5bb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/697a5bbdeb2548de5fa0e87955bdf91df3796011)</sub>
 
-## 2 mai 2026
+### 2 mai 2026
 
 **Perte d'entraînement masquée par liste de tokens, augmentation par tokens aléatoires et pipeline de fine-tuning chatbot sur réponses seules**
 - *dlib (loss_cross_entropy_per_logit)* : on peut désormais ignorer plusieurs identifiants de tokens à la fois dans la perte (CPU et CUDA), donc n'entraîner que sur les tokens de réponse en masquant la question et les balises de rôle ; la liste est sauvegardée avec le modèle.
@@ -1236,7 +1358,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [6778220](https://github.com/Cydral/Dlib-Transformer-extensions/commit/67782202915af0d1f472fd5b45520e8da0d3638f) [5551689](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5551689f7fb68078bfa7711b02c9b9c0212d0167) [3daf08a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3daf08a8b637582e3b73f5e9e908d4d242453f3d) [f51d34d](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f51d34db3ecdea5ad941fd1444a2ef20608ff308) [5ec236a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5ec236aa2b48166d44b36b6f8c80ee072b5e216f)</sub>
 
-## 1er mai 2026
+### 1er mai 2026
 
 **Comptage correct des paramètres des modèles à experts multiples et affichage de progression d'entraînement plus lisible**
 - *dlib (transformer.h, Mixture-of-Experts)* : le nombre de paramètres total et actif d'une couche à experts (plusieurs sous-réseaux spécialisés dont seuls quelques-uns sont activés par entrée) est désormais exact même si seule une partie des experts a déjà été initialisée, par exemple après un passage avec top_k inférieur au nombre d'experts.
@@ -1247,7 +1369,23 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [343397e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/343397e42cdfb025d1a3944f9de58b49ef3b16ca) [9fff959](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9fff9590468be1a32a1ae5fa3c66b181515876a9) [2b1afe7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2b1afe76263120e0e6ac606ebcbe79f6b30bf8d9)</sub>
 
-## 23 avril 2026
+---
+
+## Avril 2026
+
+**Cap du mois**
+
+- **Les petits modèles de langage sortent du simple chat pour des usages détournés** : compression de fichiers sans perte (prédiction d'octets, puis de tokens BPE, avec codage entropique, modèle externe optionnel et contrôle CRC32) et chatbot spécialisé sur les trous noirs. C'est la tendance la plus forte, présente sur presque toutes les entrées.
+
+- **La bibliothèque devient une boîte à outils de transformers « clés en main »** : configurations prêtes à l'emploi (`fused_transformer_config`, GQA + MoE, HRM) que les exemples réutilisent au lieu de redéfinir le réseau à la main, avec vérifications à la compilation et comptage des paramètres totaux et actifs pour comparer les modèles.
+
+- **Les architectures avancées sont consolidées** : le mélange d'experts (MoE, des sous-réseaux spécialisés choisis par un routeur) gagne un routeur appris de bout en bout, un plafond de charge par expert, plus de stabilité et une pénalité d'équilibrage qui décroît. Le modèle récurrent hiérarchique (HRM) est adopté pour ARC-AGI, un jeu de puzzles de raisonnement visuel, au détriment de l'exemple MoE isolé.
+
+- **Le dernier cap est la capacité et le passage à l'échelle** : blocs « squeeze-and-excitation » élargis (plus expressifs, plus coûteux), modèles pré-entraînés régénérés, tokenizer BPE parallélisé au-delà de 10 000 octets et opérations GPU dédiées pour l'attention groupée.
+
+- **Un souci mineur d'outillage** : l'export graphique des architectures décrit désormais MoE et HRM. Le format de sauvegarde MoE a changé, donc les anciens modèles ne se rechargeront probablement plus.
+
+### 23 avril 2026
 
 **Blocs « squeeze-and-excitation » des transformers élargis (plus de capacité) et nouveaux modèles livrés**
 - *dlib/dnn (transformer_config.h)* : le bloc SE (squeeze-and-excitation, petit réseau qui repondère les canaux) passe de vocab/8 → vocab/16 à vocab/2 → vocab/4 neurones, soit des modèles de langage plus expressifs, au prix d'un calcul plus lourd.
@@ -1258,7 +1396,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [4d7ad02](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4d7ad02fe66777ae49813bccb357ce739dd813a8)</sub>
 
-## 19 avril 2026
+### 19 avril 2026
 
 **Compresseur de fichiers sans perte par prédiction de tokens, et tokenizer BPE parallélisé**
 - *slm_tok_predictive_compressor_ex* : on peut désormais compresser un fichier en le découpant en tokens (BPE : fragments de mots fréquents) puis en laissant un petit Transformer prédire le suivant, seuls les ratés étant stockés, avec un modèle réutilisable ou intégré au fichier et une vérification CRC32 à la décompression.
@@ -1270,7 +1408,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [1ea4f2a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/1ea4f2a8412f9e37c1161ae78fcdfe4739cfee21) [aa9c41b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/aa9c41b98d8b815a1b23145ce1c69befc487eec1)</sub>
 
-## 11 avril 2026
+### 11 avril 2026
 
 **Compresseur de fichiers prédictif : modèle externe optionnel, codage entropique et entraînement par échantillonnage**
 - *Compresseur prédictif (exemple dlib)* : on peut compresser sans embarquer le modèle dans le fichier (`--no-embed-model`, un octet de drapeaux dans l'en-tête l'indique) ; la décompression recharge alors le modèle depuis le fichier externe, ce qui donne un fichier bien plus petit.
@@ -1282,13 +1420,13 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [661b606](https://github.com/Cydral/Dlib-Transformer-extensions/commit/661b606fcbb14a3472280c4d212523914ede9172) [d2ed6cc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d2ed6cc2472ffa2cbd2948b9f3716a90f3c33485) [8bafc6e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/8bafc6e2862317cc9d885c6156f4f85f722b8c9f) [29210f6](https://github.com/Cydral/Dlib-Transformer-extensions/commit/29210f6bd3366e5f96ba03d1b795e2c3377b2e16) [0176828](https://github.com/Cydral/Dlib-Transformer-extensions/commit/017682858ceb6881145e8ead03f67e4b44a1c3dc) [a1302e3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a1302e3437b2ae168f02047d8c4d562aff168e31) [784aceb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/784aceb6211eaa7685fc8718263d448f8dca67aa)</sub>
 
-## 10 avril 2026
+### 10 avril 2026
 
 **Pas de nouveauté fonctionnelle** (révision de la documentation README : structure, vision du projet, références académiques, description du dépôt en trois zones au lieu de quatre)
 
 <sub>Commits : [38ac55a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/38ac55a3bd3ce0792e01bb1e32c93408c14e65d5) [6422005](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6422005138691116e4369a647805be239b6768d7) [96df562](https://github.com/Cydral/Dlib-Transformer-extensions/commit/96df562f44539caaa321dbde5039941a37ae254c)</sub>
 
-## 9 avril 2026
+### 9 avril 2026
 
 **Compresseur de fichiers par prédiction d'octets (exemple complet) et chatbot passé à une architecture GQA + MoE**
 - *slm_predictive_compressor_ex* : on peut désormais compresser n'importe quel fichier avec un petit Transformer qui devine l'octet suivant (1 bit si juste, 9 bits sinon), puis le décompresser avec un fichier autonome contenant le modèle, une vérification d'intégrité CRC32 (somme de contrôle) et des barres de progression.
@@ -1300,7 +1438,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [e01e986](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e01e986e50eb663fc6522c6675c7b7e88a30d4bd) [b62522e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b62522e3532e0c8b31f422e4a1632911b0d1c0c1) [6bd4b3c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6bd4b3cdf1d1248394187d78255eb04c26c99720) [dd3c12c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/dd3c12cb368a23e6340a82a0cf8808b44a0b2b09) [7dc482b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7dc482b6797350f12db0d7d7c9d5240aa6caf1c7) [313c329](https://github.com/Cydral/Dlib-Transformer-extensions/commit/313c32963dafaa56b2699dc3a08d5cae65e91ed4) [9ca5efe](https://github.com/Cydral/Dlib-Transformer-extensions/commit/9ca5efed80fa5053bc489ae444f9f9f038e7117a) [fc418d1](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fc418d1e27a09b958437e7088e66baaa5d87be8c) [7cb9601](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7cb960117d2c006648ebff06815a49f2f8e53141)</sub>
 
-## 8 avril 2026
+### 8 avril 2026
 
 **Deux nouveaux exemples : un chatbot spécialisé en astrophysique et un compresseur de fichiers par prédiction d'octets**
 - *slm_chatbot_ex (dlib)* : on peut affiner (fine-tuning) un modèle de langage à experts multiples (Mixture-of-Experts) sur des paires question/réponse sur les trous noirs, puis dialoguer avec lui en mode interactif, avec réglages d'échantillonnage (température, top-k, top-p, pénalité de répétition) ou mode déterministe.
@@ -1312,7 +1450,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [4b3d579](https://github.com/Cydral/Dlib-Transformer-extensions/commit/4b3d5798da79609b5c42e5cfdcb74c0693660e9c)</sub>
 
-## 7 avril 2026
+### 7 avril 2026
 
 **Exemple ARC-AGI migré vers un transformeur à raisonnement hiérarchique (HRM) et exemple mixture-d'experts retiré**
 - *slm_hrm_arc_agi_ex* : on peut désormais résoudre les tâches ARC-AGI (puzzles de raisonnement visuel) avec une architecture « HRM » (modèle à deux niveaux de calcul récurrents, 4 et 4 cycles, 6 têtes, dimension 228) à la place du transformeur GQA classique, avec un mode entraînement et un mode inférence distincts et l'affichage de l'architecture du réseau.
@@ -1323,7 +1461,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [d727dba](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d727dba5d1ff054842b893b383c66155732346c4)</sub>
 
-## 6 avril 2026
+### 6 avril 2026
 
 **Attention groupée (GQA) accélérée sur GPU/CPU, mixture d'experts et modèle récurrent hiérarchique sélectionnables via un nouvel exemple, et comptage des paramètres actifs**
 
@@ -1336,7 +1474,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [53c7358](https://github.com/Cydral/Dlib-Transformer-extensions/commit/53c7358593df12f2de949cf30da6c904a720f718) [e623a8a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e623a8ad32f51490882292218d8ed8e77404150a) [2dd7950](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2dd79502ae9df15663d9d08fc223287d3b4edda0) [0255066](https://github.com/Cydral/Dlib-Transformer-extensions/commit/02550668d4d65661dc485a65a8a79056ca6e6386)</sub>
 
-## 5 avril 2026
+### 5 avril 2026
 
 **Les couches « mélange d'experts » (MoE) de dlib réduisent progressivement leur pénalité d'équilibrage de charge pendant l'entraînement**
 - *dlib (dnn/transformer.h, couche moe_)* : la pondération de la perte d'équilibrage (qui force le routeur à répartir les données entre experts) décroît désormais à chaque mise à jour, par un facteur multiplicatif (0,9999 par défaut), jusqu'à un plancher (0,01 par défaut) ; ces deux réglages sont sauvegardés avec le modèle, affichés dans la description du réseau, et la pondération courante est consultable via `get_load_balance_weight()`.
@@ -1346,7 +1484,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [7e96449](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7e96449095b8793bd1b39f7fcd7c7d938ee50e6f) [7c0de8a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/7c0de8a6a3529666d3c3224289e4bfd7abd3e9be)</sub>
 
-## 4 avril 2026
+### 4 avril 2026
 
 **Couche Mixture-of-Experts plus robuste et exemple unifié MoE/HRM avec ajustement automatique du taux d'apprentissage**
 - *dlib/dnn/transformer.h (couche moe)* : on peut désormais plafonner la charge de chaque expert (facteur de capacité : un expert saturé laisse sa place au suivant), ce qui évite qu'un seul expert absorbe tout le trafic.
@@ -1358,7 +1496,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [2ff8e64](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2ff8e6459a60420bb2f30caf9490596c2f978685) [cee5aff](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cee5aff734ea1b0f70a44c0323074799ec63b21c)</sub>
 
-## 2 avril 2026
+### 2 avril 2026
 
 **Couche Mixture of Experts (MoE) avec réseau de routage intégré et appris de bout en bout**
 
@@ -1371,7 +1509,23 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [5a8b125](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5a8b125b706214b26d21e5079ac541f33da788cb)</sub>
 
-## 28 mars 2026
+---
+
+## Mars 2026
+
+**Cap du mois**
+
+- **Le raisonnement récurrent (HRM) devient le pari principal.** L'auteur fiabilise la rétropropagation à travers les deux sous-réseaux du HRM (deux modules qui se répondent en boucles), lui donne son propre optimiseur, puis le fait tourner sur ARC-AGI (puzzles de grilles colorées). Le dernier exemple ARC-AGI revient d'ailleurs au HRM après un détour par un modèle plus léger (GQA).
+
+- **Les mélanges d'experts (MoE) sont rendus pratiques et plus gros.** Les experts (sous-réseaux dont seuls quelques-uns s'activent par mot) traitent désormais leurs échantillons par lots, mémorisent leurs entrées au lieu de les recalculer, et l'équilibrage de charge est simplifié et normalisé. Le but visible est de monter en taille de lots et en nombre d'experts.
+
+- **Les architectures deviennent des briques réutilisables, comparables sur un même banc.** Des configurations prêtes à l'emploi (transformeur classique, GQA, HRM, MoE) s'incluent via `dlib/dnn.h`, et un seul exemple permet de choisir `--arch moe|hrm` en ligne de commande. On peut ainsi tester des architectures sans réécrire le pipeline.
+
+- **L'entraînement est mieux piloté et plus reproductible.** Un planificateur de taux d'apprentissage (montée, palier, décroissance) avec reprise après interruption, des réglages AdamW partagés via un contexte commun, la sérialisation de l'état des solveurs et la gestion propre du remplissage de bout en bout. Les valeurs par défaut sont encore en réglage, ce qui montre une phase d'ajustement plutôt que stabilisée.
+
+- **Un point de vigilance : l'état des exemples reste mouvant.** Certains exemples MoE ont été livrés avec une configuration à moitié commentée, puis le mode de débogage a été retiré au profit du MoE complet. Le chemin est exploratoire, avec des allers-retours entre architectures.
+
+### 28 mars 2026
 
 **Entraînement plus fiable des réseaux à raisonnement hiérarchique (HRM) et des mélanges d'experts, avec un exemple ARC-AGI passé sur HRM**
 - *transformer.h (couche HRM)* : le gradient traverse désormais correctement les deux sous-réseaux (haut niveau puis bas niveau) via le « gradient final de données », et les réglages de l'optimiseur AdamW (décroissance des poids, bêtas) sont mémorisés au lieu d'être codés en dur, ce qui permet d'entraîner un HRM de façon cohérente.
@@ -1383,7 +1537,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [3043889](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3043889604bada6d08db26f742951837e728aa64) [3d94c87](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3d94c87519889b859855a169132d693a85d03fef) [dca3001](https://github.com/Cydral/Dlib-Transformer-extensions/commit/dca30012f707a5d5093f82352b9d6c6c99b86333) [917eb4a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/917eb4a2056b5c76d65589a5757626fdc1131c15)</sub>
 
-## 25 mars 2026
+### 25 mars 2026
 
 **Les couches « mixture d'experts » traitent désormais leurs échantillons par lots et exposent un taux d'apprentissage réglable**
 - *dlib / transformer.h (couche moe)* : chaque expert reçoit maintenant en une seule fois tous les échantillons qui lui sont assignés (au lieu d'un échantillon à la fois), en passe avant comme en rétropropagation, ce qui rend l'entraînement de modèles à experts multiples plus efficace.
@@ -1395,7 +1549,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [23d6fa8](https://github.com/Cydral/Dlib-Transformer-extensions/commit/23d6fa8494a352dae068b027b2065b793e814965)</sub>
 
-## 16 mars 2026
+### 16 mars 2026
 
 **Un seul exemple d'entraînement et de génération de texte, où l'on choisit l'architecture du transformeur (MoE ou HRM) en ligne de commande**
 - *slm_transformer_configs_ex* : l'option `--arch moe|hrm` permet d'entraîner puis de générer du texte avec un transformeur à « mélange d'experts » (MoE : plusieurs sous-réseaux dont seuls quelques-uns sont activés par mot) ou avec un modèle récurrent hiérarchique (HRM : deux niveaux de récurrence), sans changer de programme.
@@ -1406,7 +1560,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [e8ada12](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e8ada12b282fae1510af2760487d3f8080604ede) [ae915ab](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ae915ab34b971dc8929e31a5433fa1ed4652e5a5)</sub>
 
-## 11 mars 2026
+### 11 mars 2026
 
 **Génération de texte plus lisible avec vérification sur segments courts, et entraînement du modèle de langage affiné**
 
@@ -1419,7 +1573,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [f6a023b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f6a023b99dbd82d0bd556ea81da4e890a6971990) [2aeac75](https://github.com/Cydral/Dlib-Transformer-extensions/commit/2aeac75240028093b9120d90c0adcba263befdcb)</sub>
 
-## 10 mars 2026
+### 10 mars 2026
 
 **Planificateur de taux d'apprentissage, transformeur à mélange d'experts (MoE) et nouvelle préparation de données pour ARC-AGI**
 - *dlib/dnn (lr_scheduler)* : on peut désormais piloter le taux d'apprentissage (la vitesse d'ajustement du modèle) avec une montée progressive, un palier optionnel puis une décroissance cosinus, linéaire ou exponentielle, avec sauvegarde et reprise de l'état après interruption.
@@ -1431,7 +1585,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [5eb44eb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/5eb44eb31d383b7f7e801d82bf20a47761d4fee3) [3bf82e3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/3bf82e3830995815720b56fc0ae13f5041c2a324) [857b3fa](https://github.com/Cydral/Dlib-Transformer-extensions/commit/857b3fa255ead45ee4a406678c4e405893df1c0d)</sub>
 
-## 6 mars 2026
+### 6 mars 2026
 
 **Configurations de transformers réutilisables, entraînement sur Wikipédia et ARC-AGI migré vers un GQA**
 - *dlib/dnn (transformer_config.h)* : trois configurations prêtes à l'emploi (transformer classique, GQA — attention où plusieurs têtes partagent les mêmes clés/valeurs pour économiser la mémoire —, et HRM, deux modules récurrents « haut/bas niveau » pour le raisonnement) s'incluent désormais via `dlib/dnn.h` au lieu d'être recopiées dans chaque exemple.
@@ -1443,7 +1597,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [db2a437](https://github.com/Cydral/Dlib-Transformer-extensions/commit/db2a437c3df57275c9acf1891a53e998ac5a6e0f) [f124c31](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f124c314dc04aad8ad81189eb2ce1c73f7d479e9)</sub>
 
-## 4 mars 2026
+### 4 mars 2026
 
 **Entraînement d'un modèle de raisonnement hiérarchique (HRM) sur les puzzles ARC-AGI, avec mise à jour interne de ses sous-réseaux**
 - *dlib (couche `hrm`)* : les deux sous-réseaux du modèle (un « haut niveau » et un « bas niveau » qui se répondent en boucles) s'entraînent désormais eux-mêmes avec leur propre optimiseur AdamW (variante d'Adam avec décroissance des poids), réglable via `configure_solvers`, avec taux d'apprentissage suivi, sauvegardé et ajusté au nombre de cycles.
@@ -1454,7 +1608,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [cea4af7](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cea4af7bc0492d061be5682a3b1d19f4fab3520c)</sub>
 
-## 3 mars 2026
+### 3 mars 2026
 
 **Masquage d'attention sensible au remplissage (padding) et exemple de transformeur à attention groupée (GQA) avec calcul adaptatif**
 - *dlib (dnn/transformer.h)* : nouveau `network_context`, un contexte partagé et thread-safe que n'importe quelle couche lit pendant le calcul (mode entraînement ou inférence, taux d'apprentissage courant, longueur du remplissage de chaque séquence), même quand elle est profondément imbriquée dans un autre bloc.
@@ -1466,7 +1620,23 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [966291f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/966291f7d2a305d890cddeed568afa22ae64517a) [642a9c5](https://github.com/Cydral/Dlib-Transformer-extensions/commit/642a9c59e4c81b4081773e10c837a1712d117762) [6a96f1c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6a96f1c9aa729a54cde3871485020c1997a455d9) [e474e97](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e474e975cb6f5dfbbd38d95c3f55f691346dd3b0) [d5ab440](https://github.com/Cydral/Dlib-Transformer-extensions/commit/d5ab440e3494ba1dcef8ba994ccad368a08a5782) [ca1c763](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ca1c763f4dce98a7bcbe89f00d1c4e6070ba1188) [743bafa](https://github.com/Cydral/Dlib-Transformer-extensions/commit/743bafa01de51007ec6bc04c946158eff8bd1571)</sub>
 
-## 27 février 2026
+---
+
+## Février 2026
+
+**Cap du mois**
+
+- **Vers un transformer moderne de type Llama, de bout en bout sur GPU** : l'auteur assemble les briques actuelles (GQA, c'est-à-dire moins de têtes clés/valeurs que de têtes de requêtes pour économiser la mémoire ; RoPE, encodage de position ; SwiGLU ; RMSNorm) et fiabilise le calcul de la perte sur GPU (entropie croisée en plusieurs noyaux, lissage d'étiquettes à 0,1 par défaut).
+
+- **Calcul adaptatif expérimenté dans le feed-forward** : d'abord un bloc qui répète 4 fois la même transformation (21 fév.), puis une version où chaque token choisit son nombre d'étapes, jusqu'à 4 (27 fév.). C'est la piste la plus exploratoire du journal.
+
+- **Brique transformer rendue modulaire** : activation (GELU, etc.) et dropout (désactivation aléatoire d'unités) deviennent des paramètres, avec une variante canonique et une variante GQA qui cohabitent, chacune avec son exemple dédié ; un seul type de réseau sert à l'entraînement et à l'inférence.
+
+- **Passage à de vrais corpus, à plus grande échelle** : un exemple sur Wikipédia anglais (tokenisation BPE, c'est-à-dire découpage en sous-mots, mise en cache disque), puis des séquences de 80 tokens au lieu de 30 et jusqu'à 500 époques.
+
+- **Entraînement plus robuste, avec une hésitation sur l'optimiseur** : AdamW (décroissance des poids découplée), reprise sur point de contrôle et fenêtre de contexte glissante pour la génération. L'auteur est passé d'AdamW à Adam (21 fév.) puis est revenu à AdamW (27 fév.).
+
+### 27 février 2026
 
 **Transformer canonique configurable (activation, dropout) et variante GQA unifiée avec ACT, entraînement AdamW**
 
@@ -1479,7 +1649,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [efbe32c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/efbe32c416ab201515557aac188d488d6efbef02) [e60dedf](https://github.com/Cydral/Dlib-Transformer-extensions/commit/e60dedf0b12a6fba56535ec65cf4029be46391b3)</sub>
 
-## 21 février 2026
+### 21 février 2026
 
 **Nouvel exemple d'entraînement d'un petit modèle de langage avec attention à requêtes groupées (GQA)**
 - *slm_advanced_gqa_train_ex* : on peut désormais entraîner, faire générer du texte et vérifier octet par octet un transformeur moderne (attention GQA, où plusieurs têtes de requêtes partagent moins de têtes clés/valeurs pour économiser la mémoire ; encodage de position RoPE ; couches SwiGLU ; normalisation RMSNorm) sur un jeu de données interne, avec le nombre de têtes KV réglable dans la configuration.
@@ -1490,7 +1660,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [a4d3c00](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a4d3c004ca3e15744f536389b8c16509c478f026) [093e434](https://github.com/Cydral/Dlib-Transformer-extensions/commit/093e43487a43fbe9af20bc56937fc8396a8f3313)</sub>
 
-## 2 février 2026
+### 2 février 2026
 
 **Attention groupée (GQA) pour les transformers, nouvel exemple d'entraînement sur Wikipédia et perte d'entropie croisée GPU plus robuste**
 
@@ -1503,7 +1673,23 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [c21026b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c21026be624a20bcfc06f56b8ecf5f0bf1e8c74b) [c38cddb](https://github.com/Cydral/Dlib-Transformer-extensions/commit/c38cddb9c5236db10b0335fb7026dd0a0c9678af) [6f1691c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/6f1691c071ebe43799b4c0f24814c95f611e6712) [41347d3](https://github.com/Cydral/Dlib-Transformer-extensions/commit/41347d3d9033e7af7efc7100f893927e7e4377ce) [a15dd2c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a15dd2caad83ae3826dfbf8c5463e52793d98fbf) [dc12e9f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/dc12e9f16dd72111542d22f4c531e427648fa978) [cd01678](https://github.com/Cydral/Dlib-Transformer-extensions/commit/cd016780fe53222c850a4f5c601c827db6c39d5c)</sub>
 
-## 29 janvier 2026
+---
+
+## Janvier 2026
+
+**Cap du mois**
+
+- **Un transformer « façon LLM moderne » directement dans dlib.** L'auteur aligne ses blocs sur les standards actuels : feed-forward SwiGLU (réseau à portes avec activation « silu »), embeddings de position rotatifs RoPE (qui encodent la position en faisant tourner des paires de dimensions) avec extension YaRN pour les séquences plus longues, et empilements de blocs en une ligne, y compris variantes d'experts (MoE) et récurrence hiérarchique (HRM).
+
+- **Entraîner un petit modèle de langage de bout en bout avec les briques natives.** Il sort les composants des exemples pour en faire une boîte à outils réutilisable : perte par token (chaque position prédit le jeton suivant), solveur AdamW (décroissance des poids découplée), constructeurs de jeux de données, fenêtre glissante à l'inférence, tokenizer BPE (découpage en morceaux de mots fréquents) et arrêt propre par Ctrl+C.
+
+- **Fiabiliser l'entraînement sur GPU.** La perte par token est corrigée sur CUDA (elle parcourt désormais tous les tokens, pas seulement chaque exemple du batch), testée contre le CPU sur des séquences plus longues, et le lissage d'étiquettes devient désactivé par défaut : l'auteur privilégie un comportement prévisible et vérifié.
+
+- **Un dépôt autonome, recompilable en local.** Il a importé dlib entière (sources, tests, exemples) avec deux exemples de petit modèle de langage (basique et avancé) et un lecteur ARC-AGI (énigmes de raisonnement abstrait), ce qui laisse entrevoir un intérêt pour le raisonnement, mais ce n'est qu'un indice à ce stade.
+
+- **Un arrière-plan multimodal, moins prioritaire.** L'import apporte aussi vision, vidéo (wrappers ffmpeg) et formats WebP/JPEG XL, mais les trois entrées récentes se concentrent sur le langage.
+
+### 29 janvier 2026
 
 **Blocs transformer à activation SwiGLU et perte d'entropie croisée par logit corrigée sur GPU**
 - *dlib/dnn/transformer.h* : le bloc transformer standard utilise désormais une couche feed-forward SwiGLU (réseau à portes, avec activation « silu » et dimension cachée de 8/3 × d_model, comme dans les LLM modernes) à la place de l'ancien feed-forward classique, et sans dropout dans cette partie.
@@ -1514,7 +1700,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [0115cfc](https://github.com/Cydral/Dlib-Transformer-extensions/commit/0115cfc8b3da8fdfef15ea346e9bdea71b347cda)</sub>
 
-## 27 janvier 2026
+### 27 janvier 2026
 
 **Embeddings rotatifs (RoPE), optimiseur AdamW, perte d'entropie croisée pour Transformers, blocs Transformer prêts à l'emploi, utilitaires de données de langage et arrêt propre par Ctrl+C**
 - *dlib/dnn (couche `rope`)* : on peut ajouter des embeddings de position rotatifs (RoPE, qui encodent la position en faisant tourner des paires de dimensions) dans un réseau, avec CPU et CUDA, une base de fréquence réglable et une extension YaRN pour travailler sur des séquences plus longues que celles d'entraînement.
@@ -1525,7 +1711,7 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [a83910b](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a83910b88543dee2b79793acedfdea2c23b76ab3) [970612e](https://github.com/Cydral/Dlib-Transformer-extensions/commit/970612edd8668ddac55f784b37e0344afcd0e799) [dbea1ce](https://github.com/Cydral/Dlib-Transformer-extensions/commit/dbea1cedf6aedd2be011ed0d86ec4e1a98b12cd2) [088e3ad](https://github.com/Cydral/Dlib-Transformer-extensions/commit/088e3adff83bcc4d29b244cbc3b77f9bbd9b452d) [f37ec7f](https://github.com/Cydral/Dlib-Transformer-extensions/commit/f37ec7f59d7823021056bee7e1eb73086999dee4) [91c3a3a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/91c3a3a64a882f1bb1c8837c79cdd771afaf2afe)</sub>
 
-## 26 janvier 2026
+### 26 janvier 2026
 
 **Import complet de la bibliothèque dlib (v. récente) et de ses exemples, dont de nouveaux exemples de petit modèle de langage (SLM), de vision et de vidéo**
 
@@ -1538,7 +1724,23 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [ca95817](https://github.com/Cydral/Dlib-Transformer-extensions/commit/ca95817a0ccc5ef49c99e227ce57204850f3b84b) [fe7b8bf](https://github.com/Cydral/Dlib-Transformer-extensions/commit/fe7b8bf0684e0ba7cb657839ba1d301e8adf9e62)</sub>
 
-## 8 décembre 2025
+---
+
+## Décembre 2025
+
+**Cap du mois**
+
+- **Vers l'assistant spécialisé de bout en bout** : l'auteur ne se contente plus de générer du texte, il construit un chatbot Q&R sur un domaine précis, avec un pipeline complet : pré-entraînement sur ses propres données, affinage, puis dialogue interactif (`--prompt`).
+
+- **Affinage léger d'un modèle existant** : plutôt que de réentraîner tout le réseau, il fige presque tout (taux d'apprentissage réduit à 0,1× sauf la tête de sortie, c'est-à-dire la dernière couche qui produit les mots) sur des paires question/réponse balisées. Cela rend la spécialisation accessible avec peu de données et de calcul.
+
+- **Ouverture aux données de l'utilisateur** : l'option `--external-data` permet d'entraîner sur ses propres fichiers texte (un fichier ou un dossier parcouru récursivement), découpés en paragraphes. Le projet devient réutilisable sur n'importe quel corpus, pas seulement sur les jeux fournis.
+
+- **Contrôle fin de la qualité des réponses** : température, top-k, top-p, min-p, pénalité de répétition et mode déterministe servent à limiter ou orienter le choix du prochain mot, pour éviter les boucles et les phrases incohérentes. L'auteur s'attaque à la fiabilité du dialogue, pas seulement à sa faisabilité.
+
+- **Chargement de données plus souple** : `slm_data.h` accepte désormais plusieurs jeux de questions/réponses à la fois, ou des listes de textes fournies directement. C'est une tendance plus discrète, qui prépare le terrain pour mélanger les sources.
+
+### 8 décembre 2025
 
 **Un chatbot Q&R spécialisé (fine-tuning + chat interactif) et chargement de textes externes pour l'entraînement**
 - *slm_chatbot_ex* : on peut affiner un modèle déjà pré-entraîné sur des paires question/réponse balisées (`<question>`, `<answer>`, `<text>`) en gelant presque tout le réseau (taux d'apprentissage réduit à 0,1× sauf la tête de sortie), puis dialoguer avec lui en mode `--prompt`.
@@ -1550,7 +1752,21 @@ Note : le moteur runtime applique désormais le facteur d'échelle d'attention a
 
 <sub>Commits : [a0d66b2](https://github.com/Cydral/Dlib-Transformer-extensions/commit/a0d66b27a3e3b3d3095eb7338da22f420c157c13) [b12467a](https://github.com/Cydral/Dlib-Transformer-extensions/commit/b12467ad2493668fdccf68fc6043d1c447eeb1e3) [de66b0c](https://github.com/Cydral/Dlib-Transformer-extensions/commit/de66b0cd085917e58b1deb129c2093f6d98a2573)</sub>
 
-## 28 novembre 2025
+---
+
+## Novembre 2025
+
+**Cap du mois**
+
+- **Des exemples d'entraînement complets et autonomes** : l'auteur ne se contente plus de fournir la brique du réseau, il propose des programmes qui entraînent un petit modèle de langage de bout en bout (entraînement, puis génération de texte), avec des jeux de données déjà intégrés. On peut donc tout lancer sans rien télécharger.
+
+- **Montée en sophistication par paliers** : trois étapes successives, du niveau caractère, au découpage en sous-mots appris (BPE, qui regroupe les suites de lettres fréquentes en unités), puis à la mixture d'experts (un réseau divisé en 4 spécialistes dont seuls quelques-uns travaillent à chaque entrée). Le but est visiblement de couvrir les architectures actuelles, pas seulement la version minimale.
+
+- **Souci de robustesse et de vérification** : l'exemple avancé gère la reprise par point de contrôle (on reprend l'entraînement là où il s'était arrêté), l'arrêt propre au Ctrl+C et une vérification octet par octet que le texte reproduit bien l'original. L'auteur veut des exemples reproductibles et dignes de confiance, pas de simples démonstrations.
+
+- **Observabilité de la mixture d'experts** : le rapport indique les paramètres réellement actifs, l'usage de chaque expert et la similarité entre texte généré et référence, avec un équilibrage de charge pour éviter que quelques experts fassent tout le travail. L'auteur cherche à mesurer ce que fait le modèle, pas seulement à le faire tourner.
+
+### 28 novembre 2025
 
 **Trois exemples complets de petits modèles de langage (caractères, BPE, mixture d'experts) avec jeux de données intégrés**
 - *slm_basic_train_ex* : entraîner un mini Transformer au niveau caractère sur un extrait de Shakespeare, puis générer du texte à partir d'une amorce (`--train`, `--generate`).
