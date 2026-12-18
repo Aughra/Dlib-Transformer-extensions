@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Journal quotidien du fork : synchronise main avec l'amont, puis résume chaque jour de modifications."""
-import datetime, fcntl, os, re, subprocess, sys
+import datetime, fcntl, hashlib, os, re, subprocess, sys
 from pathlib import Path
 
 FORK = "Aughra/Dlib-Transformer-extensions"
 AMONT = "Cydral/Dlib-Transformer-extensions"
-DEBUT = "2026-11-01"          # reculer cette date pour remonter plus loin dans l'historique
+DEBUT = "2025-11-01"          # reculer cette date pour remonter plus loin dans l'historique
 MODELE = "claude-sonnet-5-5"
 BUDGET = 300_000              # caractères de diff envoyés au modèle, par jour
 RACINE = Path(__file__).resolve().parent.parent
@@ -101,17 +101,40 @@ def titre(jour):
     return f"{d.day}{'er' if d.day == 1 else ''} {MOIS[d.month - 1]} {d.year}"
 
 
+def caps_mensuels():
+    """Un cap par mois, refait seulement quand les entrées de ce mois changent."""
+    mois = {}
+    for f in sorted((RACINE / "jours").glob("*.md"), reverse=True):
+        mois.setdefault(f.stem[:7], []).append(f"{f.stem}\n{f.read_text().split(chr(10), 1)[1]}")
+    (RACINE / "caps").mkdir(exist_ok=True)
+    for m, entrees in sorted(mois.items(), reverse=True):
+        texte = "\n\n".join(entrees)
+        fichier = RACINE / "caps" / f"{m}.md"
+        entete = f"<!-- source: {hashlib.sha1(texte.encode()).hexdigest()} -->"
+        if not (fichier.exists() and fichier.read_text().startswith(entete + "\n")):
+            print(f"cap de {m}", flush=True)
+            fichier.write_text(f"{entete}\n{claude(FORMAT_CAP, texte)}\n")
+
+
 def assemble():
     cap = RACINE / "cap.md"
     blocs = ["# Journal de Dlib-Transformer-extensions",
              f"Ce que [{AMONT}](https://github.com/{AMONT}) ajoute, jour par jour, du plus récent au plus ancien. "
              "Résumés rédigés par une IA à partir du code : à vérifier avant de s'y fier."]
     if cap.exists():
-        blocs += ["## Où va l'auteur", cap.read_text().strip(), "---"]
+        blocs += ["## Où va l'auteur", cap.read_text().strip()]
+    mois_courant = None
     for f in sorted((RACINE / "jours").glob("*.md"), reverse=True):
+        if f.stem[:7] != mois_courant:
+            mois_courant = f.stem[:7]
+            annee, numero = mois_courant.split("-")
+            blocs += ["---", f"## {MOIS[int(numero) - 1].capitalize()} {annee}"]
+            cap_mois = RACINE / "caps" / f"{mois_courant}.md"
+            if cap_mois.exists():
+                blocs += ["**Cap du mois**", cap_mois.read_text().split("\n", 1)[1].strip()]
         entete, corps = f.read_text().split("\n", 1)
         liens = " ".join(f"[{s[:7]}](https://github.com/{AMONT}/commit/{s})" for s in entete.split()[2:-1])
-        blocs += [f"## {titre(f.stem)}", corps.strip(), f"<sub>Commits : {liens}</sub>"]
+        blocs += [f"### {titre(f.stem)}", corps.strip(), f"<sub>Commits : {liens}</sub>"]
     (RACINE / "README.md").write_text("\n\n".join(blocs) + "\n")
 
 
@@ -155,6 +178,7 @@ def main():
             recents = sorted((RACINE / "jours").glob("*.md"), reverse=True)[:25]
             texte = "\n\n".join(f"{f.stem}\n{f.read_text().split(chr(10), 1)[1]}" for f in recents)
             (RACINE / "cap.md").write_text(claude(FORMAT_CAP, texte) + "\n")
+        caps_mensuels()
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         erreurs.append(str(e))
     publie()  # les jours déjà rédigés sont publiés ; les autres seront repris au prochain passage
